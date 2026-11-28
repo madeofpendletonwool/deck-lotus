@@ -227,7 +227,7 @@ Every deck has a **Collection** view at `/decks/:id/collection` that checks it a
 
 ### Print Proxies
 The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your browser from Scryfall's scans.
-- **Any source** — search for any card, token or emblem and click to add it; a deck (every card, only proxied copies, or the copies you don't own), or just the cards you tick from its list; a pasted list in any deck-site format, tokens and emblems by name, `back` for the card back, `set:eld` (or a bare `eld`) for a whole set, `search: t:goblin c:r` for any Scryfall search, or your own images
+- **Any source** — search for any card, token or emblem and click to add it; a deck (every card, only proxied copies, or only the missing copies: not owned and not proxied), or just the cards you tick from its list; a pasted list in any deck-site format, tokens and emblems by name, `back` for the card back, `set:eld` (or a bare `eld`) for a whole set, `search: t:goblin c:r` for any Scryfall search, or your own images
 - **Tokens** — add every token and emblem a deck, or the whole queue, makes
 - **Pick the art** — any printing Scryfall has, per card; low-resolution scans are flagged
 - **Double-sided printing** — each sheet of fronts is followed by its backs, mirrored so every back lands behind its front, for flipping on the long or the short edge. Two-faced cards get their other face; the rest get the Magic card back, a blank, or your own back image. A back offset and a two-page test sheet fix printers that shift the back side

@@ -179,7 +179,8 @@ function deckCopies(card, scope) {
   const qty = Number(card.quantity) || 0;
   const owned = Math.min(qty, Number(card.owned_quantity) || 0);
   if (scope === 'proxies') return Math.min(qty - owned, Number(card.proxy_quantity) || 0);
-  if (scope === 'unowned') return qty - owned;
+  // Missing: neither owned nor proxied, the same as the shopping list. Proxies have their own scope.
+  if (scope === 'missing') return Math.max(0, qty - owned - (Number(card.proxy_quantity) || 0));
   return qty;
 }
 
@@ -193,7 +194,7 @@ function deckRows(deck, scope = state.deckScope, opts = state.deckOpts) {
 }
 
 function noRowsMessage(deck, scope) {
-  const what = scope === 'proxies' ? 'proxied copies' : scope === 'unowned' ? 'copies you don\'t own' : 'cards';
+  const what = scope === 'proxies' ? 'proxied copies' : scope === 'missing' ? 'copies you\'re missing (not owned or proxied)' : 'cards';
   return `<i class="ph ph-info"></i> ${escapeHtml(deck.name)} has no ${what} on those boards.`;
 }
 

@@ -5,6 +5,7 @@ import { setupDeckBuilder } from './components/deckBuilder.js';
 import { setupCards } from './components/cards.js';
 import { setupSettings } from './components/settings.js';
 import { setupShopping } from './components/shopping.js';
+import { setupPrint } from './components/print.js';
 import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
@@ -16,6 +17,7 @@ const PAGE_TITLES = {
   cards: 'Browse Cards',
   shopping: 'Shopping',
   inventory: 'Inventory',
+  print: 'Print proxies',
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
 };
@@ -180,6 +182,7 @@ class App {
     setupDeckBuilder();
     setupCards();
     setupShopping();
+    setupPrint();
     setupInventory();
     setupSettings();
     setupPriceMonitoring();

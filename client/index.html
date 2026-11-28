@@ -81,6 +81,10 @@
                             <i class="ph ph-archive nav-icon"></i>
                             <span class="nav-text">Inventory</span>
                         </a>
+                        <a href="/print" data-page="print" class="nav-link" title="Print proxies">
+                            <i class="ph ph-printer nav-icon"></i>
+                            <span class="nav-text">Print</span>
+                        </a>
                         <a href="/price-monitoring" data-page="price-monitoring" class="nav-link" title="Price Watch">
                             <i class="ph ph-bell-ringing nav-icon"></i>
                             <span class="nav-text">Price Watch</span>
@@ -363,6 +367,10 @@
                             <button id="share-deck-btn" class="btn btn-ghost">
                                 <i class="ph ph-share-network btn-icon"></i>
                                 <span class="btn-text">Share</span>
+                            </button>
+                            <button id="print-deck-btn-header" class="btn btn-ghost" title="Print proxies of this deck">
+                                <i class="ph ph-printer btn-icon"></i>
+                                <span class="btn-text">Print</span>
                             </button>
                             <button id="export-deck-btn" class="btn btn-ghost">
                                 <i class="ph ph-export btn-icon"></i>
@@ -760,6 +768,126 @@
                         <button id="bulk-add-submit-btn" class="btn btn-primary" style="flex: 1">Add to Inventory</button>
                     </div>
                     <div id="bulk-add-result" class="hidden" style="margin-top: 1rem; padding: 1rem; background: var(--bg-tertiary); border-radius: 0.5rem;"></div>
+                </div>
+            </div>
+
+            <!-- Print Page: proxy sheets as a PDF, built in the browser -->
+            <div id="print-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Print proxies</h2>
+                    <span id="print-count" class="page-header-meta" aria-live="polite"></span>
+                    <div class="page-header-actions">
+                        <button id="print-test-btn" class="btn btn-ghost" title="A two-page sheet for checking scale and double-sided alignment">
+                            <i class="ph ph-crosshair btn-icon"></i>
+                            <span class="btn-text">Test sheet</span>
+                        </button>
+                        <button id="print-build-btn" class="btn btn-primary" disabled>
+                            <i class="ph ph-file-pdf btn-icon"></i>
+                            <span class="btn-text">Download PDF</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="print-layout">
+                    <div class="print-main">
+                        <section class="print-add" aria-label="Add cards">
+                            <div class="seg print-add-tabs" role="tablist" aria-label="Add cards from">
+                                <button type="button" class="seg-btn active" data-add-tab="search" role="tab" aria-selected="true"><i class="ph ph-magnifying-glass"></i> Search</button>
+                                <button type="button" class="seg-btn" data-add-tab="paste" role="tab" aria-selected="false"><i class="ph ph-text-align-left"></i> Paste a list</button>
+                                <button type="button" class="seg-btn" data-add-tab="deck" role="tab" aria-selected="false"><i class="ph ph-cards"></i> From a deck</button>
+                                <button type="button" class="seg-btn" data-add-tab="more" role="tab" aria-selected="false"><i class="ph ph-plus-circle"></i> Tokens, backs &amp; images</button>
+                            </div>
+
+                            <div class="print-add-panel" data-add-panel="search">
+                                <div class="shop-search print-search">
+                                    <i class="ph ph-magnifying-glass"></i>
+                                    <input type="search" id="print-search" placeholder="Any card, token or emblem: Sol Ring, Treasure, Elspeth Emblem" autocomplete="off" spellcheck="false" aria-label="Search for a card to print" />
+                                </div>
+                                <div id="print-search-results" class="print-search-results" aria-live="polite"></div>
+                            </div>
+
+                            <div class="print-add-panel hidden" data-add-panel="paste">
+                                <textarea id="print-paste" class="print-paste" rows="5" spellcheck="false" placeholder="4 Lightning Bolt&#10;1 Sol Ring (CMM) 464&#10;Delver of Secrets&#10;Shark&#10;Chandra, Awakened Inferno Emblem&#10;back&#10;set:eld"></textarea>
+                                <div class="print-add-foot">
+                                    <p class="print-hint">One card per line, from any deck site. Tokens and emblems by name, <code>back</code> for the card back, <code>set:eld</code> for a whole set, <code>search: t:goblin c:r</code> for a Scryfall search.</p>
+                                    <button type="button" id="print-paste-btn" class="btn btn-secondary"><i class="ph ph-plus"></i> Add</button>
+                                </div>
+                            </div>
+
+                            <div class="print-add-panel hidden" data-add-panel="deck">
+                                <div class="print-deck-row">
+                                    <select id="print-deck-select" class="filter-select" aria-label="Deck"></select>
+                                    <div class="seg" id="print-deck-scope" role="group" aria-label="Which copies">
+                                        <button type="button" class="seg-btn active" data-scope="all">Every card</button>
+                                        <button type="button" class="seg-btn" data-scope="proxies">Proxied copies</button>
+                                        <button type="button" class="seg-btn" data-scope="unowned">Copies I don't own</button>
+                                    </div>
+                                </div>
+                                <div class="print-add-foot">
+                                    <div class="print-checks" id="print-deck-checks"></div>
+                                    <div class="btn-row">
+                                        <button type="button" id="print-deck-pick-btn" class="btn btn-ghost" title="List the deck's cards and tick the ones to print"><i class="ph ph-list-checks"></i> Pick cards</button>
+                                        <button type="button" id="print-deck-btn" class="btn btn-secondary"><i class="ph ph-plus"></i> Add deck</button>
+                                    </div>
+                                </div>
+                                <div id="print-deck-pick" class="print-deck-pick hidden"></div>
+                            </div>
+
+                            <div class="print-add-panel hidden" data-add-panel="more">
+                                <div class="print-more">
+                                    <button type="button" class="print-more-btn" id="print-tokens-btn">
+                                        <i class="ph ph-coins"></i>
+                                        <span><strong>Tokens for the queue</strong><small>Every token and emblem the queued cards make</small></span>
+                                    </button>
+                                    <button type="button" class="print-more-btn" id="print-back-btn">
+                                        <i class="ph ph-rectangle"></i>
+                                        <span><strong>Card back</strong><small>The Magic back, as its own card</small></span>
+                                    </button>
+                                    <label class="print-more-btn" for="print-custom-input">
+                                        <i class="ph ph-image"></i>
+                                        <span><strong>Your own images</strong><small>Custom art or alters, cropped to card shape</small></span>
+                                    </label>
+                                    <input type="file" id="print-custom-input" accept="image/*" multiple class="hidden" />
+                                </div>
+                            </div>
+                            <div id="print-add-status" class="print-add-status" aria-live="polite"></div>
+                        </section>
+
+                        <div class="print-queue-bar">
+                            <div id="print-summary" class="print-summary"></div>
+                            <div class="seg" id="print-view" role="group" aria-label="View">
+                                <button type="button" class="seg-btn active" data-view="cards" title="Cards"><i class="ph ph-squares-four"></i> Cards</button>
+                                <button type="button" class="seg-btn" data-view="sheets" title="How the sheets will print"><i class="ph ph-files"></i> Sheets</button>
+                            </div>
+                            <button type="button" id="print-clear-btn" class="btn btn-ghost btn-sm"><i class="ph ph-trash"></i> Clear</button>
+                        </div>
+                        <div id="print-queue" class="print-queue"></div>
+                        <div id="print-sheets" class="print-sheets hidden"></div>
+                    </div>
+
+                    <aside class="print-options" id="print-options" aria-label="Print options"></aside>
+                </div>
+            </div>
+
+            <!-- Art picker for the print queue -->
+            <div id="print-art-drawer" class="modal drawer-mode drawer-wide hidden">
+                <div class="modal-content">
+                    <span class="modal-close">&times;</span>
+                    <h2 id="print-art-title">Choose a printing</h2>
+                    <p class="modal-lede" id="print-art-lede"></p>
+                    <div id="print-art-grid" class="print-art-grid"></div>
+                </div>
+            </div>
+
+            <!-- PDF progress -->
+            <div id="print-progress-modal" class="modal hidden" data-persist>
+                <div class="modal-content modal-sm print-progress">
+                    <h2 id="print-progress-title">Building your PDF</h2>
+                    <p id="print-progress-text" class="print-progress-text">Starting…</p>
+                    <div class="print-progress-meter"><span id="print-progress-bar"></span></div>
+                    <div class="modal-footer">
+                        <button type="button" id="print-cancel-btn" class="btn btn-ghost">Cancel</button>
+                    </div>
                 </div>
             </div>
 

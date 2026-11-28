@@ -120,6 +120,7 @@ The shopping list combines every missing card from the decks you pick, grouped b
 ### And the rest
 
 - 🔔 **Price watches**: set a target price and condition. Deck Lotus checks on a schedule and pushes an alert to your phone through [ntfy](https://ntfy.sh), with a price history chart for each watch.
+- 🖨️ **Print proxies**: a print-ready PDF of a deck, a pasted list, tokens, emblems or a whole set, with true double-sided printing that puts each back behind its front.
 - 🔁 **Import and export**: Moxfield, MTG Arena, MTGO, plain text, CSV and CubeCobra.
 - 🔗 **Share links**: a read-only deck page anyone can open. Signed-in viewers see how much of it they already own and can save a copy.
 - 🎨 **Themes**: nine per-user color themes.
@@ -223,6 +224,17 @@ Every deck has a **Collection** view at `/decks/:id/collection` that checks it a
 - **History** — every add, cut and maybeboard move, by day
 - **Settings** — target size, card pool (Vintage, Legacy, Modern, Pioneer, Premodern, Pauper, Peasant, Commander legal), singleton, players, packs and pack size
 - **CubeCobra** — import a CubeCobra CSV export (tags, color categories, notes and maybeboard come with it) and export one back
+
+### Print Proxies
+The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your browser from Scryfall's scans.
+- **Any source** — search for any card, token or emblem and click to add it; a deck (every card, only proxied copies, or the copies you don't own), or just the cards you tick from its list; a pasted list in any deck-site format, tokens and emblems by name, `back` for the card back, `set:eld` (or a bare `eld`) for a whole set, `search: t:goblin c:r` for any Scryfall search, or your own images
+- **Tokens** — add every token and emblem a deck, or the whole queue, makes
+- **Pick the art** — any printing Scryfall has, per card; low-resolution scans are flagged
+- **Double-sided printing** — each sheet of fronts is followed by its backs, mirrored so every back lands behind its front, for flipping on the long or the short edge. Two-faced cards get their other face; the rest get the Magic card back, a blank, or your own back image. A back offset and a two-page test sheet fix printers that shift the back side
+- **Choose the faces** — print a two-faced card's both faces, front only or back only. Without double-sided printing both faces print side by side
+- **Cutting aids** — gap (none, 0.2 mm, 3 mm or any), crop marks, bleed that spreads each card's border into the gap, black corners
+- **Extras** — skip basic lands, a decklist page, a playtest watermark with your own wording, Letter, A4, Legal, A3 or Tabloid with the orientation that fits the most cards, card size and margin adjustments
+- **Sheet preview** — see every sheet, front and back, before you print
 
 ### Mana Pool Integration
 - **Cart Optimizer** — find the cheapest combination of sellers for your deck or shopping list across four strategies:

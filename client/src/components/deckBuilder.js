@@ -392,6 +392,17 @@ export function setupDeckBuilder() {
     openExportModal(currentDeck, { prices: currentPriceData?.cardPrices });
   });
 
+  // Print proxies: the print page loads the deck, only its proxies when it has some
+  document.getElementById('print-deck-btn-header').addEventListener('click', () => {
+    if (!currentDeck?.cards?.length) {
+      showToast('Add some cards first', 'warning');
+      return;
+    }
+    const scope = currentDeck.cards.some((c) => Number(c.proxy_quantity) > 0) ? 'proxies' : 'all';
+    window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/print' } }));
+    window.dispatchEvent(new CustomEvent('print:deck', { detail: { deckId: currentDeck.id, scope } }));
+  });
+
   // Back to decks
   backToDecksBtn.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/decks' } }));

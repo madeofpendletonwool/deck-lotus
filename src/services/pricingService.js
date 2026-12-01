@@ -1,4 +1,5 @@
 import db from '../db/connection.js';
+import { BOARD_SQL } from '../db/ownership.js';
 
 // SQL for a printing's prices, for queries that alias printings as p. The deck total, inventory,
 // shopping and the printing picker all use these, so a printing has one price everywhere.
@@ -81,7 +82,7 @@ export function getPrintingPrices(uuid) {
 export function getDeckPrice(deckId) {
   const cards = db.all(
     `SELECT
-      COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) as board_type,
+      ${BOARD_SQL} as board_type,
       dc.id as deck_card_id,
       c.name,
       p.image_url,
@@ -106,23 +107,23 @@ export function getDeckPrice(deckId) {
   for (const card of cards) {
     const price = card.printing_price ?? card.cheapest_price;
     cardPrices[card.deck_card_id] = price ?? 0;
+    // Maybeboard cards show their own price but stay out of the deck's total and its notes
+    const counts = card.board_type !== 'maybeboard';
 
     if (price == null) {
-      unpricedCount += card.quantity;
+      if (counts) unpricedCount += card.quantity;
       continue;
     }
     boardPrices[card.board_type] = (boardPrices[card.board_type] ?? 0) + price * card.quantity;
-    if (card.board_type != 'maybeboard') {
-      total += price * card.quantity;
-      if (!mostExpensive || price > mostExpensive.price) {
-        mostExpensive = { name: card.name, price, imageUrl: card.image_url };
-      }
-    }
     if (card.printing_price == null) {
       estimatedCards.push(card.deck_card_id);
-      estimatedCount += card.quantity;
+      if (counts) estimatedCount += card.quantity;
     }
-    
+    if (!counts) continue;
+    total += price * card.quantity;
+    if (!mostExpensive || price > mostExpensive.price) {
+      mostExpensive = { name: card.name, price, imageUrl: card.image_url };
+    }
   }
 
   return {

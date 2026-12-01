@@ -118,7 +118,8 @@ function deckTotals(userId) {
      FROM deck_cards dc
      JOIN decks d ON d.id = dc.deck_id
      JOIN printings p ON dc.printing_id = p.id
-     WHERE d.user_id = ?`,
+     WHERE d.user_id = ?
+     AND (dc.board_type = 'mainboard' OR (dc.board_type = 'sideboard' OR (dc.board_type IS NULL AND dc.is_sideboard = 1)))`,
     [userId]
   );
   const totals = new Map();

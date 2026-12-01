@@ -81,6 +81,7 @@ export function getPrintingPrices(uuid) {
 export function getDeckPrice(deckId) {
   const cards = db.all(
     `SELECT
+      COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) as board_type,
       dc.id as deck_card_id,
       c.name,
       p.image_url,
@@ -98,6 +99,7 @@ export function getDeckPrice(deckId) {
   let unpricedCount = 0;
   let mostExpensive = null;
   const cardPrices = {};
+  const boardPrices = {};
   const estimatedCards = [];
   let estimatedCount = 0;
 
@@ -109,20 +111,25 @@ export function getDeckPrice(deckId) {
       unpricedCount += card.quantity;
       continue;
     }
-    total += price * card.quantity;
+    boardPrices[card.board_type] = (boardPrices[card.board_type] ?? 0) + price * card.quantity;
+    if (card.board_type != 'maybeboard') {
+      total += price * card.quantity;
+      if (!mostExpensive || price > mostExpensive.price) {
+        mostExpensive = { name: card.name, price, imageUrl: card.image_url };
+      }
+    }
     if (card.printing_price == null) {
       estimatedCards.push(card.deck_card_id);
       estimatedCount += card.quantity;
     }
-    if (!mostExpensive || price > mostExpensive.price) {
-      mostExpensive = { name: card.name, price, imageUrl: card.image_url };
-    }
+    
   }
 
   return {
     total,
     provider: 'market',
     currency: 'USD',
+    boardPrices,
     mostExpensive,
     cardPrices,
     estimatedCards,

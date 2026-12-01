@@ -4,6 +4,7 @@ import { validateDeck, FORMATS, isCubeFormat, DEFAULT_CUBE_SETTINGS, parsePoints
 import { getSettings } from './settingsService.js';
 import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL } from './pricingService.js';
 import { claimFreeCopies, claimFreeCopiesForDeck } from './ownershipService.js';
+import { HOLDS_COPIES_SQL } from '../db/ownership.js';
 
 const RARITY_RANK_SQL = `CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END`;
 
@@ -118,7 +119,7 @@ function deckTotals(userId) {
      FROM deck_cards dc
      JOIN decks d ON d.id = dc.deck_id
      JOIN printings p ON dc.printing_id = p.id
-     WHERE d.user_id = ?`,
+     WHERE d.user_id = ? AND ${HOLDS_COPIES_SQL}`,
     [userId]
   );
   const totals = new Map();

@@ -113,6 +113,15 @@ async function start() {
     await runMigrations();
     console.log('✓ Database initialized');
 
+    // Deck photos whose event, cube or account is gone
+    try {
+      const { prunePhotoFiles } = await import('./services/cubeEventService.js');
+      const removed = prunePhotoFiles();
+      if (removed) console.log(`✓ Removed ${removed} orphaned event photo(s)`);
+    } catch (error) {
+      console.error('Event photo cleanup failed:', error.message);
+    }
+
     // Ensure at least one admin user exists
     const { createAdminUser } = await import('./services/authService.js');
     const crypto = await import('crypto');

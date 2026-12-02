@@ -79,6 +79,7 @@ class ApiClient {
       throw new Error(error.error || `HTTP ${response.status}`);
     }
 
+    if (options.raw) return response;
     return response.json();
   }
 
@@ -268,6 +269,79 @@ class ApiClient {
 
   async deleteDeckVersion(deckId, versionId) {
     return this.request(`/decks/${deckId}/versions/${versionId}`, { method: 'DELETE' });
+  }
+
+  // ---- Cube events ----
+
+  async getCubeEvents(deckId) {
+    return this.request(`/decks/${deckId}/events`);
+  }
+
+  async createCubeEvent(deckId, body) {
+    return this.request(`/decks/${deckId}/events`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateCubeEvent(deckId, eventId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async deleteCubeEvent(deckId, eventId) {
+    return this.request(`/decks/${deckId}/events/${eventId}`, { method: 'DELETE' });
+  }
+
+  async addEventSeat(deckId, eventId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/seats`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateEventSeat(deckId, eventId, seatId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/seats/${seatId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async deleteEventSeat(deckId, eventId, seatId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/seats/${seatId}`, { method: 'DELETE' });
+  }
+
+  async pairEventRound(deckId, eventId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/rounds`, { method: 'POST' });
+  }
+
+  async unpairEventRound(deckId, eventId, round) {
+    return this.request(`/decks/${deckId}/events/${eventId}/rounds/${round}`, { method: 'DELETE' });
+  }
+
+  async addEventMatch(deckId, eventId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/matches`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateEventMatch(deckId, eventId, matchId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/matches/${matchId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  /** Upload a deck photo (a Blob) to an event, optionally straight onto a seat. */
+  async uploadEventPhoto(deckId, eventId, blob, seatId = null) {
+    return this.request(`/decks/${deckId}/events/${eventId}/photos${seatId ? `?seat=${seatId}` : ''}`, {
+      method: 'POST',
+      headers: { 'Content-Type': blob.type || 'image/jpeg' },
+      body: blob,
+    });
+  }
+
+  /** A photo as a Blob (it needs the auth header, so an <img src> can't fetch it directly). */
+  async getEventPhoto(deckId, eventId, photoId) {
+    const response = await this.request(`/decks/${deckId}/events/${eventId}/photos/${photoId}`, { raw: true });
+    return response.blob();
+  }
+
+  async assignEventPhoto(deckId, eventId, photoId, seatId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/photos/${photoId}`, { method: 'PUT', body: JSON.stringify({ seat_id: seatId }) });
+  }
+
+  async deleteEventPhoto(deckId, eventId, photoId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/photos/${photoId}`, { method: 'DELETE' });
+  }
+
+  async deleteEventMatch(deckId, eventId, matchId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/matches/${matchId}`, { method: 'DELETE' });
   }
 
   /** Card data for a pasted list ({ text }) or names ({ names: [[name, qty]] }). */

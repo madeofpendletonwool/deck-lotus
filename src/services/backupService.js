@@ -1,5 +1,6 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
+import { eventsForBackup, restoreEvents } from './cubeEventService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -146,6 +147,9 @@ export function createBackup(userId = null) {
     backup.data.deck_versions = [];
   }
 
+  // Cube event records (seats hold decks by card name, so they survive re-imports too)
+  Object.assign(backup.data, eventsForBackup(deckIds));
+
   return backup;
 }
 
@@ -170,6 +174,7 @@ export function restoreBackup(backupData, options = {}) {
     deck_shares: 0,
     deck_changes: 0,
     deck_versions: 0,
+    cube_events: 0,
     errors: []
   };
 
@@ -573,6 +578,9 @@ export function restoreBackup(backupData, options = {}) {
         results.errors.push(`Deck version: ${e.message}`);
       }
     }
+
+    // Restore cube event records for decks that came back without their own
+    results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
 
     // Restore deck shares (admin restores only: an uploaded share_token could clobber someone else's link)
     const deckShares = userId ? [] : (backupData.data.deck_shares || []).filter(ds =>

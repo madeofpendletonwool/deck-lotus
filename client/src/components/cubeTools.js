@@ -33,6 +33,7 @@ import {
   tokensMade,
 } from '../utils/cube.js';
 import { setupCubeInsights, renderCubeInsights, resetCubeInsights } from './cubeInsights.js';
+import { setupCubeEvents, renderCubeEvents, resetCubeEvents, recordBotDraft } from './cubeEvents.js';
 
 let host = null;
 let cubeMode = false;
@@ -131,6 +132,12 @@ export function setupCubeTools(hooks) {
     editCard: (anchor, deckCardId) => openCardEditor(anchor, deckCardId),
     isInsightsOpen: () => cubeMode && view === 'insights',
   });
+  setupCubeEvents({
+    getDeck: () => host.getDeck(),
+    getDeckId: () => host.getDeckId(),
+    saveSettings: (next) => host.saveSettings(next),
+    isOpen: () => cubeMode && view === 'events',
+  });
 
   const cubeView = document.getElementById('cube-view');
   cubeView.addEventListener('click', onCubeViewClick);
@@ -159,6 +166,7 @@ export function setCubeMode(on) {
   samplePack = null;
   sealed = null;
   resetCubeInsights();
+  resetCubeEvents();
   applyView();
 }
 
@@ -192,7 +200,7 @@ function applyView() {
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', String(active));
   });
-  const panelView = ['analysis', 'insights', 'playtest', 'history'].includes(view);
+  const panelView = ['analysis', 'insights', 'events', 'playtest', 'history'].includes(view);
   document.getElementById('cube-view').classList.toggle('hidden', !panelView);
   document.querySelector('#deck-builder-page .deck-builder-content').classList.toggle('hidden', panelView);
   document.querySelector('#deck-builder-page .deck-builder').dataset.cubeView = view;
@@ -208,6 +216,7 @@ export function refreshCube() {
   renderBulkBar();
   if (view === 'analysis') renderAnalysis();
   else if (view === 'insights') renderCubeInsights();
+  else if (view === 'events') renderCubeEvents();
   else if (view === 'playtest') renderPlaytest();
   else if (view === 'history') renderHistory();
 }
@@ -871,6 +880,7 @@ function renderDraft(s, total) {
         <h3>Draft complete <span class="muted">${draft.pool.length} picks</span></h3>
         <span class="muted">Seed ${draft.seed}</span>
         <button type="button" class="btn btn-ghost btn-sm" data-pt="reset-draft">New draft</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-pt="record-draft" title="Keep every seat's pool and pick order as an event"><i class="ph ph-calendar-plus"></i> Record as an event</button>
         <button type="button" class="btn btn-primary btn-sm" data-pt="save-draft"><i class="ph ph-floppy-disk"></i> Build a deck from your picks</button>
       </div>
       ${poolColumns(draft.pool)}
@@ -948,6 +958,9 @@ async function onCubeViewClick(e) {
     case 'reset-sealed':
       sealed = null;
       break;
+    case 'record-draft':
+      if (draft?.isDone) await recordBotDraft(draft);
+      return;
     case 'save-sealed':
       if (sealed) await savePoolAsDeck(sealed.pool, 'sealed');
       return;

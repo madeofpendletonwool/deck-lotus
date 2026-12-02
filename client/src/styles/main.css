@@ -4203,6 +4203,18 @@ button.tag-chip:hover { border-color: var(--border-strong); color: var(--text); 
 .history li[data-action='add'] .history-sign { color: var(--success); }
 .history li[data-action='remove'] .history-sign { color: var(--danger); }
 
+/* Deck tokens */
+.deck-tokens { min-width: min(880px, 80vw); }
+.deck-tokens-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
+.deck-tokens-head h2 { margin: 0; }
+.deck-tokens-head .btn { margin-left: auto; margin-right: var(--space-6); }
+.deck-token-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-4); max-height: 65vh; overflow-y: auto; padding-right: 4px; }
+.deck-token { margin: 0; }
+.deck-token img { display: block; width: 100%; aspect-ratio: 488 / 680; border-radius: 4.75% / 3.5%; background: var(--bg-tertiary); }
+.deck-token figcaption { display: flex; flex-direction: column; gap: 1px; margin-top: 6px; font-size: 0.75rem; line-height: 1.35; }
+.deck-token figcaption strong { font-size: 0.8125rem; }
+.deck-token-makers { color: var(--text-secondary); }
+
 /* Insights */
 .ins-tabs { flex-wrap: wrap; }
 .ins-lede { max-width: 72ch; font-size: 0.8125rem; }

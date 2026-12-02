@@ -8,7 +8,7 @@
  */
 
 import {
-  parsePrintList, scryfallIdentifier, cardMatchesIdentifier, normalizeScryfallCard, tokenPartsOf, CARD_BACK,
+  parsePrintList, scryfallIdentifier, cardMatchesIdentifier, normalizeScryfallCard, tokenPartsOf, CARD_BACK, scryfallIdFromImageUrl,
 } from '../utils/printList.js';
 
 const API = 'https://api.scryfall.com';
@@ -172,4 +172,41 @@ export async function fetchTokensFor(cardsOrIds, { signal } = {}) {
   if (!partIds.size) return [];
   const tokens = await fetchCollection([...partIds.values()].map((id) => ({ id })), { signal });
   return tokens.filter(Boolean).map(normalizeScryfallCard);
+}
+
+/**
+ * Every token and emblem a deck's cards make, each once, with the cards that make it.
+ * Deck rows are found by the Scryfall id in their image URL, or by name.
+ * @returns {Promise<{ tokens: { token: object, makers: string[] }[], missed: string[] }>}
+ */
+export async function fetchDeckTokens(rows, { signal } = {}) {
+  const seen = new Set();
+  const idents = [];
+  for (const row of rows) {
+    const id = scryfallIdFromImageUrl(row.image_url);
+    const key = id || row.name;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    idents.push({ row, ident: id ? { id } : { name: String(row.name).split(' // ')[0] } });
+  }
+  const found = await fetchCollection(idents.map((x) => x.ident), { signal });
+  const missed = idents.filter((_, i) => !found[i]).map((x) => x.row.name);
+
+  const parts = new Map(); // token name -> { id, makers }
+  for (const card of found.filter(Boolean)) {
+    for (const part of tokenPartsOf(card)) {
+      if (!parts.has(part.name)) parts.set(part.name, { id: part.id, makers: new Set() });
+      parts.get(part.name).makers.add(card.name);
+    }
+  }
+  if (!parts.size) return { tokens: [], missed };
+  const entries = [...parts.values()];
+  const tokens = await fetchCollection(entries.map((p) => ({ id: p.id })), { signal });
+  return {
+    tokens: tokens
+      .map((t, i) => (t ? { token: normalizeScryfallCard(t), makers: [...entries[i].makers].sort() } : null))
+      .filter(Boolean)
+      .sort((a, b) => b.makers.length - a.makers.length || a.token.name.localeCompare(b.token.name)),
+    missed,
+  };
 }

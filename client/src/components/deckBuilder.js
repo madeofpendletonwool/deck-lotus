@@ -6,6 +6,7 @@ import { PRINTING_SORTS, printingPrice, printingFinishNote, formatPrice, sortPri
 import { resolveRules, canLead, canPairCommanders, isCubeFormat, getFormat, formatLabel, deckSizeLabel, TWO_HEADED_GIANT_BASES } from '../../../shared/formats.js';
 import { fillFormatSelect, formatOptionsHtml } from '../utils/formatUi.js';
 import { compileQuery } from '../utils/cardQuery.js';
+import { openDeckTokens } from './deckTokens.js';
 import { setupCubeTools, setCubeMode, renderCubeBoard, refreshCube, cubeViewShowsList, clearCubeSelection, cubeSortsByPrice } from './cubeTools.js';
 import { DeckTools } from './deckAnalysis.js';
 import { setupPrintingOptimizer } from './printingOptimizer.js';
@@ -391,6 +392,9 @@ export function setupDeckBuilder() {
     }
     openExportModal(currentDeck, { prices: currentPriceData?.cardPrices });
   });
+
+  // Tokens and emblems the deck needs
+  document.getElementById('tokens-deck-btn-header').addEventListener('click', () => openDeckTokens(currentDeck));
 
   // Print proxies: the print page loads the deck, only its proxies when it has some
   document.getElementById('print-deck-btn-header').addEventListener('click', () => {

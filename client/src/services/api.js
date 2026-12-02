@@ -254,8 +254,25 @@ class ApiClient {
     return this.request('/inventory/contested');
   }
 
-  async getDeckHistory(deckId) {
-    return this.request(`/decks/${deckId}/history`);
+  async getDeckHistory(deckId, limit = null) {
+    return this.request(`/decks/${deckId}/history${limit ? `?limit=${limit}` : ''}`);
+  }
+
+  async getDeckVersions(deckId) {
+    return this.request(`/decks/${deckId}/versions`);
+  }
+
+  async createDeckVersion(deckId, name) {
+    return this.request(`/decks/${deckId}/versions`, { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  async deleteDeckVersion(deckId, versionId) {
+    return this.request(`/decks/${deckId}/versions/${versionId}`, { method: 'DELETE' });
+  }
+
+  /** Card data for a pasted list ({ text }) or names ({ names: [[name, qty]] }). */
+  async resolveCards(body) {
+    return this.request('/cards/resolve', { method: 'POST', body: JSON.stringify(body) });
   }
 
   async checkAllFormats(deckId) {

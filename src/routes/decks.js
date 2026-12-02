@@ -18,6 +18,9 @@ import {
   checkAllFormats,
   bulkUpdateDeckCards,
   getDeckHistory,
+  getDeckVersions,
+  createDeckVersion,
+  deleteDeckVersion,
 } from '../services/deckService.js';
 import { getDeckPrice } from '../services/pricingService.js';
 import { parseDeckList, importDeck } from '../services/importService.js';
@@ -367,6 +370,42 @@ router.post('/share/:token/import', authenticate, (req, res, next) => {
       deck,
       message: 'Deck imported successfully'
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /api/decks/:id/versions
+ * Saved versions of a cube, newest first, each with its card names and counts
+ */
+router.get('/:id/versions', authenticate, (req, res, next) => {
+  try {
+    res.json({ versions: getDeckVersions(parseInt(req.params.id), req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/decks/:id/versions  { name }
+ * Save the main cube as it is now
+ */
+router.post('/:id/versions', authenticate, (req, res, next) => {
+  try {
+    res.status(201).json({ version: createDeckVersion(parseInt(req.params.id), req.user.id, req.body?.name) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * DELETE /api/decks/:id/versions/:versionId
+ */
+router.delete('/:id/versions/:versionId', authenticate, (req, res, next) => {
+  try {
+    deleteDeckVersion(parseInt(req.params.id), req.user.id, parseInt(req.params.versionId));
+    res.json({ ok: true });
   } catch (error) {
     next(error);
   }

@@ -603,11 +603,56 @@ export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
  */
 export function getDeckHistory(deckId, userId, limit = 500) {
   ownedDeck(deckId, userId);
+  // Card data comes along so a cut card's color is known after it has left the cube
   return db.all(
-    `SELECT action, card_name, quantity, board_type, created_at FROM deck_changes
-     WHERE deck_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
-    [deckId, Math.min(Number(limit) || 500, 5000)]
+    `SELECT dc.id, dc.action, dc.card_name, dc.quantity, dc.board_type, dc.created_at,
+            c.colors, c.mana_cost, c.type_line
+     FROM deck_changes dc LEFT JOIN cards c ON c.name = dc.card_name
+     WHERE dc.deck_id = ? ORDER BY dc.created_at DESC, dc.id DESC LIMIT ?`,
+    [deckId, Math.min(Number(limit) || 500, 20000)]
   );
+}
+
+// ---- Cube versions ----
+
+const MAX_VERSIONS = 100;
+
+export function getDeckVersions(deckId, userId) {
+  ownedDeck(deckId, userId);
+  return db.all(
+    `SELECT id, name, cards, card_count, last_change_id, created_at FROM deck_versions WHERE deck_id = ? ORDER BY created_at DESC, id DESC`,
+    [deckId]
+  ).map((v) => ({ ...v, cards: JSON.parse(v.cards || '[]') }));
+}
+
+/** Save the main cube as it is now under a name. */
+export function createDeckVersion(deckId, userId, name) {
+  ownedDeck(deckId, userId);
+  const label = String(name || '').trim().slice(0, 80);
+  if (!label) throw Object.assign(new Error('A version needs a name'), { statusCode: 400 });
+  const { n } = db.get(`SELECT COUNT(*) as n FROM deck_versions WHERE deck_id = ?`, [deckId]);
+  if (n >= MAX_VERSIONS) throw Object.assign(new Error(`A cube keeps at most ${MAX_VERSIONS} versions. Delete an old one first.`), { statusCode: 400 });
+  const rows = db.all(
+    `SELECT c.name, SUM(dc.quantity) as quantity
+     FROM deck_cards dc JOIN printings p ON dc.printing_id = p.id JOIN cards c ON p.card_id = c.id
+     WHERE dc.deck_id = ? AND COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) = 'mainboard'
+     GROUP BY c.name ORDER BY c.name`,
+    [deckId]
+  );
+  const cards = rows.map((r) => [r.name, r.quantity]);
+  const count = rows.reduce((s, r) => s + r.quantity, 0);
+  const { last } = db.get(`SELECT MAX(id) as last FROM deck_changes WHERE deck_id = ?`, [deckId]);
+  const info = db.run(
+    `INSERT INTO deck_versions (deck_id, name, cards, card_count, last_change_id) VALUES (?, ?, ?, ?, ?)`,
+    [deckId, label, JSON.stringify(cards), count, last ?? 0]
+  );
+  return getDeckVersions(deckId, userId).find((v) => v.id === Number(info.lastInsertRowid));
+}
+
+export function deleteDeckVersion(deckId, userId, versionId) {
+  ownedDeck(deckId, userId);
+  const info = db.run(`DELETE FROM deck_versions WHERE id = ? AND deck_id = ?`, [versionId, deckId]);
+  if (!info.changes) throw Object.assign(new Error('Version not found'), { statusCode: 404 });
 }
 
 /**

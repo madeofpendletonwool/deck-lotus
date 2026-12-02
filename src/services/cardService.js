@@ -704,3 +704,38 @@ export function getCardOwnershipAndUsage(userId, cardId) {
     available
   };
 }
+
+/**
+ * Card data for a list of names, as cube tools read it: one row per name with the card's rules
+ * fields and a default printing's image. Names match exactly, then as the front face of a
+ * double-faced card, then ignoring case. Unknown names come back in `missing`.
+ * @param {{ name: string, quantity?: number }[]} entries
+ */
+export function resolveCardNames(entries) {
+  const exact = statement(`SELECT id, name, mana_cost, cmc, colors, color_identity, type_line, oracle_text, power, toughness, loyalty, layout, edhrec_rank FROM cards WHERE name = ?`);
+  const front = statement(`SELECT id, name, mana_cost, cmc, colors, color_identity, type_line, oracle_text, power, toughness, loyalty, layout, edhrec_rank FROM cards WHERE name LIKE ? ESCAPE '\\' ORDER BY edhrec_rank IS NULL, edhrec_rank LIMIT 1`);
+  const nocase = statement(`SELECT id, name, mana_cost, cmc, colors, color_identity, type_line, oracle_text, power, toughness, loyalty, layout, edhrec_rank FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1`);
+  const image = statement(`SELECT p.image_url, p.rarity FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`);
+
+  const byId = new Map();
+  const missing = [];
+  for (const entry of entries) {
+    const raw = String(entry?.name || '').trim().replace(/\s\/\s/g, ' // ');
+    if (!raw) continue;
+    const quantity = Math.max(1, Math.min(99, parseInt(entry.quantity, 10) || 1));
+    const escaped = raw.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const card = exact.get(raw) || front.get(`${escaped} //%`) || nocase.get(raw);
+    if (!card) {
+      missing.push(raw);
+      continue;
+    }
+    const prev = byId.get(card.id);
+    if (prev) {
+      prev.quantity += quantity;
+      continue;
+    }
+    const printing = image.get(card.id) || {};
+    byId.set(card.id, { ...card, card_id: card.id, image_url: printing.image_url || null, rarity: printing.rarity || null, quantity, board_type: 'mainboard' });
+  }
+  return { cards: [...byId.values()], missing };
+}

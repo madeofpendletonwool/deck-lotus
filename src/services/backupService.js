@@ -125,9 +125,25 @@ export function createBackup(userId = null) {
       FROM deck_shares
       WHERE deck_id IN (${deckIdsStr})
     `).all();
+
+    // Cube history and saved versions use card names, so they survive card data re-imports
+    backup.data.deck_changes = db.prepare(`
+      SELECT id, deck_id, action, card_name, quantity, board_type, created_at
+      FROM deck_changes
+      WHERE deck_id IN (${deckIdsStr})
+      ORDER BY id
+    `).all();
+    backup.data.deck_versions = db.prepare(`
+      SELECT deck_id, name, cards, card_count, last_change_id, created_at
+      FROM deck_versions
+      WHERE deck_id IN (${deckIdsStr})
+      ORDER BY id
+    `).all();
   } else {
     backup.data.deck_cards = [];
     backup.data.deck_shares = [];
+    backup.data.deck_changes = [];
+    backup.data.deck_versions = [];
   }
 
   return backup;
@@ -152,6 +168,8 @@ export function restoreBackup(backupData, options = {}) {
     decks: 0,
     deck_cards: 0,
     deck_shares: 0,
+    deck_changes: 0,
+    deck_versions: 0,
     errors: []
   };
 
@@ -179,11 +197,15 @@ export function restoreBackup(backupData, options = {}) {
       db.prepare('DELETE FROM price_watches WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM deck_cards WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
       db.prepare('DELETE FROM deck_shares WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
+      db.prepare('DELETE FROM deck_changes WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
+      db.prepare('DELETE FROM deck_versions WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
       db.prepare('DELETE FROM decks WHERE user_id = ?').run(userId);
       // The user row itself is never touched by a scoped restore
     } else if (overwrite && !userId) {
       db.prepare('DELETE FROM deck_cards').run();
       db.prepare('DELETE FROM deck_shares').run();
+      db.prepare('DELETE FROM deck_changes').run();
+      db.prepare('DELETE FROM deck_versions').run();
       db.prepare('DELETE FROM decks').run();
       db.prepare('DELETE FROM api_keys').run();
       db.prepare('DELETE FROM owned_cards').run();
@@ -501,6 +523,54 @@ export function restoreBackup(backupData, options = {}) {
         }
       } catch (e) {
         results.errors.push(`Deck card: ${e.message}`);
+      }
+    }
+
+    // Restore cube history and versions. A deck restored over itself already has its own
+    // history rows, so only decks that arrived empty of them get the backup's.
+    const hasChanges = db.prepare('SELECT 1 FROM deck_changes WHERE deck_id = ? LIMIT 1');
+    const hasVersions = db.prepare('SELECT 1 FROM deck_versions WHERE deck_id = ? LIMIT 1');
+    const insertChange = db.prepare(`
+      INSERT INTO deck_changes (deck_id, action, card_name, quantity, board_type, created_at)
+      VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+    `);
+    const insertVersion = db.prepare(`
+      INSERT INTO deck_versions (deck_id, name, cards, card_count, last_change_id, created_at)
+      VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+    `);
+    const skipChanges = new Set(restoredDeckIds.filter((id) => hasChanges.get(deckIdMap.get(id))));
+    const skipVersions = new Set(restoredDeckIds.filter((id) => hasVersions.get(deckIdMap.get(id))));
+    // Versions point at history rows by id, and restored rows get new ids
+    const changeIdMap = new Map();
+    for (const change of backupData.data.deck_changes || []) {
+      if (!deckIdMap.has(change.deck_id) || skipChanges.has(change.deck_id)) continue;
+      if (!['add', 'remove'].includes(change.action) || !change.card_name) continue;
+      try {
+        const info = insertChange.run(deckIdMap.get(change.deck_id), change.action, String(change.card_name), Number(change.quantity) || 1, change.board_type || 'mainboard', change.created_at ?? null);
+        if (change.id != null) changeIdMap.set(`${change.deck_id}:${change.id}`, Number(info.lastInsertRowid));
+        results.deck_changes++;
+      } catch (e) {
+        results.errors.push(`Deck change: ${e.message}`);
+      }
+    }
+    for (const version of backupData.data.deck_versions || []) {
+      if (!deckIdMap.has(version.deck_id) || skipVersions.has(version.deck_id)) continue;
+      try {
+        const cards = typeof version.cards === 'string' ? version.cards : JSON.stringify(version.cards || []);
+        if (!Array.isArray(JSON.parse(cards))) throw new Error('cards must be a list');
+        // The newest restored row at or before the old marker; without one, fall back to the time
+        let lastChange = null;
+        if (version.last_change_id != null) {
+          lastChange = 0;
+          for (const [key, newId] of changeIdMap) {
+            const [deckId, oldId] = key.split(':').map(Number);
+            if (deckId === version.deck_id && oldId <= version.last_change_id) lastChange = Math.max(lastChange, newId);
+          }
+        }
+        insertVersion.run(deckIdMap.get(version.deck_id), String(version.name || 'Version').slice(0, 80), cards, Number(version.card_count) || 0, lastChange, version.created_at ?? null);
+        results.deck_versions++;
+      } catch (e) {
+        results.errors.push(`Deck version: ${e.message}`);
       }
     }
 

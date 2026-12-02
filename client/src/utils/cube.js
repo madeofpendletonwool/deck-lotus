@@ -364,10 +364,9 @@ export function colorCommitment(picks) {
   return weights;
 }
 
-/** Score a card for a bot holding `picks`. Higher is better. */
-export function scorePick(card, picks, rng = Math.random) {
+/** Score a card for a bot holding `picks`. Higher is better. `weights` saves recounting picks per card. */
+export function scorePick(card, picks, rng = Math.random, weights = colorCommitment(picks)) {
   const power = cardPower(card);
-  const weights = colorCommitment(picks);
   const top = COLORS.filter((c) => weights[c] > 0).sort((a, b) => weights[b] - weights[a]).slice(0, 2);
   const commitment = Math.min(1, picks.length / 8);
   const colors = isLand(card) && isFixing(card) ? producedColors(card) : colorsOf(card);
@@ -386,8 +385,9 @@ export function scorePick(card, picks, rng = Math.random) {
 export function botPick(pack, picks, rng = Math.random) {
   let best = 0;
   let bestScore = -Infinity;
+  const weights = colorCommitment(picks);
   pack.forEach((card, i) => {
-    const score = scorePick(card, picks, rng);
+    const score = scorePick(card, picks, rng, weights);
     if (score > bestScore) {
       bestScore = score;
       best = i;

@@ -32,6 +32,7 @@ import {
   colorCommitment,
   tokensMade,
 } from '../utils/cube.js';
+import { setupCubeInsights, renderCubeInsights, resetCubeInsights } from './cubeInsights.js';
 
 let host = null;
 let cubeMode = false;
@@ -123,6 +124,14 @@ export function setupCubeTools(hooks) {
     }
   });
 
+  setupCubeInsights({
+    getDeck: () => host.getDeck(),
+    getDeckId: () => host.getDeckId(),
+    saveSettings: (next) => host.saveSettings(next),
+    editCard: (anchor, deckCardId) => openCardEditor(anchor, deckCardId),
+    isInsightsOpen: () => cubeMode && view === 'insights',
+  });
+
   const cubeView = document.getElementById('cube-view');
   cubeView.addEventListener('click', onCubeViewClick);
   cubeView.addEventListener('mouseover', onBoardHover);
@@ -149,6 +158,7 @@ export function setCubeMode(on) {
   draft = null;
   samplePack = null;
   sealed = null;
+  resetCubeInsights();
   applyView();
 }
 
@@ -182,7 +192,7 @@ function applyView() {
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', String(active));
   });
-  const panelView = ['analysis', 'playtest', 'history'].includes(view);
+  const panelView = ['analysis', 'insights', 'playtest', 'history'].includes(view);
   document.getElementById('cube-view').classList.toggle('hidden', !panelView);
   document.querySelector('#deck-builder-page .deck-builder-content').classList.toggle('hidden', panelView);
   document.querySelector('#deck-builder-page .deck-builder').dataset.cubeView = view;
@@ -197,6 +207,7 @@ export function refreshCube() {
   for (const id of [...selection]) if (!ids.has(id)) selection.delete(id);
   renderBulkBar();
   if (view === 'analysis') renderAnalysis();
+  else if (view === 'insights') renderCubeInsights();
   else if (view === 'playtest') renderPlaytest();
   else if (view === 'history') renderHistory();
 }

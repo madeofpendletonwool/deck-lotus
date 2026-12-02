@@ -23,6 +23,24 @@ import {
   deleteDeckVersion,
 } from '../services/deckService.js';
 import { getDeckPrice } from '../services/pricingService.js';
+import {
+  listEvents,
+  createEvent,
+  updateEvent,
+  deleteEvent,
+  addSeat,
+  updateSeat,
+  deleteSeat,
+  pairRound,
+  unpairRound,
+  addMatch,
+  updateMatch,
+  deleteMatch,
+  addPhoto,
+  getPhotoFile,
+  assignPhoto,
+  deletePhoto,
+} from '../services/cubeEventService.js';
 import { parseDeckList, importDeck } from '../services/importService.js';
 import {
   analyzeDeckPrintings,
@@ -410,6 +428,57 @@ router.delete('/:id/versions/:versionId', authenticate, (req, res, next) => {
     next(error);
   }
 });
+
+// ---- Cube events: seats, decks, Swiss rounds and results ----
+
+const ids = (req) => ({
+  deckId: parseInt(req.params.id),
+  eventId: parseInt(req.params.eventId),
+  userId: req.user.id,
+});
+const handle = (fn) => (req, res, next) => {
+  try {
+    const out = fn(req, ids(req));
+    res.json(out ?? { ok: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** GET /api/decks/:id/events  every event with seats and matches, plus data for the cards named */
+router.get('/:id/events', authenticate, handle((req, { deckId, userId }) => listEvents(deckId, userId)));
+/** POST /api/decks/:id/events  { name, event_date, kind, rounds, best_of, notes, players | seats, matches } */
+router.post('/:id/events', authenticate, handle((req, { deckId, userId }) => createEvent(deckId, userId, req.body)));
+router.put('/:id/events/:eventId', authenticate, handle((req, { deckId, userId, eventId }) => updateEvent(deckId, userId, eventId, req.body)));
+router.delete('/:id/events/:eventId', authenticate, handle((req, { deckId, userId, eventId }) => deleteEvent(deckId, userId, eventId)));
+/** POST /api/decks/:id/events/:eventId/seats  { player, deckText | main/side, picks, built, lands_known, key_known } */
+router.post('/:id/events/:eventId/seats', authenticate, handle((req, { deckId, userId, eventId }) => addSeat(deckId, userId, eventId, req.body)));
+router.put('/:id/events/:eventId/seats/:seatId', authenticate, handle((req, { deckId, userId, eventId }) => updateSeat(deckId, userId, eventId, parseInt(req.params.seatId), req.body)));
+router.delete('/:id/events/:eventId/seats/:seatId', authenticate, handle((req, { deckId, userId, eventId }) => deleteSeat(deckId, userId, eventId, parseInt(req.params.seatId))));
+/** POST /api/decks/:id/events/:eventId/rounds  pair the next Swiss round */
+router.post('/:id/events/:eventId/rounds', authenticate, handle((req, { deckId, userId, eventId }) => pairRound(deckId, userId, eventId)));
+router.delete('/:id/events/:eventId/rounds/:round', authenticate, handle((req, { deckId, userId, eventId }) => unpairRound(deckId, userId, eventId, parseInt(req.params.round))));
+/** POST /api/decks/:id/events/:eventId/matches  { round, seat_a, seat_b, wins_a, wins_b, draws } */
+router.post('/:id/events/:eventId/matches', authenticate, handle((req, { deckId, userId, eventId }) => addMatch(deckId, userId, eventId, req.body)));
+router.put('/:id/events/:eventId/matches/:matchId', authenticate, handle((req, { deckId, userId, eventId }) => updateMatch(deckId, userId, eventId, parseInt(req.params.matchId), req.body)));
+router.delete('/:id/events/:eventId/matches/:matchId', authenticate, handle((req, { deckId, userId, eventId }) => deleteMatch(deckId, userId, eventId, parseInt(req.params.matchId))));
+/** POST /api/decks/:id/events/:eventId/photos?seat=ID  body: the image itself (JPEG, PNG or WebP) */
+router.post('/:id/events/:eventId/photos', authenticate, express.raw({ type: () => true, limit: '12mb' }), handle((req, { deckId, userId, eventId }) => {
+  const seat = req.query.seat ? parseInt(req.query.seat) : null;
+  return addPhoto(deckId, userId, eventId, Number.isFinite(seat) ? seat : null, req.body);
+}));
+router.get('/:id/events/:eventId/photos/:photoId', authenticate, (req, res, next) => {
+  try {
+    const { deckId, userId, eventId } = ids(req);
+    const { file, mime } = getPhotoFile(deckId, userId, eventId, parseInt(req.params.photoId));
+    res.type(mime).set('Cache-Control', 'private, max-age=86400').sendFile(file);
+  } catch (error) {
+    next(error);
+  }
+});
+/** PUT /api/decks/:id/events/:eventId/photos/:photoId  { seat_id } (null to unassign) */
+router.put('/:id/events/:eventId/photos/:photoId', authenticate, handle((req, { deckId, userId, eventId }) => assignPhoto(deckId, userId, eventId, parseInt(req.params.photoId), req.body?.seat_id == null || req.body.seat_id === '' ? null : parseInt(req.body.seat_id))));
+router.delete('/:id/events/:eventId/photos/:photoId', authenticate, handle((req, { deckId, userId, eventId }) => deletePhoto(deckId, userId, eventId, parseInt(req.params.photoId))));
 
 /**
  * GET /api/decks/:id/legality/:format

@@ -1025,4 +1025,10 @@ export function setupPrint() {
     renderView();
   });
   window.addEventListener('print:deck', (e) => printDeck(e.detail));
+  // A deck's tokens, sent from its Tokens view
+  window.addEventListener('print:tokens', (e) => {
+    const { tokens = [] } = e.detail || {};
+    addEntries(tokens.map((card) => ({ card, qty: 1, source: 'tokens' })));
+    showToast(`Added ${plural(tokens.length, 'token')} to the print queue`, 'success', 2000);
+  });
 }

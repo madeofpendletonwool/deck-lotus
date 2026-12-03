@@ -8,6 +8,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { mergeCardRows } from '../src/utils/cardFaces.js';
 import { releaseExcessForAll } from '../src/db/ownership.js';
+import { createHistoryRecorder, recordMtgjsonEntry } from '../src/db/priceHistory.js';
+import { dayFromDate, toCents } from '../shared/priceHistory.js';
+import { getSettings } from '../src/services/settingsService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -550,6 +553,14 @@ async function importPricing(targetDb) {
     ) VALUES (?, ?, ?, ?, datetime('now'))
   `);
 
+  // Today's prices also go into price history, which a sync never clears (see src/db/priceHistory.js).
+  // Older databases may not have the history tables yet if this runs before the server migrates.
+  const hasHistory = targetDb.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'price_series'`).get();
+  const historySettings = getSettings().priceHistory || {};
+  const recorder = hasHistory
+    ? createHistoryRecorder(targetDb, { source: 'sync', scope: historySettings.scope === 'tracked' ? 'tracked' : 'all' })
+    : null;
+
   // Check which UUIDs exist in our printings table
   const checkUuid = targetDb.prepare(`SELECT 1 FROM printings WHERE uuid = ? LIMIT 1`);
 
@@ -588,6 +599,7 @@ async function importPricing(targetDb) {
           if (price) insertPrice.run(uuid, provider, priceType, price);
         }
       }
+      if (recorder) recordMtgjsonEntry(recorder, uuid, prices, { dayFromDate, toCents });
 
       count++;
       if (count % 5000 === 0) {
@@ -601,6 +613,11 @@ async function importPricing(targetDb) {
 
   insertPricesMany(Object.entries(data));
   console.log(`✓ Imported pricing for ${Object.keys(data).length} printings`);
+  if (recorder) {
+    const history = recorder.finish();
+    summary.priceHistorySeries = history.series;
+    console.log(`✓ Recorded price history for ${history.series} series (${history.points} new points)`);
+  }
   summary.prices = targetDb.prepare('SELECT COUNT(*) as count FROM prices').get().count;
 }
 

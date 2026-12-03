@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { sealedForBackup, restoreSealed } from './sealedService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -149,6 +150,9 @@ export function createBackup(userId = null) {
 
   // Cube event records (seats hold decks by card name, so they survive re-imports too)
   Object.assign(backup.data, eventsForBackup(deckIds));
+
+  // Sealed product lots and openings (products by MTGJSON uuid, stable across re-imports)
+  Object.assign(backup.data, sealedForBackup(userIds));
 
   return backup;
 }
@@ -581,6 +585,9 @@ export function restoreBackup(backupData, options = {}) {
 
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
+
+    // Sealed lots and openings merge in; nothing already there is deleted
+    Object.assign(results, restoreSealed(backupData.data, { restoredUserIds, userId, deckIdMap }, results.errors));
 
     // Restore deck shares (admin restores only: an uploaded share_token could clobber someone else's link)
     const deckShares = userId ? [] : (backupData.data.deck_shares || []).filter(ds =>

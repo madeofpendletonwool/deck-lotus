@@ -85,18 +85,23 @@ export async function loginUser(usernameOrEmail, password) {
   };
 }
 
+export const API_KEY_SCOPES = ['full', 'read'];
+
 /**
- * Generate API key for user
+ * Generate API key for user. scope 'read' keys can only make GET requests.
  */
-export function generateApiKey(userId, keyName) {
+export function generateApiKey(userId, keyName, scope = 'full') {
+  if (!API_KEY_SCOPES.includes(scope)) {
+    throw Object.assign(new Error(`scope must be one of ${API_KEY_SCOPES.join(', ')}`), { statusCode: 400 });
+  }
   // Generate random API key
   const apiKey = crypto.randomBytes(32).toString('hex');
   const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex');
 
   // Store hashed key in database
   db.run(
-    'INSERT INTO api_keys (user_id, key_hash, name) VALUES (?, ?, ?)',
-    [userId, keyHash, keyName]
+    'INSERT INTO api_keys (user_id, key_hash, name, scope) VALUES (?, ?, ?, ?)',
+    [userId, keyHash, String(keyName).slice(0, 80), scope]
   );
 
   // Return the plain API key (only time it's visible)
@@ -110,7 +115,7 @@ export function validateApiKey(apiKey) {
   const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex');
 
   const result = db.get(
-    `SELECT ak.id as key_id, ak.user_id, u.username, u.email, u.is_admin
+    `SELECT ak.id as key_id, ak.user_id, ak.scope, u.username, u.email, u.is_admin
      FROM api_keys ak
      JOIN users u ON ak.user_id = u.id
      WHERE ak.key_hash = ?`,
@@ -130,9 +135,18 @@ export function validateApiKey(apiKey) {
  */
 export function getUserApiKeys(userId) {
   return db.all(
-    'SELECT id, name, last_used, created_at FROM api_keys WHERE user_id = ?',
+    'SELECT id, name, scope, last_used, created_at FROM api_keys WHERE user_id = ? ORDER BY created_at DESC, id DESC',
     [userId]
   );
+}
+
+/**
+ * Rename an API key
+ */
+export function renameApiKey(userId, keyId, name) {
+  const clean = String(name || '').trim().slice(0, 80);
+  if (!clean) throw Object.assign(new Error('API key name is required'), { statusCode: 400 });
+  return db.run('UPDATE api_keys SET name = ? WHERE id = ? AND user_id = ?', [clean, keyId, userId]).changes > 0;
 }
 
 /**

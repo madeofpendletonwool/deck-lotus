@@ -2,7 +2,7 @@ import cron from 'node-cron';
 import { getDb } from '../db/connection.js';
 import { getLowestPrice as manaPoolPrice, isConfigured as manaPoolConfigured } from './manaPoolService.js';
 import { getLowestPrice as tcgPlayerPrice, isConfigured as tcgConfigured } from './tcgplayerService.js';
-import { sendPriceAlert, isConfigured as ntfyConfigured } from './notificationService.js';
+import { emit } from './eventBus.js';
 import { isDatabaseLocked } from './syncService.js';
 
 async function getLowestPrice(cardName, condition, scryfallId = null) {
@@ -140,11 +140,16 @@ async function checkWatch(watch) {
       const hoursSinceLast = lastNotified ? (Date.now() - lastNotified.getTime()) / 3_600_000 : Infinity;
 
       if (hoursSinceLast > 24) {
-        await sendPriceAlert({
-          cardName: watch.card_name,
-          foundPrice,
-          threshold: watch.max_price,
+        // Goes to the user's notification channels (and the global NTFY_TOPIC when they have none)
+        emit(watch.user_id, 'price.watch_hit', {
+          watch_id: watch.id,
+          card_name: watch.card_name,
           condition: watch.condition,
+          found_price: foundPrice,
+          threshold: watch.max_price,
+          mode: watch.max_price !== null ? 'threshold' : 'new_low',
+          set_code: watch.set_code || null,
+          scryfall_id: watch.scryfall_id || null,
         });
 
         db.prepare(`UPDATE price_watches SET last_notified = datetime('now') WHERE id = ?`).run(watch.id);

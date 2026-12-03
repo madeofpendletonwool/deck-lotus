@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { channelsForBackup, restoreChannels } from './notificationChannelService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -65,7 +66,7 @@ export function createBackup(userId = null) {
 
   // Backup API keys
   backup.data.api_keys = db.prepare(`
-    SELECT id, user_id, key_hash, name, last_used, created_at
+    SELECT id, user_id, key_hash, name, scope, last_used, created_at
     FROM api_keys
     WHERE user_id IN (${userIdsStr})
   `).all();
@@ -150,6 +151,9 @@ export function createBackup(userId = null) {
   // Cube event records (seats hold decks by card name, so they survive re-imports too)
   Object.assign(backup.data, eventsForBackup(deckIds));
 
+  // Notification channels (ntfy, Discord, webhooks); the delivery log is not kept
+  backup.data.notification_channels = channelsForBackup(userIds);
+
   return backup;
 }
 
@@ -175,6 +179,7 @@ export function restoreBackup(backupData, options = {}) {
     deck_changes: 0,
     deck_versions: 0,
     cube_events: 0,
+    notification_channels: 0,
     errors: []
   };
 
@@ -264,8 +269,8 @@ export function restoreBackup(backupData, options = {}) {
     );
 
     const insertApiKey = db.prepare(`
-      INSERT OR REPLACE INTO api_keys (id, user_id, key_hash, name, last_used, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT OR REPLACE INTO api_keys (id, user_id, key_hash, name, last_used, created_at, scope)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const key of apiKeys) {
@@ -276,7 +281,8 @@ export function restoreBackup(backupData, options = {}) {
           key.key_hash,
           key.name,
           key.last_used,
-          key.created_at
+          key.created_at,
+          key.scope === 'read' ? 'read' : 'full'
         );
         results.api_keys++;
       } catch (e) {
@@ -581,6 +587,9 @@ export function restoreBackup(backupData, options = {}) {
 
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
+
+    // Notification channels are only ever added, never replaced
+    results.notification_channels = restoreChannels(backupData.data.notification_channels, { restoredUserIds, scopedUserId: userId }, results.errors);
 
     // Restore deck shares (admin restores only: an uploaded share_token could clobber someone else's link)
     const deckShares = userId ? [] : (backupData.data.deck_shares || []).filter(ds =>

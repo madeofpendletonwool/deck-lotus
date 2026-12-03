@@ -8,6 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { mergeCardRows } from '../src/utils/cardFaces.js';
 import { releaseExcessForAll } from '../src/db/ownership.js';
+import { fetchSealedPriceList, importSealed } from './import-sealed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -681,6 +682,9 @@ async function main() {
       await downloadFile(PRICES_URL, PRICES_PATH);
     }
 
+    // Sealed product prices (MTGJSON has none); null when unreachable, and the sync carries on
+    const sealedPriceList = await fetchSealedPriceList();
+
     // The swap is one transaction. Readers keep seeing the old data until it commits, and if
     // anything fails or the process dies, the database is left exactly as it was.
     report({ type: 'lock', locked: true });
@@ -791,6 +795,9 @@ async function main() {
     report({ type: 'step', id: 'prices' });
     // Import pricing data
     await importPricing(targetDb);
+
+    report({ type: 'step', id: 'sealed' });
+    Object.assign(summary, importSealed(EXTRACTED_PATH, targetDb, sealedPriceList));
 
     report({ type: 'step', id: 'restore' });
     // STEP 4: Restore user deck data if we backed it up

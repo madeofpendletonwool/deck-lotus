@@ -40,3 +40,20 @@ export async function sendPriceAlert({ cardName, foundPrice, threshold, conditio
     throw new Error(`ntfy notification failed: ${res.status}`);
   }
 }
+
+/** "12 new cards may fit your decks", after a card data sync finds new cards. */
+export async function sendNewCardsAlert({ username, count, decks = [], sets = [] }) {
+  const url = getNtfyUrl();
+  if (!url) return;
+  const title = `${count} new card${count === 1 ? '' : 's'} may fit your decks`;
+  const lines = [];
+  if (decks.length) lines.push(`Mostly for ${decks.join(', ')}.`);
+  if (sets.length) lines.push(`New sets: ${sets.join(', ')}.`);
+  lines.push(`Open New cards in Deck Lotus${username ? ` (${username})` : ''} to look through them.`);
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Title: title, Priority: 'low', Tags: 'sparkles,card_index', 'Content-Type': 'text/plain' },
+    body: lines.join(' '),
+  });
+  if (!res.ok) throw new Error(`ntfy notification failed: ${res.status}`);
+}

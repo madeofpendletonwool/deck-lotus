@@ -1,6 +1,8 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { vendorSettingsForBackup, restoreVendorSettings } from './cartSplitService.js';
+import { watchForBackup, restoreWatch } from './newCardService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -149,6 +151,10 @@ export function createBackup(userId = null) {
 
   // Cube event records (seats hold decks by card name, so they survive re-imports too)
   Object.assign(backup.data, eventsForBackup(deckIds));
+
+  // Smart shopping: store costs, new-card watch settings, dismissals and muted decks
+  backup.data.vendor_settings = vendorSettingsForBackup(userIds);
+  Object.assign(backup.data, watchForBackup(userIds, deckIds));
 
   return backup;
 }
@@ -581,6 +587,10 @@ export function restoreBackup(backupData, options = {}) {
 
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
+
+    // Smart shopping settings (adds and updates, never deletes)
+    results.vendor_settings = restoreVendorSettings(backupData.data.vendor_settings, { userId, restoredUserIds }, results.errors);
+    results.new_card_watch = restoreWatch(backupData.data, { userId, restoredUserIds, deckIdMap }, results.errors);
 
     // Restore deck shares (admin restores only: an uploaded share_token could clobber someone else's link)
     const deckShares = userId ? [] : (backupData.data.deck_shares || []).filter(ds =>

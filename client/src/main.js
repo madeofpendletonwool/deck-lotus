@@ -10,6 +10,8 @@ import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupCartSplit } from './components/cartSplit.js';
+import { setupNewCards, refreshNewCardsBadge } from './components/newCards.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -19,6 +21,7 @@ const PAGE_TITLES = {
   inventory: 'Inventory',
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
+  'new-cards': 'New cards',
   settings: 'Settings',
 };
 
@@ -87,6 +90,7 @@ class App {
     document.getElementById('auth-page').classList.add('hidden');
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
+    refreshNewCardsBadge();
     this.route();
   }
 
@@ -187,6 +191,8 @@ class App {
     setupSettings();
     setupPriceMonitoring();
     setupSharedDeck();
+    setupCartSplit();
+    setupNewCards();
   }
 }
 

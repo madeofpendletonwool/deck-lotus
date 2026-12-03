@@ -85,6 +85,11 @@
                             <i class="ph ph-printer nav-icon"></i>
                             <span class="nav-text">Print</span>
                         </a>
+                        <a href="/new-cards" data-page="new-cards" class="nav-link" id="nav-new-cards" title="New cards for your decks">
+                            <i class="ph ph-sparkle nav-icon"></i>
+                            <span class="nav-text">New cards</span>
+                            <span class="nav-badge hidden" id="new-cards-badge" aria-label="new cards"></span>
+                        </a>
                         <a href="/price-monitoring" data-page="price-monitoring" class="nav-link" title="Price Watch">
                             <i class="ph ph-bell-ringing nav-icon"></i>
                             <span class="nav-text">Price Watch</span>
@@ -620,6 +625,10 @@
                             <i class="ph ph-copy btn-icon"></i>
                             <span class="btn-text">Copy</span>
                         </button>
+                        <button id="shop-split-open" class="btn btn-secondary" title="Split the list across stores for the lowest total, shipping included">
+                            <i class="ph ph-arrows-split btn-icon"></i>
+                            <span class="btn-text">Split cart</span>
+                        </button>
                         <button id="shop-optimize-open" class="btn btn-secondary" title="Price the list on Mana Pool">
                             <i class="ph ph-magic-wand btn-icon"></i>
                             <span class="btn-text">Buy online</span>
@@ -674,6 +683,27 @@
                     </div>
                     <div id="shopping-optimizer-results"></div>
                 </div>
+            </div>
+
+            <!-- Split cart across stores, opened from the shopping list -->
+            <div id="cart-split-drawer" class="modal drawer-mode drawer-wide hidden">
+                <div class="modal-content">
+                    <span class="modal-close">&times;</span>
+                    <h2>Split cart</h2>
+                    <p class="modal-lede">The cards still on your list (not checked off), split across stores for the lowest total with shipping.</p>
+                    <div id="cart-split-body"></div>
+                </div>
+            </div>
+
+            <!-- New cards for your decks -->
+            <div id="new-cards-page" class="page hidden">
+                <div class="page-header">
+                    <h2>New cards for your decks</h2>
+                    <span id="new-cards-count" class="page-header-meta" aria-live="polite"></span>
+                </div>
+                <div class="nc-bar" id="nc-bar"></div>
+                <div id="nc-sets" class="nc-sets"></div>
+                <div id="nc-list" class="nc-list"></div>
             </div>
 
             <!-- Inventory Page -->
@@ -1025,6 +1055,12 @@
                             role="radiogroup"
                             aria-label="Theme"
                         ></div>
+                    </section>
+
+                    <section id="features-section" class="settings-section">
+                        <h3>Features</h3>
+                        <p>Optional parts of Deck Lotus. Saved to your account.</p>
+                        <div id="new-card-watch-settings"></div>
                     </section>
 
                     <section id="database-section" class="settings-section">

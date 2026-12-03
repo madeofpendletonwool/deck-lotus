@@ -40,3 +40,22 @@ export async function sendPriceAlert({ cardName, foundPrice, threshold, conditio
     throw new Error(`ntfy notification failed: ${res.status}`);
   }
 }
+
+/** A loan has gone past its due date. Sent once per loan (see loanService.remindOverdueLoans). */
+export async function sendLoanReminder({ cardName, quantity, borrower, dueAt, deckName, username }) {
+  const url = getNtfyUrl();
+  if (!url) return;
+  const what = `${quantity > 1 ? `${quantity}× ` : ''}${cardName}${deckName ? ` (from ${deckName})` : ''}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      // Header values must be plain ASCII ("Æther Vial" would throw); the body carries the real name
+      Title: `Loan overdue: ${String(cardName).normalize('NFKD').replace(/[^\x20-\x7E]/g, '')}`,
+      Priority: 'default',
+      Tags: 'handshake,hourglass',
+      'Content-Type': 'text/plain',
+    },
+    body: `${what} lent to ${borrower} was due back ${dueAt}${username ? ` (${username}'s collection)` : ''}.`,
+  });
+  if (!res.ok) throw new Error(`ntfy notification failed: ${res.status}`);
+}

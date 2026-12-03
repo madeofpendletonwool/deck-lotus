@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -149,6 +150,9 @@ export function createBackup(userId = null) {
 
   // Cube event records (seats hold decks by card name, so they survive re-imports too)
   Object.assign(backup.data, eventsForBackup(deckIds));
+
+  // Loans, sales, trades and exchange settings (stored by printing UUID)
+  Object.assign(backup.data, exchangeForBackup(userIds));
 
   return backup;
 }
@@ -608,6 +612,9 @@ export function restoreBackup(backupData, options = {}) {
         results.errors.push(`Deck share: ${e.message}`);
       }
     }
+
+    // Loans first: copies out on loan aren't available to decks, so they matter to the step below
+    results.exchange = restoreExchange(backupData.data, { userId, restoredUserIds, deckIdMap }, results.errors);
 
     // Keep each card's copies in decks within what the collection holds, and hand copies out
     // oldest deck first when the backup predates per-deck ownership

@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { gamesForBackup, restoreGames } from './playLogService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -135,7 +136,7 @@ export function createBackup(userId = null) {
       ORDER BY id
     `).all();
     backup.data.deck_versions = db.prepare(`
-      SELECT deck_id, name, cards, card_count, last_change_id, created_at
+      SELECT id, deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, created_at
       FROM deck_versions
       WHERE deck_id IN (${deckIdsStr})
       ORDER BY id
@@ -149,6 +150,8 @@ export function createBackup(userId = null) {
 
   // Cube event records (seats hold decks by card name, so they survive re-imports too)
   Object.assign(backup.data, eventsForBackup(deckIds));
+  // Play logs (games point at versions by id; restore remaps them)
+  Object.assign(backup.data, gamesForBackup(deckIds));
 
   return backup;
 }
@@ -175,6 +178,7 @@ export function restoreBackup(backupData, options = {}) {
     deck_changes: 0,
     deck_versions: 0,
     cube_events: 0,
+    deck_games: 0,
     errors: []
   };
 
@@ -540,9 +544,17 @@ export function restoreBackup(backupData, options = {}) {
       VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
     `);
     const insertVersion = db.prepare(`
-      INSERT INTO deck_versions (deck_id, name, cards, card_count, last_change_id, created_at)
-      VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+      INSERT INTO deck_versions (deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
     `);
+    // Backup version id -> version id here, so restored games point at the right list
+    const versionIdMap = new Map();
+    const sameVersion = db.prepare('SELECT id FROM deck_versions WHERE deck_id = ? AND name = ? AND created_at = ? LIMIT 1');
+    const jsonListOrNull = (v) => {
+      if (v == null) return null;
+      const text = typeof v === 'string' ? v : JSON.stringify(v);
+      return Array.isArray(JSON.parse(text)) ? text : null;
+    };
     const skipChanges = new Set(restoredDeckIds.filter((id) => hasChanges.get(deckIdMap.get(id))));
     const skipVersions = new Set(restoredDeckIds.filter((id) => hasVersions.get(deckIdMap.get(id))));
     // Versions point at history rows by id, and restored rows get new ids
@@ -559,7 +571,13 @@ export function restoreBackup(backupData, options = {}) {
       }
     }
     for (const version of backupData.data.deck_versions || []) {
-      if (!deckIdMap.has(version.deck_id) || skipVersions.has(version.deck_id)) continue;
+      if (!deckIdMap.has(version.deck_id)) continue;
+      if (skipVersions.has(version.deck_id)) {
+        // The deck kept its own versions: games can still find the same one by name and time
+        const existing = version.id != null && sameVersion.get(deckIdMap.get(version.deck_id), String(version.name || ''), version.created_at ?? '');
+        if (existing) versionIdMap.set(version.id, existing.id);
+        continue;
+      }
       try {
         const cards = typeof version.cards === 'string' ? version.cards : JSON.stringify(version.cards || []);
         if (!Array.isArray(JSON.parse(cards))) throw new Error('cards must be a list');
@@ -572,7 +590,10 @@ export function restoreBackup(backupData, options = {}) {
             if (deckId === version.deck_id && oldId <= version.last_change_id) lastChange = Math.max(lastChange, newId);
           }
         }
-        insertVersion.run(deckIdMap.get(version.deck_id), String(version.name || 'Version').slice(0, 80), cards, Number(version.card_count) || 0, lastChange, version.created_at ?? null);
+        const kind = ['manual', 'auto', 'restore'].includes(version.kind) ? version.kind : 'manual';
+        const info = insertVersion.run(deckIdMap.get(version.deck_id), String(version.name || 'Version').slice(0, 80), cards,
+          jsonListOrNull(version.sideboard), jsonListOrNull(version.commanders), kind, Number(version.card_count) || 0, lastChange, version.created_at ?? null);
+        if (version.id != null) versionIdMap.set(version.id, Number(info.lastInsertRowid));
         results.deck_versions++;
       } catch (e) {
         results.errors.push(`Deck version: ${e.message}`);
@@ -581,6 +602,7 @@ export function restoreBackup(backupData, options = {}) {
 
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
+    results.deck_games = restoreGames(backupData.data, deckIdMap, versionIdMap, results.errors);
 
     // Restore deck shares (admin restores only: an uploaded share_token could clobber someone else's link)
     const deckShares = userId ? [] : (backupData.data.deck_shares || []).filter(ds =>

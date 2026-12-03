@@ -15,55 +15,13 @@
  * cards:  { [name]: { colors, type_line, mana_cost, ... } }
  */
 import { COLORS, colorsOf, isLand } from './cube.js';
+import { DEFAULT_PRIOR, wilson, shrink, outcomeScore, emptyRecord, addResult, finish, recordLabel } from '../../../shared/winRates.js';
 
 export const COLOR_THRESHOLDS = [1, 2, 3];
-export const DEFAULT_PRIOR = 10; // matches' worth of 50% every card rate starts from
-const Z = 1.96;
+export { DEFAULT_PRIOR, wilson, shrink, finish, recordLabel };
 
 const nameKey = (name) => String(name || '').trim().toLowerCase();
 const qty = (list) => list.reduce((s, [, q]) => s + (Number(q) || 0), 0);
-
-/** Wilson score interval for a proportion; `n` may be fractional (weighted counts). */
-export function wilson(successes, n, z = Z) {
-  if (!n) return { low: 0, high: 1 };
-  const p = successes / n;
-  const z2 = z * z;
-  const denom = 1 + z2 / n;
-  const centre = (p + z2 / (2 * n)) / denom;
-  const half = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / denom;
-  return { low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
-}
-
-/** A win rate pulled towards 50% by `prior` matches' worth of evidence. */
-export function shrink(score, n, prior = DEFAULT_PRIOR) {
-  return (score + prior * 0.5) / (n + prior);
-}
-
-/** Score for one side of a match: 1 for a win, 0.5 for a draw, 0 for a loss. */
-function outcomeScore(mine, theirs) {
-  return mine > theirs ? 1 : mine < theirs ? 0 : 0.5;
-}
-
-const emptyRecord = () => ({ wins: 0, losses: 0, draws: 0, n: 0, score: 0, gameWins: 0, gameLosses: 0 });
-
-function addResult(rec, score, weight = 1, games = null) {
-  rec.n += weight;
-  rec.score += score * weight;
-  if (score === 1) rec.wins += weight;
-  else if (score === 0) rec.losses += weight;
-  else rec.draws += weight;
-  if (games) {
-    rec.gameWins += games[0] * weight;
-    rec.gameLosses += games[1] * weight;
-  }
-}
-
-/** Rate and interval for a record. */
-export function finish(rec, prior = null) {
-  const rate = rec.n ? rec.score / rec.n : null;
-  const ci = wilson(rec.score, rec.n);
-  return { ...rec, rate, low: ci.low, high: ci.high, adjusted: prior == null ? null : shrink(rec.score, rec.n, prior) };
-}
 
 /**
  * A built deck's shape: colored card counts (lands left out), the colors it counts as at
@@ -184,8 +142,6 @@ export function buildRecords(events, cards, options = {}) {
   return { decks, matches, quality };
 }
 
-const recordLabel = (r) => `${Math.round(r.wins)}–${Math.round(r.losses)}${r.draws ? `–${Math.round(r.draws)}` : ''}`;
-export { recordLabel };
 
 /**
  * Win rate per color.

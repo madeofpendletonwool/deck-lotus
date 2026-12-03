@@ -35,6 +35,7 @@ import {
 import { standings, roundStatus } from '../../../shared/swiss.js';
 import { openEntry, isEntryOpen, dropEntry, renderEntry, afterRenderEntry, entryClick, entryInput, entryChange, entryKeydown } from './cubeEventEntry.js';
 import { fillPhotos, uploadPhotos, forgetPhoto } from './eventPhotos.js';
+import { intervalCell } from '../utils/winRateUi.js';
 
 let host = null;
 let tab = readPref('cubeEventsTab', 'events'); // 'events' | 'results'
@@ -99,16 +100,7 @@ const listQty = (list) => list.reduce((s, [, q]) => s + q, 0);
 const listToText = (list) => list.map(([n, q]) => `${q} ${n}`).join('\n');
 
 /** An interval cell: the rate as a dot, its 95% interval as a bar, 50% marked. */
-function interval(r, { lo = 0.2, hi = 0.8 } = {}) {
-  if (!r || !r.n) return '<td class="ev-int muted">–</td>';
-  const pos = (x) => `${Math.max(0, Math.min(100, ((x - lo) / (hi - lo)) * 100))}%`;
-  const n = Number.isInteger(r.n) ? r.n : r.n.toFixed(1);
-  const dir = r.low > 0.5 ? 'up' : r.high < 0.5 ? 'down' : '';
-  return `<td class="ev-int" title="${pct(r.rate, 1)} · 95% interval ${pct(r.low)}–${pct(r.high)} · ${n} matches">
-    <span class="ev-int-val" data-dir="${dir}">${pct(r.rate, 1)}</span>
-    <span class="ev-int-track"><span class="ev-int-mid"></span><span class="ev-int-bar" style="left:${pos(r.low)};right:calc(100% - ${pos(r.high)})"></span><span class="ev-int-dot" style="left:${pos(r.rate)}"></span></span>
-    <span class="ev-int-n">${n}</span></td>`;
-}
+const interval = (r, options) => intervalCell(r, options);
 
 function drillButton(key, label, payload) {
   drillData.set(key, payload);

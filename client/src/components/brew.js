@@ -148,7 +148,7 @@ function analysisHtml() {
         <div class="up-field">Missing cards ${seg('brew-missing', [['shop', 'Shopping list'], ['proxy', 'Proxy them']], state.missing || 'shop')}</div>
         <button type="button" class="btn btn-primary" data-action="create"><i class="ph ph-plus"></i> Create deck</button>
       </div>
-      <p class="an-note">Your ${plural(h.free, 'free copy', 'free copies')} go straight into the new deck. Copies your other decks hold stay where they are (the deck's Collection view lets you move them). Missing cards appear on the Shopping page, or are marked as proxies.</p>
+      <p class="an-note">Your ${plural(h.free, 'free copy', 'free copies')} go straight into the new deck. Copies your other decks hold stay where they are (the deck's Collection view lets you move them). Missing cards appear on the Shopping page, or are marked as proxies ("Proxy them" also proxies copies your other decks hold, so the new deck is playable straight away).</p>
     </section>
     <section class="an-section">
       <div class="an-head"><h3>Cards</h3>${seg('brew-filter', [['all', `All ${counts.all}`], ['free', `Free ${counts.free}`], ['decks', `In other decks ${counts.decks}`], ['buy', `To buy ${counts.buy}`]], state.filter)}

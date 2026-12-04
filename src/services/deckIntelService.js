@@ -463,6 +463,7 @@ export async function getDeckUpgrades(deckId, userId) {
     const pool = db.all(
       `SELECT ${CARD_COLUMNS} FROM cards c
        WHERE c.edhrec_rank IS NOT NULL
+         AND COALESCE(c.layout, '') NOT IN ('reversible_card', 'art_series', 'token', 'double_faced_token', 'emblem')
          ${legality ? `AND json_extract(c.legalities, '$.${legality}') IN ('Legal', 'Restricted')` : ''}
        ORDER BY c.edhrec_rank LIMIT 4000`
     );

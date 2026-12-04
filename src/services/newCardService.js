@@ -16,7 +16,7 @@ import db from '../db/connection.js';
 import { deckProfile, matchNewCards } from '../../shared/newCardFit.js';
 import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { addCardToDeck, DECK_BOARDS } from './deckService.js';
-import { sendNewCardsAlert } from './notificationService.js';
+import { sendNewCardsAlert, isConfigured as ntfyConfigured } from './notificationService.js';
 import { emit } from './eventBus.js';
 
 const DEFAULT_DAYS = 60;
@@ -88,7 +88,8 @@ export function getWatchSettings(userId) {
     enabled: row ? !!row.enabled : true,
     notify: row ? !!row.notify : false,
     lastViewedAt: row?.last_viewed_at || null,
-    ntfyConfigured: ntfyConfigured(),
+    // Alerts go to the user's notification channels, or the server's ntfy topic
+    canNotify: ntfyConfigured() || !!db.get(`SELECT 1 FROM notification_channels WHERE user_id = ? AND enabled = 1 LIMIT 1`, [userId]),
   };
 }
 

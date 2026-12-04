@@ -252,9 +252,9 @@ async function renderSettings() {
     </div>`;
   el.innerHTML = [
     row('enabled', 'New cards for your decks', 'After each card data sync, suggest new cards (and previews of upcoming sets) that share a tribe, keyword or theme with your decks. Adds a New cards page with a count in the menu.', settings.enabled),
-    row('notify', 'Phone alert for new cards', settings.ntfyConfigured
-      ? 'Send an ntfy alert like "12 new cards may fit your decks" when a sync brings some.'
-      : 'Needs ntfy, which this server doesn\'t have set up (NTFY_TOPIC).', settings.notify, !settings.ntfyConfigured || !settings.enabled),
+    row('notify', 'Alert me about new cards', settings.canNotify
+      ? 'Send an alert like "12 new cards may fit your decks" to your notification channels when a sync brings some.'
+      : 'Needs a notification channel: add one in Settings → Notifications.', settings.notify, !settings.canNotify || !settings.enabled),
   ].join('');
 }
 

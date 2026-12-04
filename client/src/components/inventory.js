@@ -355,7 +355,6 @@ function renderBar() {
   // Copy feature links and CSV export, only with a copy feature on
   const s = copySettings();
   document.getElementById('inv-locations-link')?.classList.toggle('hidden', !s?.trackLocations);
-  document.getElementById('inv-value-link')?.classList.toggle('hidden', !s?.trackPurchasePrice);
   document.getElementById('inv-export-csv')?.classList.toggle('hidden', !s);
   document.getElementById('inventory-move-selected')?.classList.toggle('hidden', !s?.trackLocations);
 }

@@ -1,18 +1,16 @@
 /**
- * Wires up the optional copy detail features: Settings → Features, the Locations and Collection
- * value pages under Inventory, and a deck's pull list. One setup call from main.js.
+ * Wires up the optional copy detail features: Settings → Features, the Locations page under
+ * Inventory, and a deck's pull list. (Cost & gains is a tab of the Value page, valuePage.js.) One setup call from main.js.
  */
 import '../styles/copies.css';
 import { setupCopySettings } from './copySettings.js';
 import { setupLocationsPage } from './locations.js';
-import { setupValuePage } from './collectionValue.js';
 import { setupPullList } from './pullList.js';
 import { loadCopyFeatures, copyFeatures } from '../utils/copyFeatures.js';
 
 export function setupCopyDetails() {
   setupCopySettings();
   setupLocationsPage();
-  setupValuePage();
   setupPullList();
 
   // Links on these pages move within the app instead of reloading it
@@ -24,7 +22,7 @@ export function setupCopyDetails() {
   });
 
   // The sub-pages of Inventory keep Inventory lit in the nav
-  for (const page of ['inventory-locations', 'inventory-value']) {
+  for (const page of ['inventory-locations']) {
     window.addEventListener(`page:${page}`, () => {
       document.querySelectorAll('.nav-link').forEach((l) => l.classList.toggle('active', l.dataset.page === 'inventory'));
     });

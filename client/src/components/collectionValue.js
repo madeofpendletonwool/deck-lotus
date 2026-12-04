@@ -1,6 +1,7 @@
 /**
- * Inventory → Value: cost basis against today's value, the best and worst positions, and
- * spending by month, deck and set. Only reachable with purchase prices turned on.
+ * The "Cost & gains" tab of Inventory → Value (valuePage.js): cost basis against today's value,
+ * the best and worst positions, and spending by month, deck and set. The tab only shows with
+ * purchase prices turned on.
  *
  * The month chart is a minimal local SVG bar chart. Workstream 1 (price history) owns the shared
  * chart utility; this should move onto it once both are merged.
@@ -14,13 +15,9 @@ const signed = (n) => `${n >= 0 ? '+' : '−'}${money(Math.abs(n))}`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (key) => `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(2, 4)}`;
 
-export function setupValuePage() {
-  if (!document.getElementById('value-body')) return;
-  window.addEventListener('page:inventory-value', load);
-}
-
-async function load() {
-  const body = document.getElementById('value-body');
+/** Render the report into `container` (valuePage.js gives it an element with id value-body). */
+export async function loadCostReport(container) {
+  const body = container;
   body.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>';
   try {
     const settings = await loadCopyFeatures();
@@ -57,6 +54,7 @@ export function barChartSvg(entries, { height = 160, format = money } = {}) {
 
 function render(r) {
   const body = document.getElementById('value-body');
+  if (!body) return; // the tab was left while the report loaded
   const s = r.summary;
   const tile = (label, value, sub = '', cls = '') => `<div class="inv-stat ${cls}"><span class="inv-stat-label">${label}</span><span class="inv-stat-value">${value}</span>${sub ? `<span class="inv-stat-sub">${sub}</span>` : ''}</div>`;
   const position = (p) => `<li class="val-pos">

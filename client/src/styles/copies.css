@@ -113,8 +113,7 @@
   #pull-list-page .pull-group-head { border-color: #000; }
   #pull-list-page .pull-line.is-done .pull-name { text-decoration: none; }
 }
-#inv-locations-link, #inv-value-link, #pull-back, .loc-actions a { text-decoration: none; }
-#inventory-value-page .page-header > h2 { margin-left: 0; }
+#inv-locations-link, #pull-back, .loc-actions a { text-decoration: none; }
 .pull-group-head { flex-wrap: wrap; }
 @media print { #pull-list-page input[type="checkbox"] { appearance: none; -webkit-appearance: none; width: 0.8rem; height: 0.8rem; border: 1.5px solid #000 !important; border-radius: 2px; } }
 @media (max-width: 640px) { .loc-main th:nth-child(2), .loc-main td:nth-child(2), .bulk-table th:nth-child(4), .bulk-table td:nth-child(4) { display: none; } .loc-table th, .loc-table td { padding: 0.45rem 0.35rem; } }

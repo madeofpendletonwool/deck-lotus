@@ -43,8 +43,11 @@ async function politeFetch(site, url, accept) {
   }
 }
 
+const SITE_LABELS = { archidekt: 'Archidekt', moxfield: 'Moxfield', mtggoldfish: 'MTGGoldfish', tappedout: 'TappedOut' };
+
 async function fetchDeck(source) {
   const url = deckApiUrl(source);
+  const site = SITE_LABELS[source.site] || source.site;
   const cached = cache.get(url);
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.deck;
 
@@ -53,15 +56,15 @@ async function fetchDeck(source) {
   try {
     res = await politeFetch(source.site, url, json ? 'application/json' : 'text/plain');
   } catch (err) {
-    throw fail(`Couldn't reach ${source.site} (${err.name === 'AbortError' ? 'timed out' : err.message}). ${PASTE_HINT[source.site] || ''}`, 502, 'unreachable');
+    throw fail(`Couldn't reach ${site} (${err.name === 'AbortError' ? 'timed out' : err.message}). ${PASTE_HINT[source.site] || ''}`, 502, 'unreachable');
   }
   const contentType = res.headers.get('content-type') || '';
   const body = await res.text();
   if (looksBlocked(res.status, contentType, body)) {
-    throw fail(`${source.site} blocked the request (bot protection). ${PASTE_HINT[source.site] || ''}`, 502, 'blocked');
+    throw fail(`${site} blocked the request (bot protection). ${PASTE_HINT[source.site] || ''}`, 502, 'blocked');
   }
   if (res.status === 404) throw fail('That deck was not found. Is it private or deleted?', 404, 'not_found');
-  if (!res.ok) throw fail(`${source.site} answered HTTP ${res.status}. ${PASTE_HINT[source.site] || ''}`, 502, 'http_error');
+  if (!res.ok) throw fail(`${site} answered HTTP ${res.status}. ${PASTE_HINT[source.site] || ''}`, 502, 'http_error');
 
   let deck;
   if (json) {
@@ -69,11 +72,11 @@ async function fetchDeck(source) {
     try {
       data = JSON.parse(body);
     } catch {
-      throw fail(`${source.site} sent something that isn't a deck. ${PASTE_HINT[source.site] || ''}`, 502, 'bad_response');
+      throw fail(`${site} sent something that isn't a deck. ${PASTE_HINT[source.site] || ''}`, 502, 'bad_response');
     }
     deck = source.site === 'archidekt' ? archidektToDeck(data) : moxfieldToDeck(data);
   } else {
-    if (/<html/i.test(body.slice(0, 500))) throw fail(`${source.site} sent a web page, not a deck list. ${PASTE_HINT[source.site] || ''}`, 502, 'blocked');
+    if (/<html/i.test(body.slice(0, 500))) throw fail(`${site} sent a web page, not a deck list. ${PASTE_HINT[source.site] || ''}`, 502, 'blocked');
     deck = { name: null, format: null, cards: parseDeckList(body) };
   }
   cache.set(url, { at: Date.now(), deck });

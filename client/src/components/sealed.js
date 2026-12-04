@@ -262,7 +262,9 @@ async function renderOpened(body) {
     <div class="sealed-table">
       <div class="sealed-row sealed-head sealed-open-row"><span>Opened</span><span class="num">Cost</span><span class="num">Expected</span><span class="num">Pulled</span><span class="num">Now</span><span></span></div>
       ${list.map((o) => {
-        const delta = o.logged && o.expected_value != null ? o.pulls_value - o.expected_value : null;
+        // A precon's pulls are its decklist, so "vs EV" only says something when they differ
+        const raw = o.logged && o.expected_value != null ? o.pulls_value - o.expected_value : null;
+        const delta = raw != null && Math.abs(raw) >= 0.01 ? raw : null;
         return `<div class="sealed-row sealed-open-row">
           <button type="button" class="sealed-prod" data-product="${esc(o.sealed_uuid)}">${thumb(o)}
             <span class="sealed-prod-text"><span class="sealed-name">${esc(o.product_name)}</span>
@@ -467,11 +469,7 @@ async function openDialog(lot) {
     showToast(err.message, 'error');
     return;
   }
-  let canUnpack = false;
-  try {
-    await sealedApi.preview(lot.id, { mode: 'unpack' });
-    canUnpack = true;
-  } catch { /* nothing sealed inside */ }
+  const canUnpack = !!preview.canUnpack;
 
   const { el, close } = dialog('<div class="sealed-open"></div>', { wide: true });
   const root = el.querySelector('.sealed-open');
@@ -546,7 +544,10 @@ async function openDialog(lot) {
         await refreshAfterChange();
         if (res.deck_id) {
           const go = await confirmDialog({ title: 'Deck created', message: 'Go to the new deck now?', confirmText: 'Open deck', icon: 'ph-stack' });
-          if (go) window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${res.deck_id}` } }));
+          if (go) {
+            drawer?.close();
+            window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${res.deck_id}` } }));
+          }
         }
       } catch (err) {
         btn.disabled = false;

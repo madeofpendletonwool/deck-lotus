@@ -446,6 +446,7 @@ function previewOf(plan) {
   return {
     mode: 'open',
     name: plan.product.name,
+    canUnpack: openContents(parse(plan.product.contents, {}), { keepSealed: true }).sealed.length > 0,
     decks: plan.decks,
     packs: plan.packs,
     other: plan.opened.other,

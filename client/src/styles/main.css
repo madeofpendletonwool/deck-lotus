@@ -6347,4 +6347,6 @@ a.cd-fact:hover { border-color: var(--border-strong); }
   .sealed-form-grid .span-2 { grid-column: auto; }
   .sealed-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .inv-header .collection-switch { order: -1; }
+  /* All four totals matter here (gain most), so a 2 × 2 grid rather than Inventory's scroller */
+  #sealed-stats { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; }
 }

@@ -490,16 +490,18 @@ const frontName = (name) => String(name || '').split(' // ')[0];
  *    on their page.
  *  - Mana Pool Mass Entry (manapool.com/add-deck): "4 Plains [M20] 261 *F*", with *F* to prefer
  *    foil and *E* for etched.
- * Double-faced cards go by their front face, which every store matches.
+ * Double-faced cards go by their front face, which every store matches. Set codes and numbers
+ * go in only for exact printings: when any printing will do, the store picks its cheapest, and
+ * promo set codes (PSTX, PLST...) often don't match a store's own codes.
  *
- * @param {object} opts exact: include collector numbers (when the list asks for exact printings)
+ * @param {object} opts exact: name the set and collector number (when the list asks for exact printings)
  */
 export function cartText(cart, { exact = false } = {}) {
   const lines = cart.items.map((item) => {
     const qty = Number(item.qty) || 1;
     const name = frontName(item.name);
     const offer = item.offer || {};
-    const set = offer.set_code ? String(offer.set_code).toUpperCase() : '';
+    const set = exact && offer.set_code ? String(offer.set_code).toUpperCase() : '';
     const number = exact && offer.collector_number ? ` ${offer.collector_number}` : '';
     const finish = offer.finish === 'foil' ? ' *F*' : offer.finish === 'etched' ? ' *E*' : '';
     if (cart.vendor === 'cardkingdom') return `${qty} ${name}`;

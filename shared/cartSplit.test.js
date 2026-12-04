@@ -269,7 +269,8 @@ test('cart text in each store format', () => {
     { name: 'Delver of Secrets // Insectile Aberration', qty: 2, offer: { set_code: 'isd', collector_number: '51', finish: 'nonfoil' } },
     { name: 'Lightning Bolt', qty: 1, offer: { set_code: 'sld', collector_number: '84', finish: 'foil' } },
   ];
-  assert.equal(cartText({ vendor: 'tcgplayer', items }), '2 Delver of Secrets [ISD]\n1 Lightning Bolt [SLD]');
+  assert.equal(cartText({ vendor: 'tcgplayer', items }), '2 Delver of Secrets\n1 Lightning Bolt');
+  assert.equal(cartText({ vendor: 'manapool', items }), '2 Delver of Secrets\n1 Lightning Bolt *F*');
   assert.equal(cartText({ vendor: 'tcgplayer', items }, { exact: true }), '2 Delver of Secrets [ISD] 51\n1 Lightning Bolt [SLD] 84');
   assert.equal(cartText({ vendor: 'cardkingdom', items }), '2 Delver of Secrets\n1 Lightning Bolt');
   assert.equal(cartText({ vendor: 'manapool', items }, { exact: true }), '2 Delver of Secrets [ISD] 51\n1 Lightning Bolt [SLD] 84 *F*');

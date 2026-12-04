@@ -73,11 +73,11 @@ test('decorated names fall back to the plain name', () => {
   assert.equal(matchRow({ name: 'Lightning Bolt (Showcase)', setCode: 'M10' }, makeIndex()).printingId, 7);
 });
 
-test('an unknown set (TCGplayer LIST) is ambiguous over every printing, default first', () => {
-  const r = matchRow({ name: 'Sol Ring', setCode: 'LIST', collectorNumber: 'C16-177' }, makeIndex());
+test('an unknown set is ambiguous over every printing, default first', () => {
+  const r = matchRow({ name: 'Sol Ring', setCode: 'XLST', collectorNumber: 'C16-177' }, makeIndex());
   assert.equal(r.status, 'ambiguous');
   assert.equal(r.printingId, 3); // orderPrintings puts C21 first in this index
-  assert.match(r.note, /Unknown set LIST/);
+  assert.match(r.note, /Unknown set XLST/);
 });
 
 test('a foreign name matches by set and number when only one card is there', () => {
@@ -111,4 +111,30 @@ test('rows on the same printing, finish and details are summed', () => {
   assert.deepEqual(groupForWrite(rows, detailColumns(['condition'])).map((g) => [g.finish, g.quantity, g.details]), [
     ['nonfoil', 3, ['nm']], ['nonfoil', 1, ['lp']], ['foil', 1, ['nm']],
   ]);
+});
+
+// TCGplayer's names for sets MTGJSON files elsewhere
+function indexWithPromos() {
+  const idx = makeIndex();
+  const add = (id, cardId, set, cn) => {
+    const x = { id, cardId, set, cn };
+    idx.byCard.get(cardId).push(x);
+    idx.bySetNumber.set(`${set}|${cn}`, [x]);
+    idx.setCodes.add(set);
+  };
+  add(8, 10, 'PLST', 'C16-177');
+  add(9, 50, 'PBLB', '38p');
+  return idx;
+}
+
+test('TCGplayer LIST / "The List Reprints" is MTGJSON PLST with the same numbers', () => {
+  const idx = indexWithPromos();
+  assert.deepEqual(matchRow({ name: 'Sol Ring', setCode: 'LIST', collectorNumber: 'C16-177' }, idx).printingId, 8);
+  const byName = matchRow({ name: 'Sol Ring', setName: 'The List Reprints', collectorNumber: 'C16-177' }, idx);
+  assert.deepEqual([byName.status, byName.printingId], ['matched', 8]);
+});
+
+test('a Promo Pack code PP<set> #38 is MTGJSON P<set> #38p', () => {
+  const r = matchRow({ name: 'Lightning Bolt', setCode: 'PPBLB', collectorNumber: '38' }, indexWithPromos());
+  assert.deepEqual([r.status, r.printingId], ['matched', 9]);
 });

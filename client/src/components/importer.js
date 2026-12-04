@@ -64,7 +64,7 @@ function renderCollectionStart() {
         </label>
         <details class="imp-paste">
           <summary>Or paste the CSV text</summary>
-          <textarea id="imp-text" class="form-control mono" rows="6" spellcheck="false" placeholder="Name,Set code,Collector number,Quantity&#10;Sol Ring,CMR,472,1"></textarea>
+          <div class="form-group"><textarea id="imp-text" class="mono" rows="6" spellcheck="false" placeholder="Name,Set code,Collector number,Quantity&#10;Sol Ring,CMR,472,1"></textarea></div>
         </details>
         <div class="imp-row">
           <label for="imp-format" class="imp-muted">Format</label>
@@ -375,6 +375,8 @@ function renderDone(r) {
 
 // ── Deck ─────────────────────────────────────────────────────────────────────
 
+const SOURCE_LABELS = { archidekt: 'Archidekt', moxfield: 'Moxfield', mtggoldfish: 'MTGGoldfish', tappedout: 'TappedOut' };
+
 function renderDeckStart(prefill = '') {
   const root = document.getElementById('import-deck');
   root.innerHTML = `
@@ -382,7 +384,7 @@ function renderDeckStart(prefill = '') {
       <h3>Import a deck</h3>
       <p class="imp-muted">Paste a link to a public deck on Archidekt, Moxfield, MTGGoldfish or TappedOut, or paste the deck list itself
         (Arena, MTGO, Moxfield text or CSV).</p>
-      <textarea id="imp-deck-source" class="form-control mono" rows="6" spellcheck="false" placeholder="https://archidekt.com/decks/123456/my-deck&#10;&#10;or&#10;&#10;1 Sol Ring (CMR) 472&#10;1 Arcane Signet">${escapeHtml(prefill)}</textarea>
+      <div class="form-group"><textarea id="imp-deck-source" class="mono" rows="6" spellcheck="false" placeholder="https://archidekt.com/decks/123456/my-deck&#10;&#10;or&#10;&#10;1 Sol Ring (CMR) 472&#10;1 Arcane Signet">${escapeHtml(prefill)}</textarea></div>
       <div class="btn-row"><span class="spacer"></span><button id="imp-deck-resolve" class="btn btn-primary"><i class="ph ph-magnifying-glass"></i> Preview</button></div>
       <div id="imp-deck-result"></div>
     </section>`;
@@ -413,9 +415,9 @@ async function resolveDeck() {
           <div class="form-group imp-grow"><label for="imp-deck-name">Deck name</label>
             <input id="imp-deck-name" value="${escapeHtml(deck.name || '')}" placeholder="Imported deck" /></div>
           <div class="form-group"><label for="imp-deck-format">Format</label>
-            <select id="imp-deck-format" class="form-control">${formatOptionsHtml({ selected: deck.format || '' })}</select></div>
+            <select id="imp-deck-format">${formatOptionsHtml({ selected: deck.format || '' })}</select></div>
         </div>
-        <p>${deck.source === 'text' ? 'Pasted list' : `From <strong>${escapeHtml(deck.source)}</strong>`} · ${boards}</p>
+        <p>${deck.source === 'text' ? 'Pasted list' : `From <strong>${escapeHtml(SOURCE_LABELS[deck.source] || deck.source)}</strong>`} · ${boards}</p>
         ${deck.warnings.map((w) => `<p class="nc-notice">${escapeHtml(w)}</p>`).join('')}
         ${deck.missing.length ? `<p class="nc-notice"><i class="ph ph-warning"></i> ${deck.missing.length} card${deck.missing.length === 1 ? '' : 's'} not found on this server: ${escapeHtml(deck.missing.slice(0, 10).join(', '))}${deck.missing.length > 10 ? '…' : ''}. They'll be left out.</p>` : ''}
         <div class="imp-deck-list">${list}</div>

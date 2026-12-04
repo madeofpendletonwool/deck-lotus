@@ -30,13 +30,25 @@ export function cardIdForName(name, idx) {
   return idx.byName.get(key) ?? idx.byName.get(key.replace(/\s*[([][^)\]]*[)\]]\s*$/, ''));
 }
 
+/**
+ * Set codes and names other apps use for sets MTGJSON files under another code. TCGplayer calls
+ * The List "LIST" / "The List Reprints" with the same "C16-177" style numbers MTGJSON's PLST uses,
+ * and files Promo Pack cards under "PP<set>" where MTGJSON has them in "P<set>" numbered "38p".
+ */
+const SET_CODE_ALIASES = { LIST: 'PLST' };
+const SET_NAME_ALIASES = { 'the list reprints': 'PLST' };
+
 /** The set code a row means, from its code or its set name. Null when the set is unknown. */
 export function resolveSet(row, idx) {
-  if (row.setCode && idx.setCodes.has(row.setCode)) return row.setCode;
+  const code = row.setCode ? String(row.setCode).toUpperCase() : null;
+  if (code && idx.setCodes.has(code)) return code;
   if (row.setName) {
-    const byName = idx.setByName.get(row.setName.toLowerCase());
-    if (byName) return byName;
+    const name = row.setName.toLowerCase();
+    const byName = idx.setByName.get(name) ?? SET_NAME_ALIASES[name];
+    if (byName && idx.setCodes.has(byName)) return byName;
   }
+  if (code && SET_CODE_ALIASES[code] && idx.setCodes.has(SET_CODE_ALIASES[code])) return SET_CODE_ALIASES[code];
+  if (code && /^PP[A-Z0-9]{3,}$/.test(code) && idx.setCodes.has(code.slice(1))) return code.slice(1);
   // A "code" that is really a set name
   if (row.setCode && idx.setByName.has(row.setCode.toLowerCase())) return idx.setByName.get(row.setCode.toLowerCase());
   return null;
@@ -62,7 +74,9 @@ export function matchRow(row, idx) {
     if (set) {
       const inSet = printings.filter((p) => p.set === set);
       if (cn) {
-        const exact = inSet.find((p) => normalizeNumber(p.cn) === cn);
+        // Promo printings carry a letter MTGJSON adds ("38p" promo pack, "38s" prerelease)
+        const exact = inSet.find((p) => normalizeNumber(p.cn) === cn)
+          ?? (/^\d+$/.test(cn) && set.startsWith('P') ? inSet.find((p) => normalizeNumber(p.cn) === `${cn}p`) : undefined);
         if (exact) return { status: 'matched', printingId: exact.id, cardId, via: 'set+number' };
       }
       if (inSet.length === 1 && !cn) return { status: 'matched', printingId: inSet[0].id, cardId, via: 'set' };

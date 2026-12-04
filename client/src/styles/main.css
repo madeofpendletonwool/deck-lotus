@@ -6375,6 +6375,8 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .imp-missing { color: var(--danger); text-decoration: line-through; }
 .imp-error { margin-top: var(--space-3); }
 #import-page .page-header .seg { margin-left: auto; }
+#api-docs-back { text-decoration: none; }
+.imp-card .form-group textarea { width: 100%; margin-top: var(--space-2); }
 
 @media (max-width: 720px) {
   .imp-grid { grid-template-columns: 1fr; }

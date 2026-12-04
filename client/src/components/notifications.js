@@ -95,7 +95,7 @@ function eventCheckboxes(selected) {
     groups.get(e.group).push(e);
   }
   return `
-    <label class="nc-check nc-check-all"><input type="checkbox" name="all-events" ${all ? 'checked' : ''} /> <strong>All events</strong>, including ones added later</label>
+    <label class="nc-check nc-check-all"><input type="checkbox" name="all-events" ${all ? 'checked' : ''} /> <span><strong>All events</strong>, including ones added later</span></label>
     <div class="nc-events${all ? ' is-disabled' : ''}">
       ${[...groups].map(([group, events]) => `
         <div class="nc-event-group">
@@ -121,12 +121,14 @@ function kindFields(kind, config = {}, editing = false) {
         <input id="nc-token" type="password" autocomplete="off" placeholder="${editing && config.token ? `Saved (${escapeHtml(config.token)}); leave blank to keep` : 'tk_… for a protected topic'}" /></div>`;
   }
   const placeholder = kind === 'discord' ? 'https://discord.com/api/webhooks/…' : 'https://example.com/deck-lotus';
+  // A Discord URL carries its token, so the server only sends it back masked; a plain webhook URL is not secret.
+  const keepUrl = editing && kind === 'discord';
   const hint = kind === 'discord'
     ? 'In Discord: Server Settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.'
     : 'Gets a signed JSON POST for each event. The signing secret is shown once, after you save.';
   return `
     <div class="form-group"><label for="nc-url">${kind === 'discord' ? 'Discord webhook URL' : 'URL'}</label>
-      <input id="nc-url" type="url" placeholder="${editing ? 'Saved; leave blank to keep' : placeholder}" ${editing ? '' : 'required'} />
+      <input id="nc-url" type="url" ${keepUrl ? `placeholder="Saved; leave blank to keep"` : `placeholder="${placeholder}" value="${escapeHtml(editing ? config.url || '' : '')}" required`} />
       <small class="nc-hint">${hint}${catalog.allowPrivateTargets ? '' : ' Private and local network addresses are blocked on this server.'}</small></div>`;
 }
 

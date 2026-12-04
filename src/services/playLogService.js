@@ -7,6 +7,7 @@ import db from '../db/connection.js';
 import { GAME_TAG_IDS, RESULTS } from '../../shared/playStats.js';
 import { createDeckVersion, deckSnapshot, getDeckVersions } from './deckService.js';
 import { sameList } from './deckHistoryService.js';
+import { emit } from './eventBus.js';
 
 const MAX_GAMES_PER_DECK = 5000;
 const MAX_PLAYERS = 10;
@@ -168,7 +169,7 @@ export function createGame(deckId, userId, body = {}) {
   const { n } = db.get(`SELECT COUNT(*) as n FROM deck_games WHERE deck_id = ?`, [deckId]);
   if (n >= MAX_GAMES_PER_DECK) throw bad(`A deck keeps at most ${MAX_GAMES_PER_DECK} games`);
   const f = fieldsFrom(body, deck);
-  return db.transaction(() => {
+  const game = db.transaction(() => {
     let versionId = null;
     if (body.version_id != null && body.version_id !== '' && body.version_id !== 'current') {
       versionId = db.get(`SELECT id FROM deck_versions WHERE id = ? AND deck_id = ?`, [parseInt(body.version_id, 10), deckId])?.id;
@@ -183,6 +184,17 @@ export function createGame(deckId, userId, body = {}) {
     );
     return getGame(Number(info.lastInsertRowid));
   });
+  const opponents = Array.isArray(game.opponents) ? game.opponents : [];
+  emit(userId, 'game.logged', {
+    game_id: game.id,
+    deck_id: Number(deckId),
+    deck_name: deck.name,
+    result: game.result,
+    players: game.players ?? null,
+    opponent: opponents.map((o) => o.deck || o.name).filter(Boolean).join(', ') || null,
+    played_at: game.played_at,
+  });
+  return game;
 }
 
 export function updateGame(deckId, userId, gameId, body = {}) {

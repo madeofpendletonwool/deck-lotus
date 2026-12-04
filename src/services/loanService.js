@@ -15,7 +15,8 @@ import cron from 'node-cron';
 import db from '../db/connection.js';
 import { BOARD_SQL } from '../db/ownership.js';
 import { releaseExcessCopies } from './ownershipService.js';
-import { sendLoanReminder, isConfigured as ntfyConfigured } from './notificationService.js';
+import { sendLoanReminder } from './notificationService.js';
+import { emit } from './eventBus.js';
 import { loanStatus } from '../../shared/exchange.js';
 import {
   badRequest, chunked, ph, parseFinish, parseQuantity, findPrinting, ownedOf, lentOf,
@@ -323,30 +324,37 @@ export function loanSummary(userId, deckId = null) {
 }
 
 /**
- * Send one ntfy alert per loan that has gone past its due date, once. Returns how many were sent.
- * The reminder is marked as sent even when ntfy isn't configured, so turning it on later doesn't
- * flood the topic with old loans.
+ * Raise loan.overdue once per loan that has gone past its due date (to the lender's notification
+ * channels, or the server-wide ntfy topic when they have none). Returns how many were raised. Each
+ * loan is marked as reminded either way, so adding a channel later doesn't replay old loans.
  */
 export async function remindOverdueLoans() {
   const due = db.all(
-    `${LOAN_SELECT.replace('SELECT l.id', 'SELECT u.username, l.id')} JOIN users u ON u.id = l.user_id
+    `${LOAN_SELECT.replace('SELECT l.id', 'SELECT u.username, u.id AS user_id, l.id')} JOIN users u ON u.id = l.user_id
      WHERE l.returned_at IS NULL AND l.reminded_at IS NULL AND l.due_at IS NOT NULL AND l.due_at < ?`,
     [today()]
   );
   let sent = 0;
   for (const loan of due) {
     try {
-      if (ntfyConfigured()) {
-        await sendLoanReminder({
+      emit(loan.user_id, 'loan.overdue', {
+        loan_id: loan.id,
+        borrower: loan.borrower,
+        cards: loan.quantity,
+        card_name: loan.name || null,
+        due: loan.due_at,
+        deck_name: loan.deck_name || null,
+      }, {
+        fallback: () => sendLoanReminder({
           cardName: loan.name || 'A card',
           quantity: loan.quantity,
           borrower: loan.borrower,
           dueAt: loan.due_at,
           deckName: loan.deck_name,
           username: loan.username,
-        });
-        sent++;
-      }
+        }),
+      });
+      sent++;
       db.run(`UPDATE card_loans SET reminded_at = CURRENT_TIMESTAMP WHERE id = ?`, [loan.id]);
     } catch (error) {
       console.error(`Loan reminder ${loan.id} failed:`, error.message);

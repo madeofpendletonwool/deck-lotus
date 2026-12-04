@@ -467,6 +467,11 @@ export function setupDeckBuilder() {
     reload: () => loadDeck(currentDeckId),
   });
 
+  // Something outside the builder changed this deck (lending it out, returning a loan)
+  window.addEventListener('deck-reload', (e) => {
+    if (currentDeckId && String(e.detail?.deckId) === String(currentDeckId)) loadDeck(currentDeckId);
+  });
+
   // Listen for open deck event
   window.addEventListener('open-deck', async (e) => {
     const { deckId, view } = e.detail;

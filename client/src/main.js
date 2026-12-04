@@ -10,6 +10,10 @@ import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupExchange } from './components/exchange.js';
+import { setupSetCompletion } from './components/setCompletion.js';
+import { setupLending } from './components/lendDialog.js';
+import { setupExchangeSettings } from './components/exchangeSettings.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -19,6 +23,8 @@ const PAGE_TITLES = {
   inventory: 'Inventory',
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
+  sets: 'Sets',
+  exchange: 'Trade',
   settings: 'Settings',
 };
 
@@ -26,6 +32,10 @@ const PAGE_TITLES = {
 function parseRoute(pathname) {
   const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
+
+  // Pages with their own sub-paths: /sets/DMU, /exchange/loans
+  const sub = pathname.match(/^\/(sets|exchange)\/[^/]+\/?$/);
+  if (sub) return { page: sub[1], deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -187,6 +197,10 @@ class App {
     setupSettings();
     setupPriceMonitoring();
     setupSharedDeck();
+    setupExchange();
+    setupSetCompletion();
+    setupLending();
+    setupExchangeSettings();
   }
 }
 

@@ -9,6 +9,7 @@ import api from '../services/api.js';
 import { formatMana, showToast, showError, confirmDialog, openDrawer, closeDrawer, copyText, popover } from '../utils/ui.js';
 import { toItems, filterItems, sortItems, setFacets, totals, activeFilterCount, EMPTY_FILTERS, SORTS } from '../utils/inventory.js';
 import { groupItems } from '../utils/shopping.js';
+import { openLendDialog, lendButtonHtml } from './lendDialog.js';
 import { showCardDetail } from './cardDetail.js';
 
 const PREFS_KEY = 'inventory:prefs';
@@ -492,7 +493,7 @@ function tileHtml(item) {
         <span class="inv-card-use ${short ? 'is-short' : ''}" title="${item.in_decks ? `${item.in_decks} in decks, ${short ? `${-item.free} short` : `${item.free} free`}` : 'Not in any deck'}">
           ${item.in_decks ? `<i class="ph ph-stack"></i>${item.in_decks} in decks${short ? ` · ${-item.free} short` : ''}` : ''}
         </span>
-        <span class="inv-card-value">${item.value ? money(item.value) : ''}</span>
+        <span class="inv-card-value">${item.value ? money(item.value) : ''}</span>${selectMode ? '' : lendButtonHtml(item)}
       </div>
     </div>`;
 }
@@ -509,7 +510,7 @@ function rowHtml(item) {
   return `
     <tr class="inv-row ${selected ? 'is-selected' : ''}" data-card="${item.card_id}" data-action="open">
       ${selectMode ? `<td class="inv-col-check"><span class="inv-row-check" aria-hidden="true"><i class="ph ph-check"></i></span></td>` : ''}
-      <td class="inv-col-name"><span class="inv-row-name">${esc(item.name)}</span>${item.mana_cost ? `<span class="inv-row-cost">${formatMana(item.mana_cost)}</span>` : ''}</td>
+      <td class="inv-col-name"><span class="inv-row-name">${esc(item.name)}</span>${item.mana_cost ? `<span class="inv-row-cost">${formatMana(item.mana_cost)}</span>` : ''}${selectMode ? '' : lendButtonHtml(item)}</td>
       <td class="inv-col-type">${esc((item.type_line || '').split(' // ')[0])}</td>
       <td class="inv-col-prints">${printingsSummary(item)}</td>
       <td class="num">${item.qty}</td>
@@ -521,6 +522,13 @@ function rowHtml(item) {
 }
 
 function onResultsClick(e) {
+  const lend = e.target.closest('[data-action="lend"]');
+  if (lend) {
+    e.stopPropagation();
+    const item = allItems.find((i) => i.card_id === Number(lend.closest('[data-card]')?.dataset.card));
+    if (item) openLendDialog(item);
+    return;
+  }
   const target = e.target.closest('[data-action="open"]');
   if (!target) return;
   const holder = target.closest('[data-card]');

@@ -81,6 +81,14 @@
                             <i class="ph ph-archive nav-icon"></i>
                             <span class="nav-text">Inventory</span>
                         </a>
+                        <a href="/sets" data-page="sets" class="nav-link" title="Set completion">
+                            <i class="ph ph-books nav-icon"></i>
+                            <span class="nav-text">Sets</span>
+                        </a>
+                        <a href="/exchange" data-page="exchange" class="nav-link" title="Trades, loans and the sell list">
+                            <i class="ph ph-arrows-left-right nav-icon"></i>
+                            <span class="nav-text">Trade</span>
+                        </a>
                         <a href="/print" data-page="print" class="nav-link" title="Print proxies">
                             <i class="ph ph-printer nav-icon"></i>
                             <span class="nav-text">Print</span>
@@ -375,6 +383,10 @@
                             <button id="print-deck-btn-header" class="btn btn-ghost" title="Print proxies of this deck">
                                 <i class="ph ph-printer btn-icon"></i>
                                 <span class="btn-text">Print</span>
+                            </button>
+                            <button id="lend-deck-btn-header" class="btn btn-ghost" title="Lend this deck to someone">
+                                <i class="ph ph-handshake btn-icon"></i>
+                                <span class="btn-text">Lend</span>
                             </button>
                             <button id="export-deck-btn" class="btn btn-ghost">
                                 <i class="ph ph-export btn-icon"></i>
@@ -1010,6 +1022,12 @@
                 </div>
             </div>
 
+            <!-- Set completion (client/src/components/setCompletion.js) -->
+            <div id="sets-page" class="page hidden"></div>
+
+            <!-- Trades, loans, sell list, matches (client/src/components/exchange.js) -->
+            <div id="exchange-page" class="page hidden"></div>
+
             <!-- Settings Page -->
             <div id="settings-page" class="page hidden">
                 <div class="page-header">
@@ -1025,6 +1043,11 @@
                             role="radiogroup"
                             aria-label="Theme"
                         ></div>
+                    </section>
+
+                    <section id="features-section" class="settings-section">
+                        <h3>Features</h3>
+                        <div id="exchange-feature-settings"></div>
                     </section>
 
                     <section id="database-section" class="settings-section">

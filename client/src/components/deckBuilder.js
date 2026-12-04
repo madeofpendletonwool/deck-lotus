@@ -15,6 +15,7 @@ import { renderOwnershipToggle, toggleDeckOwnership } from './deckOwnership.js';
 import { missingRows } from '../../../shared/collection.js';
 import { shuffle } from '../utils/cube.js';
 import { hypergeometricAtLeast } from '../utils/manaMath.js';
+import { showDeckTrend } from './deckTrend.js';
 
 let currentDeck = null;
 let currentDeckId = null;
@@ -1839,6 +1840,7 @@ function displayDeckPrice(price) {
   if (priceEl) {
     priceEl.textContent = `$${price.total.toFixed(2)}`;
     priceEl.title = 'Estimated deck value';
+    showDeckTrend(currentDeckId);
   }
 
   // Add pricing statistics section under color distribution

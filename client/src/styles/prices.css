@@ -116,3 +116,8 @@
 .ph-job { display: grid; gap: 0.35rem; font-size: 0.8125rem; }
 .ph-job .sync-bar { height: 6px; }
 .ph-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* Price watch: percent-move fields */
+.pm-move-fields { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.5rem; font-size: 0.875rem; }
+.pm-move-fields input[type="number"] { width: 5rem; }
+.pm-move-fields select { width: auto; }

@@ -11,7 +11,7 @@ import { moveFromStack } from '../db/stacks.js';
 import { OWNED_PRICE_SQL } from './pricingService.js';
 import {
   CONDITIONS, LANGUAGES, normalizeCopySettings, isLocationKind, parseCondition, parseLanguage, parseMoney, parseDate,
-  copyValue, assignStacks, suggestHome, groupByLocation, costSummary, positions, spendingBy, monthOf,
+  copyValue, assignStacks, suggestHome, groupByLocation, costSummary, positions, spendingBy, monthOf, mergedPrice,
 } from '../../shared/copies.js';
 
 const badRequest = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -696,8 +696,12 @@ export function linkRestoredLocations(data, locationIdMap, deckIdMap) {
  * location) gets the backup's quantity and details, as a restored row always has. Backups from
  * before copy details have none of those fields, so they land on the default stack, exactly as
  * they restored before.
+ *
+ * Two backup rows can land on one stack (stacks restored into a server whose locations didn't map,
+ * or a stacked backup with its details stripped): `seen` holds the stacks this restore already
+ * set, and later rows add to them instead of overwriting, so no copies are lost.
  */
-export function restoreStack(userId, printingId, owned, locationIdMap) {
+export function restoreStack(userId, printingId, owned, locationIdMap, seen = new Set()) {
   const condition = CONDITIONS.includes(owned.condition) ? owned.condition : 'NM';
   const language = LANGUAGE_CODES.has(owned.language) ? owned.language : 'en';
   const locationId = owned.location_id != null ? locationIdMap.get(owned.location_id) ?? null : null;
@@ -709,17 +713,24 @@ export function restoreStack(userId, printingId, owned, locationIdMap) {
     `SELECT id FROM owned_printings WHERE user_id = ? AND printing_id = ? AND finish = ? AND condition = ? AND language = ? AND IFNULL(location_id, 0) = IFNULL(?, 0)`,
     [userId, printingId, finish, condition, language, locationId]
   );
-  if (existing) {
+  if (existing && seen.has(existing.id)) {
+    const cur = db.get(`SELECT quantity, purchase_price FROM owned_printings WHERE id = ?`, [existing.id]);
+    db.run(
+      `UPDATE owned_printings SET quantity = quantity + ?, purchase_price = ?, acquired_at = COALESCE(acquired_at, ?), notes = COALESCE(notes, ?) WHERE id = ?`,
+      [owned.quantity, mergedPrice(cur.quantity, cur.purchase_price, owned.quantity, price), acquired, notes, existing.id]
+    );
+  } else if (existing) {
     db.run(
       `UPDATE owned_printings SET quantity = ?, purchase_price = COALESCE(?, purchase_price), acquired_at = COALESCE(?, acquired_at),
          notes = COALESCE(?, notes), updated_at = COALESCE(?, CURRENT_TIMESTAMP) WHERE id = ?`,
       [owned.quantity, price, acquired, notes, owned.updated_at ?? null, existing.id]
     );
+    seen.add(existing.id);
   } else {
-    db.run(
+    seen.add(Number(db.run(
       `INSERT INTO owned_printings (user_id, printing_id, quantity, finish, condition, language, location_id, purchase_price, acquired_at, notes, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`,
       [userId, printingId, owned.quantity, finish, condition, language, locationId, price, acquired, notes, owned.created_at ?? null, owned.updated_at ?? null]
-    );
+    ).lastInsertRowid));
   }
 }

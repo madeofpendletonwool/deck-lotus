@@ -341,6 +341,7 @@ export function restoreBackup(backupData, options = {}) {
     // Locations first, so restored stacks can point at them (backup id -> id here)
     const locationIdMap = restoreLocations(backupData.data, restoredUserIds, (uid) => userId || uid, results.errors);
     results.storage_locations = locationIdMap.size;
+    const restoredStacks = new Set();
 
     // owned_cards is the card-level "do I own this" flag other queries still read
     const markCardOwned = db.prepare(`
@@ -362,7 +363,7 @@ export function restoreBackup(backupData, options = {}) {
         const targetUserId = userId || owned.user_id;
         // A restored row sets the quantity of its stack rather than adding to it, matching how
         // the other tables are restored with INSERT OR REPLACE
-        restoreStack(targetUserId, printing.id, { ...owned, quantity }, locationIdMap);
+        restoreStack(targetUserId, printing.id, { ...owned, quantity }, locationIdMap, restoredStacks);
         markCardOwned.run(targetUserId, printing.card_id);
         results.owned_printings++;
       } catch (e) {

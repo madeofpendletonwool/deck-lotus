@@ -537,12 +537,12 @@ export function getMarketMovers({ window = 7, format = null, userId = null, mine
   if (!candidates) {
     candidates = db.prepare(`
       SELECT s.printing_uuid AS uuid, s.last_cents AS now,
-             (SELECT cents FROM price_points pp WHERE pp.series_id = s.id AND pp.day <= ? ORDER BY pp.day DESC LIMIT 1) AS then
+             (SELECT cents FROM price_points pp WHERE pp.series_id = s.id AND pp.day <= ? ORDER BY pp.day DESC LIMIT 1) AS prev
       FROM price_series s
       WHERE s.provider = 1 AND s.finish = 0 AND s.last_day >= ? AND s.first_day <= ?
     `).all(end - window, end - 1, end - window)
-      .filter((r) => r.then && r.now !== r.then && Math.max(r.now, r.then) >= 100)
-      .map((r) => ({ ...r, cents: r.now - r.then, pct: ((r.now - r.then) / r.then) * 100 }));
+      .filter((r) => r.prev && r.now !== r.prev && Math.max(r.now, r.prev) >= 100)
+      .map((r) => ({ ...r, cents: r.now - r.prev, pct: ((r.now - r.prev) / r.prev) * 100 }));
     moversCache.clear();
     moversCache.set(key, candidates);
   }
@@ -579,7 +579,7 @@ export function getMarketMovers({ window = 7, format = null, userId = null, mine
       if (seen.has(dedupe)) continue;
       seen.add(dedupe);
       const { legalities, ...rest } = card;
-      out.push({ ...rest, from: r.then, to: r.now, cents: r.cents, pct: r.pct });
+      out.push({ ...rest, from: r.prev, to: r.now, cents: r.cents, pct: r.pct });
     }
     return out;
   };

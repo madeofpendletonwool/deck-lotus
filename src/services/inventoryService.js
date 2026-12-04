@@ -446,9 +446,16 @@ export function bulkAddToInventory(userId, items) {
 
       // Find the printing
       let printing;
-      if (setCode) {
+      // A collection CSV can name the exact collector number too
+      if (setCode && item.collectorNumber) {
         printing = db.get(
-          `SELECT id FROM printings WHERE card_id = ? AND set_code = ? LIMIT 1`,
+          `SELECT id FROM printings WHERE card_id = ? AND set_code = ? COLLATE NOCASE AND collector_number = ? LIMIT 1`,
+          [card.id, setCode, String(item.collectorNumber)]
+        );
+      }
+      if (!printing && setCode) {
+        printing = db.get(
+          `SELECT id FROM printings WHERE card_id = ? AND set_code = ? COLLATE NOCASE LIMIT 1`,
           [card.id, setCode.toLowerCase()]
         );
       }

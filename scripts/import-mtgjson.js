@@ -9,6 +9,9 @@ import { fileURLToPath } from 'url';
 import { mergeCardRows } from '../src/utils/cardFaces.js';
 import { releaseExcessForAll } from '../src/db/ownership.js';
 import { fetchSealedPriceList, importSealed } from './import-sealed.js';
+import { createHistoryRecorder, recordMtgjsonEntry } from '../src/db/priceHistory.js';
+import { dayFromDate, toCents } from '../shared/priceHistory.js';
+import { getSettings } from '../src/services/settingsService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -551,6 +554,14 @@ async function importPricing(targetDb) {
     ) VALUES (?, ?, ?, ?, datetime('now'))
   `);
 
+  // Today's prices also go into price history, which a sync never clears (see src/db/priceHistory.js).
+  // Older databases may not have the history tables yet if this runs before the server migrates.
+  const hasHistory = targetDb.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'price_series'`).get();
+  const historySettings = getSettings().priceHistory || {};
+  const recorder = hasHistory
+    ? createHistoryRecorder(targetDb, { source: 'sync', scope: historySettings.scope === 'tracked' ? 'tracked' : 'all' })
+    : null;
+
   // Check which UUIDs exist in our printings table
   const checkUuid = targetDb.prepare(`SELECT 1 FROM printings WHERE uuid = ? LIMIT 1`);
 
@@ -589,6 +600,7 @@ async function importPricing(targetDb) {
           if (price) insertPrice.run(uuid, provider, priceType, price);
         }
       }
+      if (recorder) recordMtgjsonEntry(recorder, uuid, prices, { dayFromDate, toCents });
 
       count++;
       if (count % 5000 === 0) {
@@ -602,6 +614,11 @@ async function importPricing(targetDb) {
 
   insertPricesMany(Object.entries(data));
   console.log(`✓ Imported pricing for ${Object.keys(data).length} printings`);
+  if (recorder) {
+    const history = recorder.finish();
+    summary.priceHistorySeries = history.series;
+    console.log(`✓ Recorded price history for ${history.series} series (${history.points} new points)`);
+  }
   summary.prices = targetDb.prepare('SELECT COUNT(*) as count FROM prices').get().count;
 }
 
@@ -718,11 +735,16 @@ async function main() {
 
       // Foil tracking arrives with migration 023; a foil and a nonfoil copy of one
       // printing are separate rows, so dropping finish would merge them on restore
-      const hasFinish = targetDb.prepare(`PRAGMA table_info(owned_printings)`).all().some((c) => c.name === 'finish');
+      const ownedColumns = new Set(targetDb.prepare(`PRAGMA table_info(owned_printings)`).all().map((c) => c.name));
+      const hasFinish = ownedColumns.has('finish');
       targetDb._ownedPrintingsHaveFinish = hasFinish;
+      // Copy details arrive with migration 031. Each row is then a stack (condition, language,
+      // location); dropping them would fold stacks together and lose copies to INSERT OR IGNORE.
+      const stackColumns = ['condition', 'language', 'location_id', 'purchase_price', 'acquired_at', 'notes'].filter((c) => ownedColumns.has(c));
+      targetDb._ownedStackColumns = stackColumns;
       const ownedPrintingsBackup = targetDb.prepare(`
         SELECT op.user_id, op.quantity, op.created_at, op.updated_at, p.uuid as printing_uuid
-          ${hasFinish ? ', op.finish' : ''}
+          ${hasFinish ? ', op.finish' : ''}${stackColumns.map((c) => `, op.${c}`).join('')}
         FROM owned_printings op
         JOIN printings p ON op.printing_id = p.id
       `).all();
@@ -911,9 +933,10 @@ async function main() {
       const backup = targetDb._ownedPrintingsBackup;
 
       const hasFinish = targetDb._ownedPrintingsHaveFinish;
+      const stackColumns = targetDb._ownedStackColumns || [];
       const insertOwnedPrinting = targetDb.prepare(hasFinish
-        ? `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, finish, created_at, updated_at)
-           VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
+        ? `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, finish${stackColumns.map((c) => `, ${c}`).join('')}, created_at, updated_at)
+           VALUES (?, ?, ?, ?${stackColumns.map(() => ', ?').join('')}, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
         : `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, created_at, updated_at)
            VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`);
 
@@ -933,7 +956,7 @@ async function main() {
                 entry.user_id,
                 printing.id,
                 entry.quantity,
-                ...(hasFinish ? [entry.finish || 'nonfoil'] : []),
+                ...(hasFinish ? [entry.finish || 'nonfoil', ...stackColumns.map((c) => entry[c] ?? null)] : []),
                 entry.created_at ?? null,
                 entry.updated_at ?? null
               );

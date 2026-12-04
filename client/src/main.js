@@ -11,6 +11,12 @@ import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupExchange } from './components/exchange.js';
+import { setupSetCompletion } from './components/setCompletion.js';
+import { setupLending } from './components/lendDialog.js';
+import { setupExchangeSettings } from './components/exchangeSettings.js';
+import { setupValuePage } from './components/valuePage.js';
+import { setupCopyDetails } from './components/copyDetails.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -21,16 +27,27 @@ const PAGE_TITLES = {
   sealed: 'Sealed',
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
+  sets: 'Sets',
+  exchange: 'Trade',
   settings: 'Settings',
+  value: 'Collection value',
+  'inventory-locations': 'Storage locations',
+  'pull-list': 'Pull list',
 };
 
-// Pages without their own nav link light up their parent's
-const NAV_PARENT = { sealed: 'inventory' };
+// Pages that live under another nav entry light up their parent's
+const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sealed: 'inventory' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
   const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
+
+  // Pages with their own sub-paths: /sets/DMU, /exchange/loans
+  const sub = pathname.match(/^\/(sets|exchange)\/[^/]+\/?$/);
+  if (sub) return { page: sub[1], deckId: null };
+  if (/^\/inventory\/value\/?$/.test(pathname)) return { page: 'value', deckId: null };
+  if (/^\/inventory\/locations\/?$/.test(pathname)) return { page: 'inventory-locations', deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -192,7 +209,13 @@ class App {
     setupSettings();
     setupPriceMonitoring();
     setupSealed();
+    setupValuePage();
     setupSharedDeck();
+    setupExchange();
+    setupSetCompletion();
+    setupLending();
+    setupExchangeSettings();
+    setupCopyDetails();
   }
 }
 

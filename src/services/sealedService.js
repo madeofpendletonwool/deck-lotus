@@ -17,6 +17,7 @@ import {
 } from '../../shared/sealed.js';
 import { claimFreeCopiesForDeck, releaseExcessCopies } from './ownershipService.js';
 import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { addToStack } from '../db/stacks.js';
 
 const bad = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const parse = (text, fallback = null) => {
@@ -465,11 +466,9 @@ export function previewOpening(userId, lotId, options) {
   return previewOf(planOpening(userId, lotId, options));
 }
 
+/** Opened cards land on the default stack (near mint, English, no location), dated today. */
 function addOwnedCopies(userId, printing, quantity, finish) {
-  db.run(`
-    INSERT INTO owned_printings (user_id, printing_id, quantity, finish) VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id, printing_id, finish) DO UPDATE SET quantity = quantity + excluded.quantity, updated_at = CURRENT_TIMESTAMP`,
-  [userId, printing.id, quantity, finish]);
+  addToStack(db, { userId, printingId: printing.id, finish, quantity, acquiredAt: new Date().toISOString().slice(0, 10) });
   db.run(`INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1) ON CONFLICT(user_id, card_id) DO UPDATE SET quantity = 1`, [userId, printing.card_id]);
 }
 

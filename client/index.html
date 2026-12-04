@@ -81,6 +81,14 @@
                             <i class="ph ph-archive nav-icon"></i>
                             <span class="nav-text">Inventory</span>
                         </a>
+                        <a href="/sets" data-page="sets" class="nav-link" title="Set completion">
+                            <i class="ph ph-books nav-icon"></i>
+                            <span class="nav-text">Sets</span>
+                        </a>
+                        <a href="/exchange" data-page="exchange" class="nav-link" title="Trades, loans and the sell list">
+                            <i class="ph ph-arrows-left-right nav-icon"></i>
+                            <span class="nav-text">Trade</span>
+                        </a>
                         <a href="/print" data-page="print" class="nav-link" title="Print proxies">
                             <i class="ph ph-printer nav-icon"></i>
                             <span class="nav-text">Print</span>
@@ -372,9 +380,17 @@
                                 <i class="ph ph-circles-four btn-icon"></i>
                                 <span class="btn-text">Tokens</span>
                             </button>
+                            <button id="pull-list-btn-header" class="btn btn-ghost hidden" title="Where this deck's cards are, to pull them or put them away">
+                                <i class="ph ph-list-checks btn-icon"></i>
+                                <span class="btn-text">Pull list</span>
+                            </button>
                             <button id="print-deck-btn-header" class="btn btn-ghost" title="Print proxies of this deck">
                                 <i class="ph ph-printer btn-icon"></i>
                                 <span class="btn-text">Print</span>
+                            </button>
+                            <button id="lend-deck-btn-header" class="btn btn-ghost" title="Lend this deck to someone">
+                                <i class="ph ph-handshake btn-icon"></i>
+                                <span class="btn-text">Lend</span>
                             </button>
                             <button id="export-deck-btn" class="btn btn-ghost">
                                 <i class="ph ph-export btn-icon"></i>
@@ -692,6 +708,19 @@
                         </div>
                     </div>
                     <div class="page-header-actions">
+                        <a href="/inventory/value" id="inventory-value-link" class="btn btn-secondary" title="Collection value over time">
+                            <i class="ph ph-chart-line-up btn-icon"></i>
+                            <span class="btn-text">Value</span>
+                        </a>
+                        <!-- Copy detail features (hidden unless turned on in Settings) -->
+                        <a id="inv-locations-link" href="/inventory/locations" class="btn btn-ghost hidden" data-nav title="Binders, boxes and deck boxes">
+                            <i class="ph ph-map-pin btn-icon"></i>
+                            <span class="btn-text">Locations</span>
+                        </a>
+                        <button id="inv-export-csv" class="btn btn-ghost hidden" title="Download the cards shown as a CSV">
+                            <i class="ph ph-file-csv btn-icon"></i>
+                            <span class="btn-text">CSV</span>
+                        </button>
                         <button id="inventory-select-toggle" class="btn btn-secondary" title="Select cards to add to a deck or remove">
                             <i class="ph ph-selection btn-icon"></i>
                             <span class="btn-text">Select</span>
@@ -738,6 +767,9 @@
                         <button id="inventory-clear-selection" class="btn btn-sm btn-ghost">Clear</button>
                     </div>
                     <div class="bulk-actions-right">
+                        <button id="inventory-move-selected" class="btn btn-sm btn-secondary hidden">
+                            <i class="ph ph-map-pin"></i> Move to location…
+                        </button>
                         <button id="inventory-add-to-deck" class="btn btn-sm btn-primary">
                             <i class="ph ph-folder-plus"></i> Add to deck
                         </button>
@@ -750,6 +782,35 @@
                 <div id="inv-summary" class="inv-summary"></div>
                 <div id="inventory-grid" class="inv-results"></div>
                 <div id="inv-sentinel" class="inv-sentinel" aria-hidden="true"></div>
+            </div>
+
+            <!-- Collection value over time (client/src/components/valuePage.js) -->
+            <div id="value-page" class="page hidden"></div>
+
+            <!-- Storage locations (copy detail feature) -->
+            <div id="inventory-locations-page" class="page hidden">
+                <div class="page-header">
+                    <a href="/inventory" class="icon-btn" data-nav title="Back to inventory" aria-label="Back to inventory"><i class="ph ph-arrow-left"></i></a>
+                    <h2>Storage locations</h2>
+                    <button id="loc-add-btn" class="btn btn-primary"><i class="ph ph-plus btn-icon"></i><span class="btn-text">Add location</span></button>
+                </div>
+                <div id="locations-body"></div>
+            </div>
+
+            <!-- Pull list / put away for a deck (copy detail feature) -->
+            <div id="pull-list-page" class="page hidden">
+                <div class="page-header pull-header">
+                    <a id="pull-back" href="/decks" class="icon-btn" data-nav title="Back to the deck" aria-label="Back to the deck"><i class="ph ph-arrow-left"></i></a>
+                    <h2 id="pull-title">Pull list</h2>
+                    <div class="pull-actions">
+                        <div class="seg" id="pull-mode" role="group" aria-label="List">
+                            <button type="button" class="seg-btn" data-mode="pull">Pull</button>
+                            <button type="button" class="seg-btn" data-mode="putaway">Put away</button>
+                        </div>
+                        <button id="pull-print" class="btn btn-secondary"><i class="ph ph-printer btn-icon"></i><span class="btn-text">Print</span></button>
+                    </div>
+                </div>
+                <div id="pull-body"></div>
             </div>
 
             <!-- Bulk Add Modal -->
@@ -769,6 +830,7 @@
                             style="font-family: monospace; font-size: 0.875rem; width: 100%;"
                         ></textarea>
                     </div>
+                    <div id="bulk-add-copy-fields"></div>
                     <div id="bulk-add-preview" class="hidden" style="margin-bottom: 1rem;">
                         <h4 style="margin-bottom: 0.5rem;">Preview</h4>
                         <div id="bulk-add-preview-content" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 0.5rem; max-height: 200px; overflow-y: auto;"></div>
@@ -970,6 +1032,22 @@
                             </select>
                         </div>
                         <div class="form-group">
+                            <label for="pm-rule-type">Alert when</label>
+                            <select id="pm-rule-type">
+                                <option value="price">It reaches a target price, or a new low (live store check)</option>
+                                <option value="pct">It moves by a percentage (from price history)</option>
+                                <option value="new_low">It hits its lowest price in a number of days (from price history)</option>
+                            </select>
+                            <div id="pm-move-fields" class="pm-move-fields hidden">
+                                <select id="pm-direction" aria-label="Direction"><option value="drop">drops</option><option value="rise">rises</option></select>
+                                <span id="pm-pct-wrap"><input type="number" id="pm-pct" min="1" max="1000" step="1" value="15" aria-label="Percent" /> %</span>
+                                <span>within</span>
+                                <input type="number" id="pm-window" min="1" max="365" step="1" value="7" aria-label="Days" />
+                                <span>days</span>
+                            </div>
+                            <p id="pm-move-help" class="hidden" style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.35rem;">Checked after each daily price update, against the cheapest copy (or the printing you pick). Alerts go to ntfy, at most once a day.</p>
+                        </div>
+                        <div class="form-group" id="pm-max-price-group">
                             <label for="pm-max-price">Target Price ($) <span style="font-weight: 400; color: var(--text-secondary);">— optional</span></label>
                             <input type="number" id="pm-max-price" placeholder="Leave blank to alert on any new low" min="0.01" step="0.01" />
                             <p style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.35rem;">If left blank, you'll be alerted whenever the price drops lower than the previously recorded price.</p>
@@ -1017,6 +1095,12 @@
                 </div>
             </div>
 
+            <!-- Set completion (client/src/components/setCompletion.js) -->
+            <div id="sets-page" class="page hidden"></div>
+
+            <!-- Trades, loans, sell list, matches (client/src/components/exchange.js) -->
+            <div id="exchange-page" class="page hidden"></div>
+
             <!-- Settings Page -->
             <div id="settings-page" class="page hidden">
                 <div class="page-header">
@@ -1036,13 +1120,18 @@
 
                     <section id="features-section" class="settings-section">
                         <h3>Features</h3>
-                        <label class="feature-toggle">
-                            <input type="checkbox" id="feature-sealed-value" />
-                            <span>
-                                <strong>Count sealed product in collection value</strong>
-                                <small>Adds what your sealed product is worth to the Value on the Inventory page.</small>
-                            </span>
-                        </label>
+                        <p>Optional extras, off until you turn them on. Turning one off hides it again but keeps what you recorded.</p>
+                        <div id="copy-features-settings" class="feature-toggles"></div>
+                        <div id="exchange-feature-settings"></div>
+                        <div class="feature-toggles">
+                            <label class="feature-toggle">
+                                <input type="checkbox" id="feature-sealed-value" />
+                                <span class="feature-toggle-text">
+                                    <strong>Count sealed product in collection value</strong>
+                                    <span>Adds what your sealed product is worth to the Value on the Inventory page.</span>
+                                </span>
+                            </label>
+                        </div>
                     </section>
 
                     <section id="database-section" class="settings-section">
@@ -1060,6 +1149,7 @@
                             </button>
                         </div>
                         <div id="sync-panel" aria-live="polite"></div>
+                        <div id="price-history-admin" class="ph-admin"></div>
                     </section>
 
                     <section class="settings-section" style="margin-top: 2rem">

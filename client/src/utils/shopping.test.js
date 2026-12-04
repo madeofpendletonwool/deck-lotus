@@ -3,6 +3,19 @@ import assert from 'node:assert/strict';
 import { needFor, buildList, deckMissingCounts, groupItems, listText, underCap, binderGroups } from './shopping.js';
 import { compileQuery } from './cardQuery.js';
 
+test('buy timing groups good moments first and sorts by score', () => {
+  const item = (name, signal) => ({ name, signal, need: 1, cost: 1 });
+  const groups = groupItems([
+    item('Rising', { kind: 'rising', score: -10 }),
+    item('None', null),
+    item('Low', { kind: 'low', score: 12 }),
+    item('Down', { kind: 'down', score: 20 }),
+    item('Steady', { kind: 'steady', score: 1 }),
+  ], 'timing');
+  assert.deepEqual(groups.map((g) => g.key), ['good', 'steady', 'rising', 'none']);
+  assert.deepEqual(groups[0].items.map((i) => i.name), ['Down', 'Low']);
+});
+
 const card = (name, overrides = {}) => ({
   card_id: overrides.card_id ?? name.length,
   name,

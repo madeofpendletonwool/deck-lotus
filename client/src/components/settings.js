@@ -1,6 +1,7 @@
 import api from '../services/api.js';
 import { showLoading, hideLoading, showModal, showToast, confirmDialog } from '../utils/ui.js';
 import { setupSyncPanel, loadSyncStatus } from './syncPanel.js';
+import { setupPriceHistoryAdmin } from './priceHistoryAdmin.js';
 import { setupThemePicker } from './themePicker.js';
 
 export function setupSettings() {
@@ -139,6 +140,7 @@ export function setupSettings() {
   });
 
   setupSyncPanel(refreshDbBtn);
+  setupPriceHistoryAdmin();
 
   // Create backup now
   createBackupNowBtn.addEventListener('click', async () => {

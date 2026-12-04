@@ -11,6 +11,9 @@ import { setupCubeTools, setCubeMode, renderCubeBoard, refreshCube, cubeViewShow
 import { DeckTools } from './deckAnalysis.js';
 import { setupPrintingOptimizer } from './printingOptimizer.js';
 import { DeckCollection } from './deckCollection.js';
+import { DeckCombos } from './combos.js';
+import { DeckUpgrades } from './deckUpgrades.js';
+import { intelEnabled } from './intelSettings.js';
 import { renderOwnershipToggle, toggleDeckOwnership } from './deckOwnership.js';
 import { missingRows } from '../../../shared/collection.js';
 import { shuffle } from '../utils/cube.js';
@@ -30,6 +33,8 @@ let exampleHand = []; // Current example hand
 let deckView = 'build'; // 'build' | 'analysis' | 'playtest' | 'collection' (decks that aren't cubes)
 let deckTools = null; // Analysis and playtest views
 let deckCollection = null; // The deck against your collection
+let deckCombos = null; // Combos in the deck or cube, and one card away
+let deckUpgrades = null; // Budget upgrades
 let activeTab = 'mainboard'; // Track which tab is currently active ('mainboard', 'sideboard', or 'maybeboard')
 let pricingMode = false; // Track if pricing mode is enabled
 // How cards are ordered inside each group: '' keeps the deck's order (by price, high to low, in
@@ -172,6 +177,7 @@ export function setupDeckBuilder() {
     },
     saveSettings: (settings) => saveDeckSettings(settings),
     openPrinting: (cardId, deckCardId) => showPrintingSelectionModal(cardId, deckCardId),
+    showCombos: (on) => showCubeCombos(on),
     showCard: (printingId) => showCardModal(printingId),
     getFilter: () => deckFilterPredicate(),
     getActiveBoard: () => activeTab,
@@ -207,6 +213,33 @@ export function setupDeckBuilder() {
       openBuyDeckModal();
       document.getElementById('copy-non-owned-only').checked = true;
     },
+    showCard: (card) => card.card_id && showCardDetail(card.card_id),
+    preview: (src, e) => showCardPreview(src, e),
+    hidePreview: () => hideCardPreview(),
+  });
+  // Combos (decks and cubes) and budget upgrades
+  const addIntelCard = async (printingId, board) => {
+    const deckId = currentDeckId;
+    const updated = await api.addCardToDeck(deckId, printingId, 1, false, false, board);
+    if (deckId !== currentDeckId) return;
+    currentDeck = updated.deck;
+    renderDeckCards();
+    loadDeckStats();
+  };
+  deckCombos = new DeckCombos({
+    container: document.getElementById('deck-combos-view'),
+    getDeck: () => currentDeck,
+    getDeckId: () => currentDeckId,
+    addCard: addIntelCard,
+    showCard: (card) => card.card_id && showCardDetail(card.card_id),
+    preview: (src, e) => showCardPreview(src, e),
+    hidePreview: () => hideCardPreview(),
+  });
+  deckUpgrades = new DeckUpgrades({
+    container: document.getElementById('deck-upgrades-view'),
+    getDeck: () => currentDeck,
+    getDeckId: () => currentDeckId,
+    apply: (rows, board, cut) => applyUpgrades(rows, board, cut),
     showCard: (card) => card.card_id && showCardDetail(card.card_id),
     preview: (src, e) => showCardPreview(src, e),
     hidePreview: () => hideCardPreview(),
@@ -531,6 +564,8 @@ async function loadDeck(deckId) {
     exampleHand = [];
     deckTools.reset();
     deckCollection.reset();
+    deckCombos.reset();
+    deckUpgrades.reset();
 
     // Populate deck info
     document.getElementById('deck-name').value = currentDeck.name;
@@ -902,8 +937,12 @@ function renderDeckCards() {
   // Add event listeners
   setupCardControls();
 
-  if (cube) refreshCube();
-  else if (deckView === 'collection') deckCollection.refresh();
+  if (cube) {
+    refreshCube();
+    deckCombos.refresh(); // Only fetches when the cube's Combos tab is open
+  } else if (deckView === 'collection') deckCollection.refresh();
+  else if (deckView === 'combos') deckCombos.refresh();
+  else if (deckView === 'upgrades') deckUpgrades.refresh();
   else if (deckView !== 'build') deckTools.refresh();
   scheduleFormatStatus();
 
@@ -939,7 +978,7 @@ function applyFormatMode() {
   applyDeckView();
 }
 
-const DECK_VIEWS = ['analysis', 'playtest', 'collection'];
+const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'combos', 'upgrades'];
 
 /** Switch between Build, Analysis, Playtest and Collection, keeping the URL in step. */
 function setDeckView(view, { push = true } = {}) {
@@ -953,7 +992,8 @@ function setDeckView(view, { push = true } = {}) {
 
 function applyDeckView() {
   const cube = isCubeFormat(currentDeck?.format);
-  const view = cube ? 'build' : deckView; // Cubes have their own views
+  let view = cube ? 'build' : deckView; // Cubes have their own views
+  if (!intelEnabled() && (view === 'combos' || view === 'upgrades')) view = 'build';
   document.getElementById('deck-view-bar').classList.toggle('hidden', cube);
   document.querySelectorAll('.deck-view-btn').forEach((btn) => {
     const active = btn.dataset.deckView === view;
@@ -969,6 +1009,35 @@ function applyDeckView() {
   hideCardPreview();
   deckTools.show(tools ? view : null);
   deckCollection.show(view === 'collection');
+  if (!cube) {
+    document.getElementById('deck-combos-view').classList.toggle('hidden', view !== 'combos');
+    deckCombos.show(view === 'combos');
+  }
+  document.getElementById('deck-upgrades-view').classList.toggle('hidden', view !== 'upgrades');
+  deckUpgrades.show(view === 'upgrades');
+}
+
+/** Show or hide the combos view for a cube (the cube bar's Combos tab). */
+function showCubeCombos(on) {
+  document.getElementById('deck-combos-view').classList.toggle('hidden', !on);
+  deckCombos.show(on);
+}
+
+/**
+ * Put upgrade picks into the deck: each card onto `board`, and with `cut` one copy of its swap
+ * partner taken out. One refresh at the end.
+ */
+async function applyUpgrades(rows, board, cut) {
+  const deckId = currentDeckId;
+  for (const r of rows) {
+    await api.addCardToDeck(deckId, r.printing_id, 1, false, false, board);
+    if (cut && r.cut?.deck_card_id) {
+      const row = (currentDeck.cards || []).find((c) => c.deck_card_id === r.cut.deck_card_id);
+      if (row && row.quantity > 1) await api.updateDeckCard(deckId, row.deck_card_id, { quantity: row.quantity - 1 });
+      else await api.removeDeckCard(deckId, r.cut.deck_card_id);
+    }
+  }
+  if (deckId === currentDeckId) await refreshDeck();
 }
 
 // ---- Live format check ----

@@ -89,6 +89,10 @@
                             <i class="ph ph-arrows-left-right nav-icon"></i>
                             <span class="nav-text">Trade</span>
                         </a>
+                        <a href="/brew" data-page="brew" class="nav-link intel-only" title="Brew: build from your collection">
+                            <i class="ph ph-flask nav-icon"></i>
+                            <span class="nav-text">Brew</span>
+                        </a>
                         <a href="/print" data-page="print" class="nav-link" title="Print proxies">
                             <i class="ph ph-printer nav-icon"></i>
                             <span class="nav-text">Print</span>
@@ -417,6 +421,7 @@
                             <button class="cube-view-btn" data-cube-view="analysis" role="tab"><i class="ph ph-chart-bar"></i> Analysis</button>
                             <button class="cube-view-btn" data-cube-view="insights" role="tab"><i class="ph ph-magnifying-glass-plus"></i> Insights</button>
                             <button class="cube-view-btn" data-cube-view="events" role="tab"><i class="ph ph-trophy"></i> Events</button>
+                            <button class="cube-view-btn intel-only" data-cube-view="combos" role="tab"><i class="ph ph-lightning"></i> Combos</button>
                             <button class="cube-view-btn" data-cube-view="playtest" role="tab"><i class="ph ph-cards-three"></i> Playtest</button>
                             <button class="cube-view-btn" data-cube-view="history" role="tab"><i class="ph ph-clock-counter-clockwise"></i> History</button>
                         </div>
@@ -432,10 +437,14 @@
                             <button class="deck-view-btn" data-deck-view="analysis" role="tab" aria-selected="false"><i class="ph ph-chart-line-up"></i> Analysis</button>
                             <button class="deck-view-btn" data-deck-view="playtest" role="tab" aria-selected="false"><i class="ph ph-cards-three"></i> Playtest</button>
                             <button class="deck-view-btn" data-deck-view="collection" role="tab" aria-selected="false"><i class="ph ph-books"></i> Collection</button>
+                            <button class="deck-view-btn intel-only" data-deck-view="combos" role="tab" aria-selected="false"><i class="ph ph-lightning"></i> Combos</button>
+                            <button class="deck-view-btn intel-only" data-deck-view="upgrades" role="tab" aria-selected="false"><i class="ph ph-trend-up"></i> Upgrades</button>
                         </div>
                     </nav>
                     <div id="deck-view" class="deck-view hidden"></div>
                     <div id="deck-collection-view" class="deck-view hidden"></div>
+                    <div id="deck-combos-view" class="deck-view hidden"></div>
+                    <div id="deck-upgrades-view" class="deck-view hidden"></div>
 
                     <div class="deck-builder-content">
                         <!-- Deck List -->
@@ -877,6 +886,13 @@
             <div id="sealed-page" class="page hidden"></div>
 
             <!-- Print Page: proxy sheets as a PDF, built in the browser -->
+            <div id="brew-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Brew</h2>
+                </div>
+                <div id="brew-content" class="brew-content"></div>
+            </div>
+
             <div id="print-page" class="page hidden">
                 <div class="page-header">
                     <h2>Print proxies</h2>
@@ -1154,6 +1170,7 @@
                         <div id="copy-features-settings" class="feature-toggles"></div>
                         <div id="exchange-feature-settings"></div>
                         <div id="new-card-watch-settings"></div>
+                        <div id="intel-feature-settings"></div>
                         <div class="feature-toggles">
                             <label class="feature-toggle">
                                 <input type="checkbox" id="feature-sealed-value" />

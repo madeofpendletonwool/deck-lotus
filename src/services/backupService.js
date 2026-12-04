@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { featuresForBackup, restoreFeatures } from './deckIntelService.js';
 import { vendorSettingsForBackup, restoreVendorSettings } from './cartSplitService.js';
 import { watchForBackup, restoreWatch } from './newCardService.js';
 import { sealedForBackup, restoreSealed } from './sealedService.js';
@@ -160,6 +161,8 @@ export function createBackup(userId = null) {
 
   // Cube event records (seats hold decks by card name, so they survive re-imports too)
   Object.assign(backup.data, eventsForBackup(deckIds));
+  // Per-user feature switches (deck intelligence)
+  Object.assign(backup.data, featuresForBackup(userIds));
 
   // Smart shopping: store costs, new-card watch settings, dismissals and muted decks
   backup.data.vendor_settings = vendorSettingsForBackup(userIds);
@@ -608,6 +611,8 @@ export function restoreBackup(backupData, options = {}) {
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
 
+    // Feature switches, for the users this restore brought back (upserts, never deletes)
+    results.user_features = restoreFeatures(backupData.data, restoredUserIds, results.errors);
     // Smart shopping settings (adds and updates, never deletes)
     results.vendor_settings = restoreVendorSettings(backupData.data.vendor_settings, { userId, restoredUserIds }, results.errors);
     results.new_card_watch = restoreWatch(backupData.data, { userId, restoredUserIds, deckIdMap }, results.errors);

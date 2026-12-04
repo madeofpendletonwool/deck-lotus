@@ -15,6 +15,17 @@ const LAST_SYNC_FILE = join(DATA_DIR, 'last-sync.json');
 
 let currentRun = null;
 let completion = null;
+const finishListeners = [];
+
+/** Call `listener(run)` after every sync ends, e.g. to act on the new prices. */
+export function onSyncFinished(listener) {
+  finishListeners.push(listener);
+}
+
+/** True while a sync is running at all, not just while it holds the write lock. */
+export function isSyncRunning() {
+  return currentRun !== null;
+}
 let { lastRun = null, lastSuccessAt = null } = readLastSync();
 
 function readLastSync() {
@@ -72,6 +83,16 @@ export function startSync() {
       saveLastSync();
 
       console.log(outcome.succeeded ? '✓ Sync completed successfully' : `✗ Sync failed: ${run.error}`);
+      // New-card watch: record what this sync added and send alerts
+      if (outcome.succeeded) {
+        import('./newCardService.js')
+          .then((m) => m.runWatch())
+          .catch((error) => console.error('New-card watch failed:', error.message));
+      }
+
+      for (const listener of finishListeners) {
+        Promise.resolve().then(() => listener(run)).catch((error) => console.error('After-sync task failed:', error.message));
+      }
       resolve(run);
     };
 

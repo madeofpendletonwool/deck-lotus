@@ -5,6 +5,7 @@ import { getSettings } from './settingsService.js';
 import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL } from './pricingService.js';
 import { claimFreeCopies, claimFreeCopiesForDeck } from './ownershipService.js';
 import { HOLDS_COPIES_SQL } from '../db/ownership.js';
+import { annotateLoans } from './loanService.js';
 
 const RARITY_RANK_SQL = `CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END`;
 
@@ -199,7 +200,8 @@ export function getDeckById(deckId, userId) {
   return {
     ...deck,
     settings: parseSettings(deck.settings),
-    cards: cards.map(withOwnership),
+    // Copies out on loan aren't free, and a row they left short says who has them
+    cards: annotateLoans(userId, deck.id, cards).map(withOwnership),
   };
 }
 
@@ -214,7 +216,7 @@ export function getDeckById(deckId, userId) {
  */
 function withOwnership(card) {
   const { assigned_quantity, ...rest } = card;
-  const free = Math.max(0, (card.collection_quantity || 0) - (assigned_quantity || 0));
+  const free = Math.max(0, (card.collection_quantity || 0) - (assigned_quantity || 0) - (card.lent_quantity || 0));
   const maybe = card.board_type === 'maybeboard';
   const covered = maybe ? free : card.owned_quantity;
   const proxies = maybe ? 0 : Math.max(0, Number(card.proxy_quantity) || 0);

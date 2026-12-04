@@ -7,9 +7,13 @@
  */
 import api from '../services/api.js';
 import { formatMana, showToast, showError, confirmDialog, openDrawer, closeDrawer, copyText, popover } from '../utils/ui.js';
-import { toItems, filterItems, sortItems, setFacets, totals, activeFilterCount, EMPTY_FILTERS, SORTS } from '../utils/inventory.js';
+import { toItems, filterItems, sortItems, setFacets, totals, activeFilterCount, EMPTY_FILTERS, SORTS, groupByLocation } from '../utils/inventory.js';
+import { costTilesHtml, copyFacetsHtml, stackBadgesHtml, stackRowsHtml, copyFieldsHtml, readCopyFields, openStacksEditor, openMoveToLocation, downloadCollectionCsv } from './inventoryCopies.js';
+import { looksLikeCollectionCsv, parseCollectionCsv } from '../utils/collectionCsv.js';
 import { groupItems } from '../utils/shopping.js';
+import { openLendDialog, lendButtonHtml } from './lendDialog.js';
 import { showCardDetail } from './cardDetail.js';
+import sealedApi from '../services/sealedApi.js';
 
 const PREFS_KEY = 'inventory:prefs';
 const CHUNK = 120;
@@ -40,14 +44,21 @@ let queuePos = 0;
 let selectMode = false;
 let selectedCards = new Set(); // card ids
 let contested = null; // Cards your decks want more copies of than you own
+let sealedValue = null; // Sealed product totals, when the user counts them in the collection value
 let observer = null;
+let expanded = new Set(); // card ids whose stacks are shown in the table
+
+// Copy details (condition, language, location, purchase price): present only when a feature is on
+const copySettings = () => index?.copySettings || null;
+const copyLocations = () => index?.locations || [];
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 
 function cloneFilters(f) {
-  return { ...f, colors: [...f.colors], types: [...f.types], rarities: [...f.rarities], sets: [...f.sets] };
+  return { ...f, colors: [...f.colors], types: [...f.types], rarities: [...f.rarities], sets: [...f.sets],
+    conditions: [...(f.conditions || [])], languages: [...(f.languages || [])], locations: [...(f.locations || [])] };
 }
 
 function readPrefs() {
@@ -70,10 +81,24 @@ const isVisible = () => !document.getElementById('inventory-page').classList.con
 
 export function setupInventory() {
   window.addEventListener('page:inventory', () => {
+    // The Locations page's "show these cards" sets a location filter for us
+    const loc = sessionStorage.getItem('inventory:location-filter');
+    if (loc) {
+      sessionStorage.removeItem('inventory:location-filter');
+      filters = { ...cloneFilters(EMPTY_FILTERS), locations: [loc] };
+      document.getElementById('inventory-search').value = '';
+      if (index) render();
+    }
     load();
     loadContested();
+    loadSealedValue();
   });
   window.addEventListener('card-ownership-changed', (e) => refreshCards([e.detail.cardId]));
+  // Settings turned a copy feature on or off: the index changes shape, so read it again
+  window.addEventListener('copy-features:change', () => {
+    stale = true;
+    if (isVisible()) load();
+  });
 
   setupControls();
   setupContested();
@@ -253,6 +278,9 @@ function onFacetClick(e) {
     case 'finish': filters.finish = value; break;
     case 'availability': filters.availability = value; break;
     case 'set-remove': toggleIn(filters.sets, value); break;
+    case 'condition': toggleIn(filters.conditions, value); break;
+    case 'language': toggleIn(filters.languages, value); break;
+    case 'location': toggleIn(filters.locations, value); break;
     case 'sets': openSetPicker(chip); return;
     case 'clear': clearFilters(); return;
     default: return;
@@ -324,7 +352,15 @@ function renderBar() {
   dirBtn.innerHTML = `<i class="ph ${ascending ? 'ph-sort-ascending' : 'ph-sort-descending'}"></i>`;
   dirBtn.title = `${ascending ? 'Ascending' : 'Descending'}, click to reverse`;
   dirBtn.setAttribute('aria-label', dirBtn.title);
-  document.getElementById('inv-group').value = prefs.group;
+  const group = document.getElementById('inv-group');
+  const groups = copySettings()?.trackLocations ? [...GROUPS, ['location', 'Location']] : GROUPS;
+  if (group.options.length !== groups.length) group.innerHTML = groups.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  group.value = groups.some(([v]) => v === prefs.group) ? prefs.group : 'none';
+  // Copy feature links and CSV export, only with a copy feature on
+  const s = copySettings();
+  document.getElementById('inv-locations-link')?.classList.toggle('hidden', !s?.trackLocations);
+  document.getElementById('inv-export-csv')?.classList.toggle('hidden', !s);
+  document.getElementById('inventory-move-selected')?.classList.toggle('hidden', !s?.trackLocations);
 }
 
 function renderStats() {
@@ -333,9 +369,13 @@ function renderStats() {
   const tile = (label, value, sub = '') => `<div class="inv-stat"><span class="inv-stat-label">${label}</span><span class="inv-stat-value">${value}</span>${sub ? `<span class="inv-stat-sub">${sub}</span>` : ''}</div>`;
   container.innerHTML = `
     ${tile('Cards', t.cards.toLocaleString(), `${plural(t.copies, 'copy', 'copies')}`)}
-    ${tile('Value', money(t.value))}
+    ${tile('Value', money(t.value + (sealedValue?.include_in_value ? sealedValue.value : 0)), [
+      sealedValue?.include_in_value ? `incl. ${money(sealedValue.value)} sealed` : '',
+      copySettings()?.trackCondition && allItems.some((i) => i.value_estimated) ? 'played copies estimated' : '',
+    ].filter(Boolean).join(' · '))}
     ${tile('In decks', t.inDecks.toLocaleString(), 'copies')}
     ${tile('Free', t.free.toLocaleString(), 'copies')}
+    ${costTilesHtml(allItems, copySettings(), tile)}
     ${contested ? `<button type="button" class="inv-stat inv-stat-btn${contested.cards.length ? ' is-warning' : ''}" id="inventory-contested-btn" title="Cards two or more of your decks want more copies of than you own">
       <span class="inv-stat-label">Contested</span>
       <span class="inv-stat-value">${contested.cards.length.toLocaleString()}</span>
@@ -367,6 +407,7 @@ function renderFacets() {
     <div class="inv-facet-group" role="group" aria-label="Deck use">
       ${AVAILABILITY.map(([v, l, t]) => chip('availability', v, l, filters.availability === v, t)).join('')}
     </div>
+    ${copyFacetsHtml(copySettings(), filters, copyLocations(), allItems, chip)}
     <div class="inv-facet-group">
       <button type="button" class="inv-chip" data-facet="sets" aria-pressed="${filters.sets.length > 0}"><i class="ph ph-books"></i>Sets<i class="ph ph-caret-down"></i></button>
       ${filters.sets.map((code) => `<button type="button" class="inv-chip inv-chip-removable" data-facet="set-remove" data-value="${esc(code)}" aria-pressed="true" title="Remove">${esc(setsByCode.get(code)?.name || code.toUpperCase())}<i class="ph ph-x"></i></button>`).join('')}
@@ -405,7 +446,9 @@ function renderResults() {
     return;
   }
 
-  const groups = prefs.group === 'none' ? [{ key: 'all', label: '', items: shown, cards: shown.length, copies: 0, cost: 0, bare: true }] : groupItems(shown, prefs.group, { keepOrder: true });
+  const groups = prefs.group === 'none' ? [{ key: 'all', label: '', items: shown, cards: shown.length, copies: 0, cost: 0, bare: true }]
+    : prefs.group === 'location' && copySettings()?.trackLocations ? groupByLocation(shown, copyLocations())
+      : groupItems(shown, prefs.group === 'location' ? 'none' : prefs.group, { keepOrder: true });
   for (const g of groups) {
     queue.push({ group: g });
     for (const item of g.items) queue.push({ item });
@@ -446,7 +489,7 @@ function renderMore() {
   const el = document.getElementById('inventory-grid');
   const isList = prefs.view === 'list';
   const end = Math.min(queue.length, queuePos + CHUNK);
-  let container = isList ? el.querySelector('tbody:last-of-type') : el.querySelector('.inv-group:last-of-type .inv-grid');
+  let container = isList ? el.querySelector(':scope > table > tbody:last-of-type') : el.querySelector('.inv-group:last-of-type .inv-grid');
   let html = '';
   const flush = () => {
     if (html && container) container.insertAdjacentHTML('beforeend', html);
@@ -459,7 +502,7 @@ function renderMore() {
       const g = entry.group;
       if (isList) {
         el.querySelector('table').insertAdjacentHTML('beforeend', `<tbody class="inv-group">${g.bare ? '' : `<tr class="inv-group-row"><th colspan="${selectMode ? 9 : 8}">${groupHead(g)}</th></tr>`}</tbody>`);
-        container = el.querySelector('tbody:last-of-type');
+        container = el.querySelector(':scope > table > tbody:last-of-type');
       } else {
         el.insertAdjacentHTML('beforeend', `<section class="inv-group">${g.bare ? '' : `<h3 class="inv-group-head">${groupHead(g)}</h3>`}<div class="inv-grid"></div></section>`);
         container = el.querySelector('.inv-group:last-of-type .inv-grid');
@@ -492,8 +535,9 @@ function tileHtml(item) {
         <span class="inv-card-use ${short ? 'is-short' : ''}" title="${item.in_decks ? `${item.in_decks} in decks, ${short ? `${-item.free} short` : `${item.free} free`}` : 'Not in any deck'}">
           ${item.in_decks ? `<i class="ph ph-stack"></i>${item.in_decks} in decks${short ? ` · ${-item.free} short` : ''}` : ''}
         </span>
-        <span class="inv-card-value">${item.value ? money(item.value) : ''}</span>
+        <span class="inv-card-value">${item.value ? money(item.value) : ''}</span>${selectMode ? '' : lendButtonHtml(item)}
       </div>
+      ${copySettings() ? `<div class="inv-card-copies">${stackBadgesHtml(item, copySettings(), copyLocations())}<button type="button" class="icon-btn inv-copies-btn" data-action="stacks" title="Edit copies" aria-label="Edit copies of ${esc(item.name)}"><i class="ph ph-stack-simple"></i></button></div>` : ''}
     </div>`;
 }
 
@@ -509,7 +553,7 @@ function rowHtml(item) {
   return `
     <tr class="inv-row ${selected ? 'is-selected' : ''}" data-card="${item.card_id}" data-action="open">
       ${selectMode ? `<td class="inv-col-check"><span class="inv-row-check" aria-hidden="true"><i class="ph ph-check"></i></span></td>` : ''}
-      <td class="inv-col-name"><span class="inv-row-name">${esc(item.name)}</span>${item.mana_cost ? `<span class="inv-row-cost">${formatMana(item.mana_cost)}</span>` : ''}</td>
+      <td class="inv-col-name">${copySettings() ? `<button type="button" class="icon-btn inv-expand" data-action="expand" aria-expanded="${expanded.has(item.card_id)}" title="Show copies"><i class="ph ph-caret-${expanded.has(item.card_id) ? 'down' : 'right'}"></i></button>` : ''}<span class="inv-row-name">${esc(item.name)}</span>${item.mana_cost ? `<span class="inv-row-cost">${formatMana(item.mana_cost)}</span>` : ''}${stackBadgesHtml(item, copySettings(), copyLocations())}${selectMode ? '' : lendButtonHtml(item)}</td>
       <td class="inv-col-type">${esc((item.type_line || '').split(' // ')[0])}</td>
       <td class="inv-col-prints">${printingsSummary(item)}</td>
       <td class="num">${item.qty}</td>
@@ -517,10 +561,31 @@ function rowHtml(item) {
       <td class="num inv-col-free ${item.free < 0 ? 'is-short' : ''}">${item.free}</td>
       <td class="num">${item.price != null ? money(item.price) : '<span class="muted">—</span>'}</td>
       <td class="num inv-col-value">${item.value ? money(item.value) : '<span class="muted">—</span>'}</td>
-    </tr>`;
+    </tr>${copySettings() && expanded.has(item.card_id) ? stackRowsHtml(item, copySettings(), copyLocations(), selectMode ? 9 : 8).replace('<tr class="inv-stack-row">', `<tr class="inv-stack-row" data-card="${item.card_id}">`) : ''}`;
 }
 
 function onResultsClick(e) {
+  const lend = e.target.closest('[data-action="lend"]');
+  if (lend) {
+    e.stopPropagation();
+    const item = allItems.find((i) => i.card_id === Number(lend.closest('[data-card]')?.dataset.card));
+    if (item) openLendDialog(item);
+    return;
+  }
+  const copyAction = e.target.closest('[data-action="stacks"], [data-action="expand"]');
+  if (copyAction) {
+    const cardId = Number(copyAction.closest('[data-card]')?.dataset.card);
+    if (!cardId) return;
+    if (copyAction.dataset.action === 'expand') {
+      if (expanded.has(cardId)) expanded.delete(cardId);
+      else expanded.add(cardId);
+      render({ keepScroll: true });
+    } else {
+      const item = allItems.find((i) => i.card_id === cardId);
+      openStacksEditor(cardId, item?.name, () => refreshCards([cardId]));
+    }
+    return;
+  }
   const target = e.target.closest('[data-action="open"]');
   if (!target) return;
   const holder = target.closest('[data-card]');
@@ -586,6 +651,15 @@ function setupBulkActions() {
       btn.disabled = false;
       await reload();
     }
+  });
+
+  document.getElementById('inventory-move-selected')?.addEventListener('click', () => {
+    if (selectedCards.size === 0) return;
+    openMoveToLocation([...selectedCards], () => reload());
+  });
+
+  document.getElementById('inv-export-csv')?.addEventListener('click', () => {
+    downloadCollectionCsv(shown, copySettings(), copyLocations());
   });
 
   document.getElementById('inventory-add-to-deck').addEventListener('click', async () => {
@@ -669,6 +743,8 @@ function updateBulkActionsBar() {
     : 'Tap cards to select them';
   document.getElementById('inventory-add-to-deck').disabled = selectedCards.size === 0;
   document.getElementById('inventory-remove-selected').disabled = selectedCards.size === 0;
+  const move = document.getElementById('inventory-move-selected');
+  if (move) move.disabled = selectedCards.size === 0;
   document.getElementById('inventory-select-all').textContent = `Select all ${shown.length.toLocaleString()} shown`;
 }
 
@@ -755,6 +831,7 @@ async function showPrintingsFlyout(cardId, anchorEl) {
         <input type="text" class="printing-flyout-search" placeholder="Filter by set..." autocomplete="off">
         <span class="printing-flyout-count">${printings.length} printings</span>
       </div>
+      ${copyFieldsHtml(copySettings(), copyLocations(), { compact: true })}
       <div class="printing-flyout-list">
         ${printings.map((p) => `
           <div class="printing-flyout-item" data-printing-id="${p.id}" data-set-code="${esc(p.set_code.toLowerCase())}" data-set-name="${esc((p.set_name || '').toLowerCase())}">
@@ -791,7 +868,8 @@ async function showPrintingsFlyout(cardId, anchorEl) {
     setTimeout(() => search.focus(), 50);
     flyout.addEventListener('click', (e) => {
       const item = e.target.closest('.printing-flyout-item');
-      if (item) quickAddPrinting(Number(item.dataset.printingId), cardId);
+      if (e.target.closest('.copy-fields')) return;
+      if (item) quickAddPrinting(Number(item.dataset.printingId), cardId, readCopyFields(flyout));
     });
   } catch (error) {
     console.error('Failed to load printings:', error);
@@ -805,10 +883,10 @@ function closePrintingFlyout() {
   document.querySelectorAll('.quick-result-item').forEach((el) => el.classList.remove('active'));
 }
 
-async function quickAddPrinting(printingId, cardId) {
+async function quickAddPrinting(printingId, cardId, details = {}) {
   try {
-    // Adds one copy on top of any you already have
-    await api.bulkAddToInventory([{ printingId, quantity: 1 }]);
+    // Adds one copy on top of any you already have (to the stack the copy fields pick, if shown)
+    await api.bulkAddToInventory([{ printingId, quantity: 1, ...details }]);
     showToast('Added a copy to your collection', 'success');
     closePrintingFlyout();
     const input = document.getElementById('inventory-quick-search');
@@ -834,6 +912,8 @@ function setupBulkAddModal() {
     document.getElementById('bulk-add-text').value = '';
     document.getElementById('bulk-add-preview').classList.add('hidden');
     document.getElementById('bulk-add-result').classList.add('hidden');
+    const fields = document.getElementById('bulk-add-copy-fields');
+    if (fields) fields.innerHTML = copySettings() ? `<p class="muted">Copies added get these details, unless a CSV row says otherwise.</p>${copyFieldsHtml(copySettings(), copyLocations())}` : '';
   });
 
   document.getElementById('bulk-add-preview-btn').addEventListener('click', () => {
@@ -842,7 +922,7 @@ function setupBulkAddModal() {
 
   const submitBtn = document.getElementById('bulk-add-submit-btn');
   submitBtn.addEventListener('click', async () => {
-    const items = parseBulkAddText(document.getElementById('bulk-add-text').value);
+    const items = withCopyDetails(parseBulkAddText(document.getElementById('bulk-add-text').value));
     if (!items.length) {
       showError('No valid cards to add');
       return;
@@ -873,7 +953,21 @@ function setupBulkAddModal() {
   });
 }
 
+/** Bulk add's copy fields as defaults on each item; a CSV row's own values win. */
+function withCopyDetails(items) {
+  if (!copySettings()) return items;
+  const defaults = readCopyFields(document.getElementById('bulk-add-copy-fields'));
+  const byName = new Map(copyLocations().map((l) => [l.label.toLowerCase(), l.id]).concat(copyLocations().map((l) => [l.name.toLowerCase(), l.id])));
+  return items.map(({ location, ...item }) => {
+    const out = { ...defaults, ...item };
+    if (location && byName.has(location.toLowerCase())) out.locationId = byName.get(location.toLowerCase());
+    return out;
+  });
+}
+
 function parseBulkAddText(text) {
+  // A collection CSV (ours, or another tool's) when copy features are on
+  if (copySettings() && looksLikeCollectionCsv(text)) return parseCollectionCsv(text);
   const items = [];
   for (const line of text.split('\n').filter((l) => l.trim())) {
     // "4 Lightning Bolt", "4x Lightning Bolt", "4 Lightning Bolt [M21]", "Lightning Bolt"
@@ -900,6 +994,16 @@ function renderBulkAddPreview(items) {
 // ---------------------------------------------------------------------------
 // Contested cards: decks fighting over the same copies
 // ---------------------------------------------------------------------------
+
+// Sealed product counts towards the Value tile only when the user turned that on (Settings → Features)
+async function loadSealedValue() {
+  try {
+    sealedValue = await sealedApi.summary();
+  } catch {
+    sealedValue = null;
+  }
+  if (index) renderStats();
+}
 
 async function loadContested() {
   try {

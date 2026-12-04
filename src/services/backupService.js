@@ -2,6 +2,12 @@ import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
 import { gamesForBackup, restoreGames } from './playLogService.js';
+import { featuresForBackup, restoreFeatures } from './deckIntelService.js';
+import { vendorSettingsForBackup, restoreVendorSettings } from './cartSplitService.js';
+import { watchForBackup, restoreWatch } from './newCardService.js';
+import { sealedForBackup, restoreSealed } from './sealedService.js';
+import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
+import { copiesForBackup, restoreLocations, linkRestoredLocations, restoreStack } from './copiesService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -37,8 +43,9 @@ export function createBackup(userId = null) {
   const db = getDb();
 
   const backup = {
-    // 1.1 adds owned_printings (per-printing quantities with finish) and price_watches
-    version: '1.1',
+    // 1.1 adds owned_printings (per-printing quantities with finish) and price_watches;
+    // 1.2 adds copy details on owned_printings, storage_locations and copy_settings
+    version: '1.2',
     timestamp: new Date().toISOString(),
     data: {}
   };
@@ -82,19 +89,24 @@ export function createBackup(userId = null) {
 
   // Backup owned printings: the per-printing, per-finish collection the app and
   // scanner write to. Printing UUIDs stay stable across MTGJSON re-imports.
+  // Copy details (condition, language, location, purchase price) arrive with 031; one row per stack.
   backup.data.owned_printings = db.prepare(`
-    SELECT op.user_id, op.quantity, op.finish, op.created_at, op.updated_at,
+    SELECT op.user_id, op.quantity, op.finish, op.condition, op.language, op.location_id,
+           op.purchase_price, op.acquired_at, op.notes, op.created_at, op.updated_at,
            p.uuid as printing_uuid
     FROM owned_printings op
     JOIN printings p ON op.printing_id = p.id
     WHERE op.user_id IN (${userIdsStr})
   `).all();
 
+  // Storage locations and copy feature settings (location ids are remapped on restore)
+  Object.assign(backup.data, copiesForBackup(userIds));
+
   // Backup price watches (card name is the stable key; card_id is re-resolved on restore)
   backup.data.price_watches = db.prepare(`
     SELECT id, user_id, card_name, max_price, condition, notes, is_active, expires_at,
            last_checked, last_price, last_notified, created_at,
-           scryfall_id, image_url, set_code, set_name
+           scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days
     FROM price_watches
     WHERE user_id IN (${userIdsStr})
   `).all();
@@ -152,6 +164,25 @@ export function createBackup(userId = null) {
   Object.assign(backup.data, eventsForBackup(deckIds));
   // Play logs (games point at versions by id; restore remaps them)
   Object.assign(backup.data, gamesForBackup(deckIds));
+  // Per-user feature switches (deck intelligence)
+  Object.assign(backup.data, featuresForBackup(userIds));
+
+  // Smart shopping: store costs, new-card watch settings, dismissals and muted decks
+  backup.data.vendor_settings = vendorSettingsForBackup(userIds);
+  Object.assign(backup.data, watchForBackup(userIds, deckIds));
+  // Sealed product lots and openings (products by MTGJSON uuid, stable across re-imports)
+  Object.assign(backup.data, sealedForBackup(userIds));
+  // Loans, sales, trades and exchange settings (stored by printing UUID)
+  Object.assign(backup.data, exchangeForBackup(userIds));
+  // What collections and decks were worth on past days. Price history itself is reference data
+  // anyone can rebuild from MTGJSON, so it stays out of backups.
+  backup.data.collection_value_snapshots = db.prepare(`
+    SELECT user_id, day, value_cents, nonfoil_cents, foil_cents, card_count
+    FROM collection_value_snapshots WHERE user_id IN (${userIdsStr})
+  `).all();
+  backup.data.deck_value_snapshots = deckIds.length ? db.prepare(`
+    SELECT deck_id, day, value_cents, card_count FROM deck_value_snapshots WHERE deck_id IN (${deckIds.join(',')})
+  `).all() : [];
 
   return backup;
 }
@@ -171,6 +202,7 @@ export function restoreBackup(backupData, options = {}) {
     api_keys: 0,
     owned_cards: 0,
     owned_printings: 0,
+    storage_locations: 0,
     price_watches: 0,
     decks: 0,
     deck_cards: 0,
@@ -179,6 +211,7 @@ export function restoreBackup(backupData, options = {}) {
     deck_versions: 0,
     cube_events: 0,
     deck_games: 0,
+    value_snapshots: 0,
     errors: []
   };
 
@@ -203,6 +236,7 @@ export function restoreBackup(backupData, options = {}) {
       // api_keys are left alone: scoped restores don't bring keys back
       db.prepare('DELETE FROM owned_cards WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM owned_printings WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM storage_locations WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM price_watches WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM deck_cards WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
       db.prepare('DELETE FROM deck_shares WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
@@ -219,6 +253,7 @@ export function restoreBackup(backupData, options = {}) {
       db.prepare('DELETE FROM api_keys').run();
       db.prepare('DELETE FROM owned_cards').run();
       db.prepare('DELETE FROM owned_printings').run();
+      db.prepare('DELETE FROM storage_locations').run();
       db.prepare('DELETE FROM users').run();
     }
 
@@ -332,22 +367,15 @@ export function restoreBackup(backupData, options = {}) {
       SELECT id, card_id FROM printings WHERE uuid = ? LIMIT 1
     `);
 
-    // A restored row sets the quantity rather than adding to it, matching how the
-    // other tables are restored with INSERT OR REPLACE
-    const upsertOwnedPrinting = db.prepare(`
-      INSERT INTO owned_printings (user_id, printing_id, quantity, finish, created_at, updated_at)
-      VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))
-      ON CONFLICT(user_id, printing_id, finish) DO UPDATE SET
-        quantity = excluded.quantity,
-        updated_at = excluded.updated_at
-    `);
+    // Locations first, so restored stacks can point at them (backup id -> id here)
+    const locationIdMap = restoreLocations(backupData.data, restoredUserIds, (uid) => userId || uid, results.errors);
+    results.storage_locations = locationIdMap.size;
+    const restoredStacks = new Set();
 
     // owned_cards is the card-level "do I own this" flag other queries still read
     const markCardOwned = db.prepare(`
       INSERT OR IGNORE INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
     `);
-
-    const FINISHES = new Set(['nonfoil', 'foil', 'etched']);
 
     for (const owned of ownedPrintings) {
       try {
@@ -362,14 +390,9 @@ export function restoreBackup(backupData, options = {}) {
           continue;
         }
         const targetUserId = userId || owned.user_id;
-        upsertOwnedPrinting.run(
-          targetUserId,
-          printing.id,
-          quantity,
-          FINISHES.has(owned.finish) ? owned.finish : 'nonfoil',
-          owned.created_at ?? null,
-          owned.updated_at ?? null
-        );
+        // A restored row sets the quantity of its stack rather than adding to it, matching how
+        // the other tables are restored with INSERT OR REPLACE
+        restoreStack(targetUserId, printing.id, { ...owned, quantity }, locationIdMap, restoredStacks);
         markCardOwned.run(targetUserId, printing.card_id);
         results.owned_printings++;
       } catch (e) {
@@ -384,21 +407,23 @@ export function restoreBackup(backupData, options = {}) {
 
     const getCardIdByName = db.prepare(`SELECT id FROM cards WHERE name = ? LIMIT 1`);
     const watchColumns = `user_id, card_name, max_price, condition, notes, is_active, expires_at,
-      last_checked, last_price, last_notified, created_at, card_id, scryfall_id, image_url, set_code, set_name`;
+      last_checked, last_price, last_notified, created_at, card_id, scryfall_id, image_url, set_code, set_name,
+      rule_type, pct_change, window_days`;
     const insertWatch = db.prepare(`
       INSERT INTO price_watches (id, ${watchColumns})
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         user_id = excluded.user_id, card_name = excluded.card_name, max_price = excluded.max_price,
         condition = excluded.condition, notes = excluded.notes, is_active = excluded.is_active,
         expires_at = excluded.expires_at, last_checked = excluded.last_checked,
         last_price = excluded.last_price, last_notified = excluded.last_notified,
         created_at = excluded.created_at, card_id = excluded.card_id, scryfall_id = excluded.scryfall_id,
-        image_url = excluded.image_url, set_code = excluded.set_code, set_name = excluded.set_name
+        image_url = excluded.image_url, set_code = excluded.set_code, set_name = excluded.set_name,
+        rule_type = excluded.rule_type, pct_change = excluded.pct_change, window_days = excluded.window_days
     `);
     const insertScopedWatch = db.prepare(`
       INSERT INTO price_watches (${watchColumns})
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const watch of priceWatches) {
@@ -419,7 +444,10 @@ export function restoreBackup(backupData, options = {}) {
           watch.scryfall_id ?? null,
           watch.image_url ?? null,
           watch.set_code ?? null,
-          watch.set_name ?? null
+          watch.set_name ?? null,
+          ['price', 'pct', 'new_low'].includes(watch.rule_type) ? watch.rule_type : 'price',
+          watch.pct_change ?? null,
+          watch.window_days ?? null
         ];
         if (userId) insertScopedWatch.run(...values);
         else insertWatch.run(watch.id, ...values);
@@ -491,6 +519,7 @@ export function restoreBackup(backupData, options = {}) {
     }
 
     const restoredDeckIds = [...deckIdMap.keys()];
+    linkRestoredLocations(backupData.data, locationIdMap, deckIdMap);
 
     // Restore deck_cards (using UUIDs to find current printing_ids)
     const deckCards = (backupData.data.deck_cards || []).filter(dc =>
@@ -604,6 +633,40 @@ export function restoreBackup(backupData, options = {}) {
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
     results.deck_games = restoreGames(backupData.data, deckIdMap, versionIdMap, results.errors);
 
+    // Feature switches, for the users this restore brought back (upserts, never deletes)
+    results.user_features = restoreFeatures(backupData.data, restoredUserIds, results.errors);
+    // Smart shopping settings (adds and updates, never deletes)
+    results.vendor_settings = restoreVendorSettings(backupData.data.vendor_settings, { userId, restoredUserIds }, results.errors);
+    results.new_card_watch = restoreWatch(backupData.data, { userId, restoredUserIds, deckIdMap }, results.errors);
+    // Sealed lots and openings merge in; nothing already there is deleted
+    Object.assign(results, restoreSealed(backupData.data, { restoredUserIds, userId, deckIdMap }, results.errors));
+    // Value snapshots: rows already there win, so a restore only fills in days that are missing
+    const insertCollectionSnap = db.prepare(`
+      INSERT INTO collection_value_snapshots (user_id, day, value_cents, nonfoil_cents, foil_cents, card_count)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, day) DO NOTHING
+    `);
+    for (const snap of backupData.data.collection_value_snapshots || []) {
+      if (!restoredUserIds.includes(snap.user_id) || !Number.isInteger(snap.day)) continue;
+      try {
+        results.value_snapshots += insertCollectionSnap.run(userId || snap.user_id, snap.day, Number(snap.value_cents) || 0,
+          Number(snap.nonfoil_cents) || 0, Number(snap.foil_cents) || 0, Number(snap.card_count) || 0).changes;
+      } catch (e) {
+        results.errors.push(`Value snapshot: ${e.message}`);
+      }
+    }
+    const insertDeckSnap = db.prepare(`
+      INSERT INTO deck_value_snapshots (deck_id, day, value_cents, card_count)
+      VALUES (?, ?, ?, ?) ON CONFLICT(deck_id, day) DO NOTHING
+    `);
+    for (const snap of backupData.data.deck_value_snapshots || []) {
+      if (!deckIdMap.has(snap.deck_id) || !Number.isInteger(snap.day)) continue;
+      try {
+        results.value_snapshots += insertDeckSnap.run(deckIdMap.get(snap.deck_id), snap.day, Number(snap.value_cents) || 0, Number(snap.card_count) || 0).changes;
+      } catch (e) {
+        results.errors.push(`Deck value snapshot: ${e.message}`);
+      }
+    }
+
     // Restore deck shares (admin restores only: an uploaded share_token could clobber someone else's link)
     const deckShares = userId ? [] : (backupData.data.deck_shares || []).filter(ds =>
       restoredDeckIds.includes(ds.deck_id)
@@ -630,6 +693,9 @@ export function restoreBackup(backupData, options = {}) {
         results.errors.push(`Deck share: ${e.message}`);
       }
     }
+
+    // Loans first: copies out on loan aren't available to decks, so they matter to the step below
+    results.exchange = restoreExchange(backupData.data, { userId, restoredUserIds, deckIdMap }, results.errors);
 
     // Keep each card's copies in decks within what the collection holds, and hand copies out
     // oldest deck first when the backup predates per-deck ownership

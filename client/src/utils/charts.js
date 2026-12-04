@@ -136,9 +136,12 @@ export function lineChart(container, initial) {
       // downsample drops nulls; draw gaps from the raw points when they're few enough
       const raw = s.points.length <= MAX_POINTS ? s.points.map(([d, v]) => [x(d), v == null ? null : y(v)]) : pts;
       const color = cssVar(s.color || ['--primary', '--info', '--success', '--warning', '--brand-pink'][i % 5]);
+      // A point with no neighbour draws no line, so mark it (a series that has only begun, say)
+      const lone = raw.filter(([, v], k) => v != null && raw[k - 1]?.[1] == null && raw[k + 1]?.[1] == null);
       return `
         ${s.area ? `<path class="chart-area" d="${areaPath(raw, y(yTicks.min))}" fill="${color}"></path>` : ''}
-        <path class="chart-line${s.dashed ? ' is-dashed' : ''}" d="${linePath(raw)}" stroke="${color}"></path>`;
+        <path class="chart-line${s.dashed ? ' is-dashed' : ''}" d="${linePath(raw)}" stroke="${color}"></path>
+        ${lone.map(([px, py]) => `<circle class="chart-point" cx="${px}" cy="${py}" r="3.5" fill="${color}"></circle>`).join('')}`;
     }).join('');
 
     svg.innerHTML = `${grid}${xTicks}${lines}

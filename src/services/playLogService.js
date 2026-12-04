@@ -13,6 +13,11 @@ const MAX_PLAYERS = 10;
 const MAX_NAMES = 20; // MVP or underperforming cards on one game
 
 const bad = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+/** Colors as WUBRG letters in WUBRG order (C for colorless), from "bw", "W,B" or ["B","W"]. */
+const wubrg = (value) => {
+  const s = String(value || '').toUpperCase();
+  return [...'WUBRGC'].filter((c) => s.includes(c)).join('');
+};
 
 function ownedDeck(deckId, userId) {
   const deck = db.get(`SELECT id, name, format FROM decks WHERE id = ? AND user_id = ?`, [deckId, userId]);
@@ -65,7 +70,7 @@ function cleanOpponents(list, players) {
   const out = list.slice(0, MAX_PLAYERS - 1).map((o) => ({
     name: text(o?.name, 60) || '',
     deck: text(o?.deck, 141) || '',
-    colors: [...new Set(String(o?.colors || '').toUpperCase().replace(/[^WUBRGC]/g, ''))].join(''),
+    colors: wubrg(o?.colors),
   })).filter((o) => o.name || o.deck || o.colors);
   if (players && out.length > players - 1) out.length = players - 1;
   return out.length ? JSON.stringify(out) : null;
@@ -263,7 +268,7 @@ export function opponentSuggestions(userId, query = '', kind = 'deck') {
     for (const r of rows) {
       if (out.length >= 12) break;
       if (out.some((o) => o.value.toLowerCase() === r.name.toLowerCase())) continue;
-      out.push({ value: r.name, colors: String(r.color_identity || '').replace(/[^WUBRG]/g, ''), count: 0, logged: false });
+      out.push({ value: r.name, colors: wubrg(r.color_identity), count: 0, logged: false });
     }
   }
   return { suggestions: out };

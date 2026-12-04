@@ -21,6 +21,7 @@ import priceMonitoringRoutes from './routes/priceMonitoring.js';
 import manapoolRoutes from './routes/manapool.js';
 import formatRoutes from './routes/formats.js';
 import notificationRoutes from './routes/notifications.js';
+import importRoutes from './routes/import.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
 
@@ -93,6 +94,7 @@ app.use('/api/price-monitoring', priceMonitoringRoutes);
 app.use('/api/manapool', manapoolRoutes);
 app.use('/api/formats', formatRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/import', importRoutes);
 app.use('/api/admin', adminRoutes);
 
 // SPA catch-all route (MUST be last)

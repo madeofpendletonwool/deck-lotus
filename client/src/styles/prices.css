@@ -37,7 +37,7 @@
 .cp-row-set small { color: var(--text-muted); font-size: 0.6875rem; }
 .cp-row-price, .cp-row-change { text-align: right; font-variant-numeric: tabular-nums; }
 .cp-row-change { font-size: 0.75rem; }
-.cp-more { margin-top: 0.25rem; }
+.cp-more { margin-top: 0.25rem; font-size: 0.8125rem; color: var(--primary); }
 .cp-small { margin: 0.25rem 0 0; font-size: 0.75rem; line-height: 1.45; color: var(--text-secondary); }
 .cp-risk { padding: 0.6rem 0.75rem; border-radius: var(--radius-md); background: var(--bg-tertiary); border-left: 3px solid var(--border-strong); }
 .cp-risk[data-level="high"] { border-left-color: var(--warning); }

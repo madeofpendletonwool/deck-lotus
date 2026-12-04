@@ -109,7 +109,7 @@ function compareRows(data, today) {
     <div class="cp-rows">${shown.map(({ p, s, daily, stats }) => `
       <button type="button" class="cp-row ${p.printing_id === view.printingId ? 'is-selected' : ''}" data-cp-select="${p.printing_id}">
         <span class="cp-row-set"><strong>${esc(p.set_name || p.set_code.toUpperCase())}</strong><small>${esc(p.set_code.toUpperCase())} #${esc(p.collector_number)}${s.finish !== 'normal' ? ` · ${FINISH_LABELS[s.finish]}` : ''}</small></span>
-        ${sparkline(daily, { width: 72, height: 22, label: `${p.set_name}: last 90 days` })}
+        ${sparkline(daily, { width: 72, height: 22, label: `${p.set_name}: last 90 days`, color: stats.change30 ? (stats.change30.pct > 0 ? '--success' : stats.change30.pct < 0 ? '--danger' : '--text-muted') : '--text-muted' })}
         <span class="cp-row-price">${formatMoney(stats.latest)}</span>
         <span class="cp-row-change ${stats.change30?.pct > 0 ? 'is-up' : stats.change30?.pct < 0 ? 'is-down' : ''}">${stats.change30 ? formatPct(stats.change30.pct) : '—'}</span>
       </button>`).join('')}</div>

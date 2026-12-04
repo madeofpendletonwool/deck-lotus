@@ -120,8 +120,8 @@ export function lineChart(container, initial) {
     const x0 = Math.min(...xs);
     const x1 = Math.max(...xs);
     const [lo, hi] = extent(series.map((s) => s.points));
-    const anyArea = series.some((s) => s.area);
-    const yTicks = niceTicks(anyArea ? Math.min(0, lo) : lo, hi, 4);
+    // Prices are read for their movement, so the axis fits the data rather than starting at zero
+    const yTicks = niceTicks(lo, hi, 4);
     const x = linearScale([x0, x1], [PAD.left, width - PAD.right]);
     const y = linearScale([yTicks.min, yTicks.max], [height - PAD.bottom, PAD.top]);
 
@@ -137,7 +137,7 @@ export function lineChart(container, initial) {
       const raw = s.points.length <= MAX_POINTS ? s.points.map(([d, v]) => [x(d), v == null ? null : y(v)]) : pts;
       const color = cssVar(s.color || ['--primary', '--info', '--success', '--warning', '--brand-pink'][i % 5]);
       return `
-        ${s.area ? `<path class="chart-area" d="${areaPath(raw, y(Math.max(yTicks.min, 0)))}" fill="${color}"></path>` : ''}
+        ${s.area ? `<path class="chart-area" d="${areaPath(raw, y(yTicks.min))}" fill="${color}"></path>` : ''}
         <path class="chart-line${s.dashed ? ' is-dashed' : ''}" d="${linePath(raw)}" stroke="${color}"></path>`;
     }).join('');
 

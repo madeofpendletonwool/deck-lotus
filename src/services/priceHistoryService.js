@@ -28,6 +28,7 @@ const DATA_DIR = process.env.DATA_PATH || join(__dirname, '../../data');
 const JOBS_FILE = join(DATA_DIR, 'price-history-jobs.json');
 const MAX_PARAMS = 900;
 const DEFAULT_RETENTION_DAYS = 730;
+const VALUE_GRACE_DAYS = 7;
 
 const JOB_STEPS = {
   backfill: [
@@ -240,11 +241,19 @@ function windowEnd() {
  */
 function attachDaily(holdings, from, to) {
   const series = seriesFor(holdings.map((h) => h.uuid));
-  const picked = holdings.map((h) => pickSeries(series.get(h.uuid) || [], h.finish || 'normal'));
+  // Prefer series still being priced at the end of the window: a store that stopped listing a
+  // printing would otherwise value it at nothing, where current prices fall back to another store
+  const picked = holdings.map((h) => {
+    const all = series.get(h.uuid) || [];
+    const alive = all.filter((s) => s.lastDay >= to - VALUE_GRACE_DAYS);
+    return pickSeries(alive.length ? alive : all, h.finish || 'normal');
+  });
   const points = pointsFor(picked.filter(Boolean).map((s) => s.id), from);
   holdings.forEach((h, i) => {
     const s = picked[i];
-    h.daily = s ? densify(points.get(s.id) || [], from, to, s.lastDay) : new Array(to - from + 1).fill(null);
+    // A price missing for a day or two (MTGJSON skips some) keeps its last value for a week,
+    // so totals don't dip on gaps
+    h.daily = s ? densify(points.get(s.id) || [], from, to, s.lastDay + VALUE_GRACE_DAYS) : new Array(to - from + 1).fill(null);
   });
   return holdings;
 }

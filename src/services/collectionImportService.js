@@ -17,10 +17,9 @@
  *   5. Name only, or a set we don't know (TCGplayer's LIST): ambiguous over every printing,
  *      with the usual default printing preselected.
  *
- * Copy details (condition, language, purchase price, location) are carried on every row, and
- * written only to the owned_printings columns that exist (COPY_DETAIL_COLUMNS in
- * src/utils/collectionMatch.js), so the
- * importer works before and after copy-detail columns are added.
+ * Copy details (condition, language, purchase price, location) are carried on every row and land
+ * on copy-detail stacks through db/stacks.js; a location is matched by name or created. Rows that
+ * say nothing get the default stack (near mint, English, no location).
  */
 import fs from 'fs';
 import path from 'path';
@@ -32,7 +31,8 @@ import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { createBackup, exportBackupToFile } from './backupService.js';
 import { parseCollectionCsv, COLLECTION_FORMATS } from '../utils/collectionCsv.js';
 import { emit } from './eventBus.js';
-import { matchRow, normalizeName, normalizeNumber, detailColumns, groupForWrite } from '../utils/collectionMatch.js';
+import { matchRow, normalizeName, normalizeNumber, groupForWrite } from '../utils/collectionMatch.js';
+import { addToStack } from '../db/stacks.js';
 
 export { COLLECTION_FORMATS };
 
@@ -293,21 +293,25 @@ export function commitImport(userId, jobId, options = {}) {
   }
   if (!rows.length && mode === 'merge') throw badRequest('Nothing to import');
 
-  const existingColumns = db.prepare('PRAGMA table_info(owned_printings)').all().map((c) => c.name);
-  const details = detailColumns(existingColumns);
-  const groups = groupForWrite(rows, details);
+  const groups = groupForWrite(rows);
 
   job.status = 'committing';
   const backupFile = mode === 'replace' ? snapshotBeforeReplace(userId) : null;
 
-  const detailWhere = details.map((d) => `${d.column} IS ?`).join(' AND ');
-  const findExact = db.prepare(`SELECT id FROM owned_printings WHERE user_id = ? AND printing_id = ? AND finish = ?${details.length ? ` AND ${detailWhere}` : ''}`);
-  const findLoose = db.prepare('SELECT id FROM owned_printings WHERE user_id = ? AND printing_id = ? AND finish = ?');
-  const add = db.prepare('UPDATE owned_printings SET quantity = quantity + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-  const insert = db.prepare(
-    `INSERT INTO owned_printings (user_id, printing_id, quantity, finish${details.map((d) => `, ${d.column}`).join('')})
-     VALUES (?, ?, ?, ?${details.map(() => ', ?').join('')})`
-  );
+  // Locations come in by name: reuse the user's location with that name, or make one
+  const findLocation = db.prepare('SELECT id FROM storage_locations WHERE user_id = ? AND lower(name) = lower(?) ORDER BY id LIMIT 1');
+  const nextOrder = db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM storage_locations WHERE user_id = ?');
+  const makeLocation = db.prepare("INSERT INTO storage_locations (user_id, name, kind, sort_order) VALUES (?, ?, 'other', ?)");
+  const locationIds = new Map();
+  const locationId = (name) => {
+    if (!name) return null;
+    const key = name.toLowerCase();
+    if (!locationIds.has(key)) {
+      const found = findLocation.get(userId, name);
+      locationIds.set(key, found ? found.id : Number(makeLocation.run(userId, name, nextOrder.get(userId).n).lastInsertRowid));
+    }
+    return locationIds.get(key);
+  };
   const markOwned = db.prepare(
     `INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
      ON CONFLICT(user_id, card_id) DO UPDATE SET quantity = 1`
@@ -324,18 +328,10 @@ export function commitImport(userId, jobId, options = {}) {
       const cards = new Set();
       let copies = 0;
       for (const g of groups) {
-        const found = findExact.get(userId, g.printingId, g.finish, ...g.details);
-        if (found) {
-          add.run(g.quantity, found.id);
-        } else {
-          try {
-            insert.run(userId, g.printingId, g.quantity, g.finish, ...g.details);
-          } catch (err) {
-            // The table's unique key doesn't include every detail column: add to the row it has
-            if (!String(err.message).includes('UNIQUE')) throw err;
-            add.run(g.quantity, findLoose.get(userId, g.printingId, g.finish).id);
-          }
-        }
+        addToStack(db, {
+          userId, printingId: g.printingId, finish: g.finish, quantity: g.quantity,
+          condition: g.condition, language: g.language, locationId: locationId(g.location), purchasePrice: g.purchasePrice,
+        });
         markOwned.run(userId, g.cardId);
         cards.add(g.cardId);
         copies += g.quantity;
@@ -345,7 +341,8 @@ export function commitImport(userId, jobId, options = {}) {
       if (options.fillDecks !== false) {
         for (const d of db.prepare('SELECT id FROM decks WHERE user_id = ? ORDER BY created_at, id').all(userId)) filled += fillDeck(db, userId, d.id);
       }
-      return { mode, copies, cards: cards.size, rowsWritten: groups.length, released, filled, before, after: currentCollectionSize(userId), detailColumns: details.map((d) => d.column) };
+      return { mode, copies, cards: cards.size, rowsWritten: groups.length, released, filled, before, after: currentCollectionSize(userId),
+        locationsUsed: locationIds.size };
     })();
   } catch (err) {
     job.status = 'ready';

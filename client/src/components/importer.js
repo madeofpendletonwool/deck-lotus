@@ -363,7 +363,7 @@ function renderDone(r) {
         ${r.unmatched ? `<li>${r.unmatched} rows weren't found and were left out.</li>` : ''}
         ${r.skipped ? `<li>${r.skipped} rows were skipped (lists, proxies, other games).</li>` : ''}
         ${r.backupFile ? `<li>Backup saved as <code>${escapeHtml(r.backupFile)}</code>.</li>` : ''}
-        ${r.detailColumns?.length ? '' : '<li>Condition, language and purchase price were read but this server doesn\'t store them yet.</li>'}
+        ${r.locationsUsed ? `<li>Copies went into ${r.locationsUsed} storage location${r.locationsUsed === 1 ? '' : 's'} by name (Inventory → Locations, with locations turned on in Settings).</li>` : ''}
       </ul>
       <div class="btn-row">
         <a href="/inventory" class="btn btn-primary" data-nav>Open inventory</a>

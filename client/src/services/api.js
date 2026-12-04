@@ -796,6 +796,139 @@ class ApiClient {
   async importDeckSource(source, { name, format } = {}) {
     return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
   }
+
+  // ---- Deck history and play logs ----
+
+  async renameDeckVersion(deckId, versionId, name) {
+    return this.request(`/decks/${deckId}/versions/${versionId}`, { method: 'PUT', body: JSON.stringify({ name }) });
+  }
+
+  async compareDeckVersions(deckId, from, to = 'now') {
+    return this.request(`/decks/${deckId}/versions/compare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  }
+
+  async restoreDeckVersion(deckId, versionId) {
+    return this.request(`/decks/${deckId}/versions/${versionId}/restore`, { method: 'POST' });
+  }
+
+  async getDeckGames(deckId) {
+    return this.request(`/decks/${deckId}/games`);
+  }
+
+  async createDeckGame(deckId, body) {
+    return this.request(`/decks/${deckId}/games`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateDeckGame(deckId, gameId, body) {
+    return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async deleteDeckGame(deckId, gameId) {
+    return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'DELETE' });
+  }
+
+  async getAllGames() {
+    return this.request('/play/games');
+  }
+
+  async suggestOpponents(q, kind = 'deck', { signal } = {}) {
+    return this.request(`/play/suggest?q=${encodeURIComponent(q)}&kind=${kind}`, { signal });
+  }
+
+  // ---- Deck intelligence: combos, upgrades, build from your collection ----
+
+  async getIntelFeatures() {
+    return this.request('/intel/features');
+  }
+
+  async setIntelFeature(feature, enabled) {
+    return this.request(`/intel/features/${encodeURIComponent(feature)}`, { method: 'PUT', body: JSON.stringify({ enabled }) });
+  }
+
+  async getComboStatus() {
+    return this.request('/intel/combos/status');
+  }
+
+  async syncCombos() {
+    return this.request('/intel/combos/sync', { method: 'POST' });
+  }
+
+  /** { identity, legal } filters, both on unless false */
+  async getDeckCombos(deckId, { identity = true, legal = true } = {}) {
+    return this.request(`/intel/decks/${deckId}/combos?identity=${identity ? 1 : 0}&legal=${legal ? 1 : 0}`);
+  }
+
+  async getCollectionCombos(includeDecks = false) {
+    return this.request(`/intel/combos/collection?decks=${includeDecks ? 1 : 0}`);
+  }
+
+  async getDeckUpgrades(deckId) {
+    return this.request(`/intel/decks/${deckId}/upgrades`);
+  }
+
+  /** { text } | { commander } | { shareToken } */
+  async analyzeBuildList(body) {
+    return this.request('/intel/build/analyze', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /** { name, format, entries, missing: 'shop' | 'proxy' } */
+  async createDeckFromList(body) {
+    return this.request('/intel/build/create', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async getBuildable() {
+    return this.request('/intel/buildable');
+  }
+
+  async refreshBuildable(limit) {
+    return this.request('/intel/buildable/refresh', { method: 'POST', body: JSON.stringify({ limit }) });
+  }
+
+  // ---- Smart shopping: cart split and new-card watch ----
+
+  async getCartVendors() {
+    return this.request('/cart-split/vendors');
+  }
+
+  async saveCartVendors(body) {
+    return this.request('/cart-split/vendors', { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async getCartOffers(cards, { printings = 'any', finish = 'nonfoil' } = {}) {
+    return this.request('/cart-split/offers', { method: 'POST', body: JSON.stringify({ cards, printings, finish }) });
+  }
+
+  async getNewCards(days = 60) {
+    return this.request(`/new-cards?days=${encodeURIComponent(days)}`);
+  }
+
+  async getNewCardsSummary() {
+    return this.request('/new-cards/summary');
+  }
+
+  async getNewCardSettings() {
+    return this.request('/new-cards/settings');
+  }
+
+  async saveNewCardSettings(settings) {
+    return this.request('/new-cards/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  async markNewCardsViewed() {
+    return this.request('/new-cards/viewed', { method: 'POST' });
+  }
+
+  async dismissNewCard(name, dismissed = true) {
+    return this.request('/new-cards/dismiss', { method: 'POST', body: JSON.stringify({ name, dismissed }) });
+  }
+
+  async muteNewCardDeck(deckId, muted = true) {
+    return this.request('/new-cards/mute', { method: 'POST', body: JSON.stringify({ deckId, muted }) });
+  }
+
+  async addNewCardToDeck(deckId, name, board = 'maybeboard') {
+    return this.request('/new-cards/add', { method: 'POST', body: JSON.stringify({ deckId, name, board }) });
+  }
 }
 
 export default new ApiClient();

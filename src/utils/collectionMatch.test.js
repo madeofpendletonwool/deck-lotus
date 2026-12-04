@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchRow, normalizeName, detailColumns, groupForWrite } from './collectionMatch.js';
+import { matchRow, normalizeName, stackDetailsOf, groupForWrite } from './collectionMatch.js';
 
 // A tiny card index: Sol Ring (two sets, two printings in CMR), Delver (DFC), Fire // Ice and a card called Fire
 function makeIndex() {
@@ -95,21 +95,25 @@ test('names are normalized', () => {
   assert.equal(normalizeName('Fire / Ice'), 'fire // ice');
 });
 
-test('only detail columns the table has are written', () => {
-  assert.deepEqual(detailColumns(['id', 'user_id', 'finish']), []);
-  assert.deepEqual(detailColumns(['condition', 'language', 'price_paid', 'location']).map((d) => d.column), ['condition', 'language', 'price_paid', 'location']);
+test('import rows map onto copy-detail stacks, defaulting to near mint English', () => {
+  assert.deepEqual(stackDetailsOf({}), { condition: 'NM', language: 'en', purchasePrice: null, location: null });
+  assert.deepEqual(stackDetailsOf({ condition: 'lp', language: 'ja', purchasePrice: 1.234, location: ' Binder 2 ' }),
+    { condition: 'LP', language: 'ja', purchasePrice: 1.23, location: 'Binder 2' });
+  assert.equal(stackDetailsOf({ condition: 'dm' }).condition, 'DMG');
+  assert.equal(stackDetailsOf({ language: 'klingon' }).language, 'en');
 });
 
 test('rows on the same printing, finish and details are summed', () => {
   const rows = [
     { printingId: 1, cardId: 10, finish: 'nonfoil', quantity: 2, condition: 'nm' },
-    { printingId: 1, cardId: 10, finish: 'nonfoil', quantity: 1, condition: 'nm' },
+    { printingId: 1, cardId: 10, finish: 'nonfoil', quantity: 1 },
     { printingId: 1, cardId: 10, finish: 'nonfoil', quantity: 1, condition: 'lp' },
     { printingId: 1, cardId: 10, finish: 'foil', quantity: 1, condition: 'nm' },
+    { printingId: 1, cardId: 10, finish: 'nonfoil', quantity: 1, condition: 'nm', location: 'Box A' },
+    { printingId: 1, cardId: 10, finish: 'nonfoil', quantity: 2, condition: 'nm', location: 'box a' },
   ];
-  assert.deepEqual(groupForWrite(rows, []).map((g) => [g.finish, g.quantity]), [['nonfoil', 4], ['foil', 1]]);
-  assert.deepEqual(groupForWrite(rows, detailColumns(['condition'])).map((g) => [g.finish, g.quantity, g.details]), [
-    ['nonfoil', 3, ['nm']], ['nonfoil', 1, ['lp']], ['foil', 1, ['nm']],
+  assert.deepEqual(groupForWrite(rows).map((g) => [g.finish, g.quantity, g.condition, g.location]), [
+    ['nonfoil', 3, 'NM', null], ['nonfoil', 1, 'LP', null], ['foil', 1, 'NM', null], ['nonfoil', 3, 'NM', 'Box A'],
   ]);
 });
 

@@ -158,6 +158,7 @@ export function setCubeMode(on) {
   document.getElementById('cube-bar').classList.toggle('hidden', !on);
   if (!on) {
     document.getElementById('cube-view').classList.add('hidden');
+    if (view === 'combos') host.showCombos?.(false);
     document.querySelector('#deck-builder-page .deck-builder-content').classList.remove('hidden');
     renderBulkBar();
     return;
@@ -202,7 +203,9 @@ function applyView() {
   });
   const panelView = ['analysis', 'insights', 'events', 'playtest', 'history'].includes(view);
   document.getElementById('cube-view').classList.toggle('hidden', !panelView);
-  document.querySelector('#deck-builder-page .deck-builder-content').classList.toggle('hidden', panelView);
+  // Combos render into their own container (shared with decks)
+  host.showCombos?.(cubeMode && view === 'combos');
+  document.querySelector('#deck-builder-page .deck-builder-content').classList.toggle('hidden', panelView || view === 'combos');
   document.querySelector('#deck-builder-page .deck-builder').dataset.cubeView = view;
 }
 

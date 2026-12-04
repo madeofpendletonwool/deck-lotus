@@ -11,6 +11,10 @@
  * match his tables for a 60-card deck with typical lands and stay meaningful for 40, 99 or odd counts.
  */
 import { seededRandom } from './cube.js';
+import { cardFaces } from '../../../shared/cardRoles.js';
+
+// Moved to shared/cardRoles.js so the server can read cards too
+export { cardFaces } from '../../../shared/cardRoles.js';
 
 export const SOURCE_COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
 export const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colorless' };
@@ -24,16 +28,6 @@ const qtyOf = (card) => Math.max(0, Number(card.quantity ?? 1) || 0);
 
 // ---- Faces -----------------------------------------------------------------------------------
 
-/** Front and back of a card. Multi-face text is stored as "front\n\n// Back Name\nback". */
-export function cardFaces(card) {
-  const types = String(card.type_line || '').split(' // ');
-  const [frontText, ...rest] = String(card.oracle_text || '').split(/\n+\/\/ /);
-  const backText = rest.length ? rest.join('\n').split('\n').slice(1).join('\n') : '';
-  return {
-    front: { type: types[0] || '', text: frontText || '' },
-    back: rest.length || types.length > 1 ? { type: types[1] || '', text: backText } : null,
-  };
-}
 
 const isLandType = (type) => /\bLand\b/.test(type || '');
 

@@ -1,6 +1,7 @@
 import api from '../services/api.js';
 import { showLoading, hideLoading, showModal, showToast, confirmDialog } from '../utils/ui.js';
 import { setupSyncPanel, loadSyncStatus } from './syncPanel.js';
+import { setupPriceHistoryAdmin } from './priceHistoryAdmin.js';
 import { setupThemePicker } from './themePicker.js';
 import { openApiKeyDialog, renderApiKeyList } from './apiDocs.js';
 
@@ -118,6 +119,7 @@ export function setupSettings() {
   generateApiKeyBtn.addEventListener('click', () => openApiKeyDialog(loadApiKeys));
 
   setupSyncPanel(refreshDbBtn);
+  setupPriceHistoryAdmin();
 
   // Create backup now
   createBackupNowBtn.addEventListener('click', async () => {

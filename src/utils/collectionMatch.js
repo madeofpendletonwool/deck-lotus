@@ -12,6 +12,7 @@
  *   setNames    Map code -> set name
  *   orderPrintings(cardId) -> the card's printings, default printing first (optional)
  */
+import { parseCondition, parseLanguage, DEFAULT_CONDITION, DEFAULT_LANGUAGE } from '../../shared/copies.js';
 
 export const MAX_CANDIDATES = 60;
 
@@ -112,43 +113,36 @@ export function matchRow(row, idx) {
 }
 
 /**
- * The one place that maps a normalized import row onto owned_printings columns beyond
- * printing/finish/quantity. Each field lists the column names it may be stored under and how to
- * turn the row into that column's value. Only columns that exist in the database are written,
- * so this keeps working as copy-detail columns (condition, language, purchase price, location)
- * are added. Update the names here if those columns land under other names.
+ * The one place that maps a normalized import row onto a copy-detail stack (see db/stacks.js):
+ * condition and language as copy details store them, the price paid each, and the location by
+ * name (the service turns names into storage locations). Rows that don't say get the defaults,
+ * near mint and English.
  */
-export const COPY_DETAIL_COLUMNS = {
-  condition: { columns: ['condition'], value: (row) => row.condition },
-  language: { columns: ['language'], value: (row) => row.language },
-  purchasePrice: { columns: ['purchase_price', 'price_paid'], value: (row) => row.purchasePrice },
-  purchaseCurrency: { columns: ['purchase_currency'], value: (row) => (row.purchasePrice != null ? row.currency : null) },
-  location: { columns: ['location', 'storage_location'], value: (row) => row.location },
-};
-
-/** Which detail columns a table with these columns has: [{ field, column, value }]. */
-export function detailColumns(existing) {
-  const have = new Set(existing);
-  const out = [];
-  for (const [field, spec] of Object.entries(COPY_DETAIL_COLUMNS)) {
-    const column = spec.columns.find((c) => have.has(c));
-    if (column) out.push({ field, column, value: spec.value });
-  }
-  return out;
+export function stackDetailsOf(row) {
+  const condition = parseCondition(row.condition === 'dm' ? 'dmg' : row.condition) || DEFAULT_CONDITION;
+  const language = parseLanguage(row.language) || DEFAULT_LANGUAGE;
+  const price = Number(row.purchasePrice);
+  return {
+    condition,
+    language,
+    purchasePrice: row.purchasePrice != null && Number.isFinite(price) && price >= 0 ? Math.round(price * 100) / 100 : null,
+    location: row.location ? String(row.location).trim().slice(0, 60) || null : null,
+  };
 }
 
 /**
- * Sum rows that land on the same owned row: same printing, finish and copy details.
- * Returns [{ printingId, cardId, finish, quantity, details (values in detail-column order) }].
+ * Sum rows that land on the same stack: same printing, finish, condition, language, location
+ * and price paid. Returns [{ printingId, cardId, finish, quantity, condition, language,
+ * purchasePrice, location }].
  */
-export function groupForWrite(rows, details) {
+export function groupForWrite(rows) {
   const groups = new Map();
   for (const r of rows) {
-    const values = details.map((d) => d.value(r) ?? null);
-    const key = `${r.printingId}|${r.finish}|${JSON.stringify(values)}`;
+    const d = stackDetailsOf(r);
+    const key = `${r.printingId}|${r.finish}|${d.condition}|${d.language}|${(d.location || '').toLowerCase()}|${d.purchasePrice ?? ''}`;
     const g = groups.get(key);
     if (g) g.quantity += r.quantity;
-    else groups.set(key, { printingId: r.printingId, cardId: r.cardId, finish: r.finish, quantity: r.quantity, details: values });
+    else groups.set(key, { printingId: r.printingId, cardId: r.cardId, finish: r.finish, quantity: r.quantity, ...d });
   }
   return [...groups.values()];
 }

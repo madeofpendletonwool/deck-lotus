@@ -67,6 +67,16 @@ export function updateSettings(patch = {}) {
     current.canlanderPoints = patch.canlanderPoints.slice(0, 50000);
     current.canlanderPointsUpdatedAt = new Date().toISOString();
   }
+  // Price history: which printings to keep history for, for how long, and whether to capture daily
+  if (patch.priceHistory && typeof patch.priceHistory === 'object') {
+    const next = { ...(current.priceHistory || {}) };
+    const { scope, retentionDays, dailyCapture, backfilledAt } = patch.priceHistory;
+    if (scope === 'all' || scope === 'tracked') next.scope = scope;
+    if (Number.isInteger(retentionDays) && retentionDays >= 0 && retentionDays <= 3650) next.retentionDays = retentionDays;
+    if (typeof dailyCapture === 'boolean') next.dailyCapture = dailyCapture;
+    if (typeof backfilledAt === 'string') next.backfilledAt = backfilledAt;
+    current.priceHistory = next;
+  }
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(SETTINGS_FILE, JSON.stringify(current, null, 2));

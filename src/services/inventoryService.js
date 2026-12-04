@@ -2,6 +2,9 @@ import db from '../db/connection.js';
 import { OWNED_PRICE_SQL, OWNED_PRICE_ESTIMATED_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { parseFinish } from './cardService.js';
 import { addScannedPrintingToDeck, DECK_BOARDS } from './deckService.js';
+import { addToStack } from '../db/stacks.js';
+import { anyCopyFeature } from '../../shared/copies.js';
+import { getCopySettings, listLocations, copyDetailsFrom } from './copiesService.js';
 
 const INVENTORY_SORTS = {
   name: 'c.name ASC',
@@ -48,11 +51,12 @@ export function getInventory(userId, filters = {}) {
   // works on whole-collection numbers rather than on the current page.
   const ctes = `
     WITH owned AS (
-      SELECT p.card_id, p.id AS printing_id, p.set_code, p.image_url, op.quantity, op.finish,
+      SELECT p.card_id, p.id AS printing_id, p.set_code, p.image_url, SUM(op.quantity) AS quantity, op.finish,
              ${OWNED_PRICE_SQL} AS price
       FROM owned_printings op
       JOIN printings p ON op.printing_id = p.id
       WHERE op.user_id = ?
+      GROUP BY op.printing_id, op.finish
     ),
     per_card AS (
       SELECT card_id, SUM(quantity) AS total_owned, SUM(quantity * COALESCE(price, 0)) AS total_value
@@ -143,8 +147,8 @@ export function getInventory(userId, filters = {}) {
 
   const printingsFor = db.prepare(`
     SELECT
-      op.id as owned_printing_id,
-      op.quantity,
+      MIN(op.id) as owned_printing_id,
+      SUM(op.quantity) as quantity,
       op.finish,
       p.id as printing_id,
       p.set_code,
@@ -158,6 +162,7 @@ export function getInventory(userId, filters = {}) {
     JOIN printings p ON op.printing_id = p.id
     LEFT JOIN sets s ON p.set_code = s.code
     WHERE op.user_id = ? AND p.card_id = ?
+    GROUP BY op.printing_id, op.finish
     ORDER BY p.set_code, p.collector_number, op.finish DESC
   `);
 
@@ -189,15 +194,21 @@ export function getInventory(userId, filters = {}) {
 export function getInventoryIndex(userId, { cardIds = null } = {}) {
   // With cardIds, just those cards: the page patches itself after a change instead of reloading
   const only = Array.isArray(cardIds) && cardIds.length ? cardIds.slice(0, 200) : null;
+  // One entry per printing and finish, adding up its stacks
   const owned = db.all(`
-    SELECT p.card_id, op.printing_id, op.finish, op.quantity, op.updated_at,
+    SELECT p.card_id, op.printing_id, op.finish, SUM(op.quantity) AS quantity, MAX(op.updated_at) AS updated_at,
            p.set_code, p.collector_number, p.rarity, p.image_url,
            ${OWNED_PRICE_SQL} AS price
     FROM owned_printings op
     JOIN printings p ON op.printing_id = p.id
     WHERE op.user_id = ? AND op.quantity > 0${only ? ` AND p.card_id IN (${only.map(() => '?').join(',')})` : ''}
-    ORDER BY op.quantity DESC, op.printing_id
+    GROUP BY op.printing_id, op.finish
+    ORDER BY SUM(op.quantity) DESC, op.printing_id
   `, [userId, ...(only || [])]);
+
+  // With copy details on, each printing also lists its stacks (see stacksForIndex)
+  const settings = getCopySettings(userId);
+  const stacks = anyCopyFeature(settings) ? stacksForIndex(userId, only) : null;
 
   const byCard = new Map();
   const setCodes = new Set();
@@ -208,7 +219,9 @@ export function getInventoryIndex(userId, { cardIds = null } = {}) {
       byCard.set(r.card_id, entry);
     }
     if (r.updated_at > entry.added) entry.added = r.updated_at;
-    entry.printings.push([r.printing_id, r.set_code, r.collector_number, r.rarity, r.finish, r.quantity, r.price, r.image_url]);
+    const row = [r.printing_id, r.set_code, r.collector_number, r.rarity, r.finish, r.quantity, r.price, r.image_url];
+    if (stacks) row.push(stacks.get(`${r.printing_id}:${r.finish}`) || []);
+    entry.printings.push(row);
     setCodes.add(r.set_code);
   }
 
@@ -248,7 +261,34 @@ export function getInventoryIndex(userId, { cardIds = null } = {}) {
     }
   }
 
-  return { cards: [...byCard.values()], sets };
+  const result = { cards: [...byCard.values()], sets };
+  if (stacks) {
+    result.copySettings = settings;
+    if (settings.trackLocations) result.locations = listLocations(userId);
+  }
+  return result;
+}
+
+/**
+ * Stacks per printing and finish, for the index when copy details are on:
+ * Map "printing:finish" → [[stack_id, quantity, condition, language, location_id, purchase_price, acquired_at, notes]].
+ */
+function stacksForIndex(userId, cardIds) {
+  const rows = db.all(`
+    SELECT op.id, op.printing_id, op.finish, op.quantity, op.condition, op.language, op.location_id,
+           op.purchase_price, op.acquired_at, op.notes
+    FROM owned_printings op
+    ${cardIds ? 'JOIN printings p ON op.printing_id = p.id' : ''}
+    WHERE op.user_id = ? AND op.quantity > 0${cardIds ? ` AND p.card_id IN (${cardIds.map(() => '?').join(',')})` : ''}
+    ORDER BY op.quantity DESC, op.id
+  `, [userId, ...(cardIds || [])]);
+  const out = new Map();
+  for (const r of rows) {
+    const key = `${r.printing_id}:${r.finish}`;
+    if (!out.has(key)) out.set(key, []);
+    out.get(key).push([r.id, r.quantity, r.condition, r.language, r.location_id, r.purchase_price, r.acquired_at, r.notes]);
+  }
+  return out;
 }
 
 /**
@@ -335,23 +375,13 @@ export function searchCardsForInventoryAdd(userId, query, limit = 10) {
   return cards;
 }
 
-/** Add copies of one printing in one finish, on top of any you already have. */
-function addOwnedCopies(userId, printingId, cardId, quantity, finish) {
-  const existing = db.get(
-    `SELECT id FROM owned_printings WHERE user_id = ? AND printing_id = ? AND finish = ?`,
-    [userId, printingId, finish]
-  );
-  if (existing) {
-    db.run(
-      `UPDATE owned_printings SET quantity = quantity + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [quantity, existing.id]
-    );
-  } else {
-    db.run(
-      `INSERT INTO owned_printings (user_id, printing_id, quantity, finish) VALUES (?, ?, ?, ?)`,
-      [userId, printingId, quantity, finish]
-    );
-  }
+/**
+ * Add copies of one printing in one finish, on top of any you already have. `details` (condition,
+ * language, locationId, purchasePrice, acquiredAt, notes) pick the stack; without them it's the
+ * default stack, as before copy details existed.
+ */
+function addOwnedCopies(userId, printingId, cardId, quantity, finish, details = {}) {
+  addToStack(db, { userId, printingId, finish, quantity, ...details });
   // owned_cards is the card-level "do I own this" flag other queries still read
   db.run(
     `INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
@@ -363,9 +393,11 @@ function addOwnedCopies(userId, printingId, cardId, quantity, finish) {
 /**
  * Bulk add cards to inventory
  * Accepts array of items: { cardName, setCode (optional), quantity, finish (optional) }, or
- * { printingId, quantity, finish } for an exact printing
+ * { printingId, quantity, finish } for an exact printing. Optional copy details on any item:
+ * condition, language, locationId, purchasePrice, acquiredAt, notes (see copyDetailsFrom).
  */
 export function bulkAddToInventory(userId, items) {
+  const locationIds = new Set(listLocations(userId).map((l) => l.id));
   const results = {
     added: 0,
     failed: 0,
@@ -377,11 +409,12 @@ export function bulkAddToInventory(userId, items) {
       const { cardName, setCode } = item;
       const quantity = Math.max(1, parseInt(item.quantity, 10) || 1);
       const finish = parseFinish(item.finish);
+      const details = copyDetailsFrom(item, locationIds);
 
       // An exact printing (the shopping list sends the one your deck lists) skips the name lookup
       const exact = item.printingId ? db.get(`SELECT id, card_id FROM printings WHERE id = ?`, [Number(item.printingId)]) : null;
       if (exact) {
-        addOwnedCopies(userId, exact.id, exact.card_id, quantity, finish);
+        addOwnedCopies(userId, exact.id, exact.card_id, quantity, finish, details);
         results.added += quantity;
         continue;
       }
@@ -413,9 +446,16 @@ export function bulkAddToInventory(userId, items) {
 
       // Find the printing
       let printing;
-      if (setCode) {
+      // A collection CSV can name the exact collector number too
+      if (setCode && item.collectorNumber) {
         printing = db.get(
-          `SELECT id FROM printings WHERE card_id = ? AND set_code = ? LIMIT 1`,
+          `SELECT id FROM printings WHERE card_id = ? AND set_code = ? COLLATE NOCASE AND collector_number = ? LIMIT 1`,
+          [card.id, setCode, String(item.collectorNumber)]
+        );
+      }
+      if (!printing && setCode) {
+        printing = db.get(
+          `SELECT id FROM printings WHERE card_id = ? AND set_code = ? COLLATE NOCASE LIMIT 1`,
           [card.id, setCode.toLowerCase()]
         );
       }
@@ -437,7 +477,7 @@ export function bulkAddToInventory(userId, items) {
         continue;
       }
 
-      addOwnedCopies(userId, printing.id, card.id, quantity, finish);
+      addOwnedCopies(userId, printing.id, card.id, quantity, finish, details);
       results.added += quantity;
     } catch (error) {
       results.failed++;
@@ -454,7 +494,7 @@ export function bulkAddToInventory(userId, items) {
 export function getOwnedSets(userId) {
   return db.all(`
     SELECT DISTINCT s.code, s.name, s.release_date,
-      (SELECT COUNT(*) FROM owned_printings op2
+      (SELECT COUNT(DISTINCT op2.printing_id || ':' || op2.finish) FROM owned_printings op2
        JOIN printings p2 ON op2.printing_id = p2.id
        WHERE op2.user_id = ? AND p2.set_code = s.code) as owned_count
     FROM sets s
@@ -526,11 +566,8 @@ export function addScannedBatch(userId, batchId, items, target = {}) {
     // A double-faced card has a printings row per face, both with the same
     // Scryfall id; the lowest id is the one the rest of the app treats as the card.
     const findPrinting = db.prepare('SELECT MIN(id) AS id, card_id FROM printings WHERE scryfall_id = ?');
-    const upsert = db.prepare(`
-      INSERT INTO owned_printings (user_id, printing_id, quantity, finish) VALUES (?, ?, ?, ?)
-      ON CONFLICT(user_id, printing_id, finish)
-      DO UPDATE SET quantity = quantity + excluded.quantity, updated_at = CURRENT_TIMESTAMP
-    `);
+    // The phone doesn't send copy details; scanned cards go on the default stack
+    const upsert = { run: (u, printingId, quantity, finish) => addToStack(db, { userId: u, printingId, quantity, finish }) };
     const markOwned = db.prepare(`
       INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
       ON CONFLICT(user_id, card_id) DO UPDATE SET quantity = 1

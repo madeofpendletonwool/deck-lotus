@@ -155,12 +155,15 @@ export function getBinderFits(deckId, userId, options = {}) {
 
   // Every owned printing, rolled up per card; the deck gets the printing you have most of
   const ownedRows = db.all(
-    `SELECT op.printing_id, op.quantity, p.card_id, p.image_url,
+    // One row per printing and finish (stacks added up), in the order they were first added
+    `SELECT op.printing_id, SUM(op.quantity) AS quantity, p.card_id, p.image_url,
             c.name, c.type_line, c.mana_cost, c.cmc, c.color_identity, c.legalities, c.oracle_text, c.edhrec_rank
      FROM owned_printings op
      JOIN printings p ON op.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
-     WHERE op.user_id = ? AND op.quantity > 0`,
+     WHERE op.user_id = ? AND op.quantity > 0
+     GROUP BY op.printing_id, op.finish
+     ORDER BY MIN(op.id)`,
     [userId]
   );
   const byCard = new Map();

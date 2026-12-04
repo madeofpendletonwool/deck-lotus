@@ -714,11 +714,16 @@ async function main() {
 
       // Foil tracking arrives with migration 023; a foil and a nonfoil copy of one
       // printing are separate rows, so dropping finish would merge them on restore
-      const hasFinish = targetDb.prepare(`PRAGMA table_info(owned_printings)`).all().some((c) => c.name === 'finish');
+      const ownedColumns = new Set(targetDb.prepare(`PRAGMA table_info(owned_printings)`).all().map((c) => c.name));
+      const hasFinish = ownedColumns.has('finish');
       targetDb._ownedPrintingsHaveFinish = hasFinish;
+      // Copy details arrive with migration 031. Each row is then a stack (condition, language,
+      // location); dropping them would fold stacks together and lose copies to INSERT OR IGNORE.
+      const stackColumns = ['condition', 'language', 'location_id', 'purchase_price', 'acquired_at', 'notes'].filter((c) => ownedColumns.has(c));
+      targetDb._ownedStackColumns = stackColumns;
       const ownedPrintingsBackup = targetDb.prepare(`
         SELECT op.user_id, op.quantity, op.created_at, op.updated_at, p.uuid as printing_uuid
-          ${hasFinish ? ', op.finish' : ''}
+          ${hasFinish ? ', op.finish' : ''}${stackColumns.map((c) => `, op.${c}`).join('')}
         FROM owned_printings op
         JOIN printings p ON op.printing_id = p.id
       `).all();
@@ -904,9 +909,10 @@ async function main() {
       const backup = targetDb._ownedPrintingsBackup;
 
       const hasFinish = targetDb._ownedPrintingsHaveFinish;
+      const stackColumns = targetDb._ownedStackColumns || [];
       const insertOwnedPrinting = targetDb.prepare(hasFinish
-        ? `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, finish, created_at, updated_at)
-           VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
+        ? `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, finish${stackColumns.map((c) => `, ${c}`).join('')}, created_at, updated_at)
+           VALUES (?, ?, ?, ?${stackColumns.map(() => ', ?').join('')}, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
         : `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, created_at, updated_at)
            VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`);
 
@@ -926,7 +932,7 @@ async function main() {
                 entry.user_id,
                 printing.id,
                 entry.quantity,
-                ...(hasFinish ? [entry.finish || 'nonfoil'] : []),
+                ...(hasFinish ? [entry.finish || 'nonfoil', ...stackColumns.map((c) => entry[c] ?? null)] : []),
                 entry.created_at ?? null,
                 entry.updated_at ?? null
               );

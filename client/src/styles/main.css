@@ -6433,3 +6433,35 @@ a.cd-fact:hover { border-color: var(--border-strong); }
   .sc-shop-btn { margin-left: 0; width: 100%; justify-content: center; }
   .ex-table { display: block; overflow-x: auto; }
 }
+
+/* Text inputs on the Trade and Sets pages and their dialogs share the app's control look */
+:is(#exchange-page, #sets-page, .ex-dialog, #exchange-feature-settings) :is(input[type='text'], input[type='search'], input[type='number'], input[type='date'], input:not([type]), textarea) {
+  min-height: 32px;
+  padding: 0.375rem 0.625rem;
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+:is(#exchange-page, #sets-page, .ex-dialog, #exchange-feature-settings) :is(input, textarea, select):focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+:is(.ex-toolbar, .ex-trade-row-controls, .ex-keep, .ex-sold-row) input[type='number'] { width: 5rem; }
+.ex-trade-head .ex-trade-name { font-size: 1.125rem; font-weight: 600; }
+:is(#exchange-page, #sets-page, .ex-dialog, #exchange-feature-settings) select {
+  min-height: 32px;
+  padding: 0.3rem 2.25rem 0.3rem 0.625rem;
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  max-width: 100%;
+}
+.ex-trade-item-name { flex: 1 1 8rem; }
+@media (max-width: 900px) {
+  .ex-trades { grid-template-columns: minmax(0, 1fr); }
+  .ex-trade-list, .ex-trade-editor, .ex-side { min-width: 0; }
+  .ex-sides { grid-template-columns: minmax(0, 1fr); }
+}

@@ -32,7 +32,7 @@ export async function renderTrades(body) {
           <li><button type="button" class="ex-trade-item ${draft.id === t.id ? 'active' : ''}" data-open="${t.id}">
             <span class="ex-trade-item-name">${esc(t.name || (t.counterparty ? `With ${t.counterparty}` : `Trade ${t.id}`))}</span>
             <span class="ex-chip ${t.status === 'done' ? 'ex-chip-success' : t.status === 'cancelled' ? 'ex-chip-muted' : ''}">${t.status}</span>
-            <span class="muted">${t.giveCards} out · ${t.getCards} in · <span class="${t.difference >= 0 ? 'ex-pos' : 'ex-neg'}">${t.difference >= 0 ? '+' : ''}${money(t.difference)}</span></span>
+            <span class="muted">${t.giveCards} out · ${t.getCards} in · <span class="${t.difference >= 0 ? 'ex-pos' : 'ex-neg'}">${t.difference >= 0 ? '+' : '−'}${money(Math.abs(t.difference))}</span></span>
           </button></li>`).join('') || '<li class="muted ex-empty">No saved trades yet.</li>'}</ul>
       </aside>
       <section class="ex-trade-editor" aria-live="polite"></section>

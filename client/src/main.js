@@ -10,6 +10,7 @@ import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupValuePage } from './components/valuePage.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -20,12 +21,18 @@ const PAGE_TITLES = {
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
+  value: 'Collection value',
 };
+
+// Pages that live under another nav entry
+const NAV_PARENT = { value: 'inventory' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
   const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
+
+  if (/^\/inventory\/value\/?$/.test(pathname)) return { page: 'value', deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -142,7 +149,7 @@ class App {
       page.classList.remove('hidden');
     }
 
-    this.setActiveNav(pageName);
+    this.setActiveNav(NAV_PARENT[pageName] || pageName);
     document.title = `${PAGE_TITLES[pageName]} · Deck Lotus`;
     window.scrollTo(0, 0);
 
@@ -186,6 +193,7 @@ class App {
     setupInventory();
     setupSettings();
     setupPriceMonitoring();
+    setupValuePage();
     setupSharedDeck();
   }
 }

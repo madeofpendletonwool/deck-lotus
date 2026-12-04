@@ -688,6 +688,10 @@
                         </div>
                     </div>
                     <div class="page-header-actions">
+                        <a href="/inventory/value" id="inventory-value-link" class="btn btn-secondary" title="Collection value over time">
+                            <i class="ph ph-chart-line-up btn-icon"></i>
+                            <span class="btn-text">Value</span>
+                        </a>
                         <button id="inventory-select-toggle" class="btn btn-secondary" title="Select cards to add to a deck or remove">
                             <i class="ph ph-selection btn-icon"></i>
                             <span class="btn-text">Select</span>
@@ -747,6 +751,9 @@
                 <div id="inventory-grid" class="inv-results"></div>
                 <div id="inv-sentinel" class="inv-sentinel" aria-hidden="true"></div>
             </div>
+
+            <!-- Collection value over time (client/src/components/valuePage.js) -->
+            <div id="value-page" class="page hidden"></div>
 
             <!-- Bulk Add Modal -->
             <div id="bulk-add-modal" class="modal hidden">

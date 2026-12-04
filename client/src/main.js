@@ -11,6 +11,8 @@ import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupCartSplit } from './components/cartSplit.js';
+import { setupNewCards, refreshNewCardsBadge } from './components/newCards.js';
 import { setupExchange } from './components/exchange.js';
 import { setupSetCompletion } from './components/setCompletion.js';
 import { setupLending } from './components/lendDialog.js';
@@ -27,6 +29,7 @@ const PAGE_TITLES = {
   sealed: 'Sealed',
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
+  'new-cards': 'New cards',
   sets: 'Sets',
   exchange: 'Trade',
   settings: 'Settings',
@@ -109,6 +112,7 @@ class App {
     document.getElementById('auth-page').classList.add('hidden');
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
+    refreshNewCardsBadge();
     this.route();
   }
 
@@ -211,6 +215,8 @@ class App {
     setupSealed();
     setupValuePage();
     setupSharedDeck();
+    setupCartSplit();
+    setupNewCards();
     setupExchange();
     setupSetCompletion();
     setupLending();

@@ -83,6 +83,13 @@ export function startSync() {
       saveLastSync();
 
       console.log(outcome.succeeded ? '✓ Sync completed successfully' : `✗ Sync failed: ${run.error}`);
+      // New-card watch: record what this sync added and send alerts
+      if (outcome.succeeded) {
+        import('./newCardService.js')
+          .then((m) => m.runWatch())
+          .catch((error) => console.error('New-card watch failed:', error.message));
+      }
+
       for (const listener of finishListeners) {
         Promise.resolve().then(() => listener(run)).catch((error) => console.error('After-sync task failed:', error.message));
       }

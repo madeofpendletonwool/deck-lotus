@@ -1,6 +1,8 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { vendorSettingsForBackup, restoreVendorSettings } from './cartSplitService.js';
+import { watchForBackup, restoreWatch } from './newCardService.js';
 import { sealedForBackup, restoreSealed } from './sealedService.js';
 import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
 import { copiesForBackup, restoreLocations, linkRestoredLocations, restoreStack } from './copiesService.js';
@@ -159,6 +161,9 @@ export function createBackup(userId = null) {
   // Cube event records (seats hold decks by card name, so they survive re-imports too)
   Object.assign(backup.data, eventsForBackup(deckIds));
 
+  // Smart shopping: store costs, new-card watch settings, dismissals and muted decks
+  backup.data.vendor_settings = vendorSettingsForBackup(userIds);
+  Object.assign(backup.data, watchForBackup(userIds, deckIds));
   // Sealed product lots and openings (products by MTGJSON uuid, stable across re-imports)
   Object.assign(backup.data, sealedForBackup(userIds));
   // Loans, sales, trades and exchange settings (stored by printing UUID)
@@ -603,6 +608,9 @@ export function restoreBackup(backupData, options = {}) {
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
 
+    // Smart shopping settings (adds and updates, never deletes)
+    results.vendor_settings = restoreVendorSettings(backupData.data.vendor_settings, { userId, restoredUserIds }, results.errors);
+    results.new_card_watch = restoreWatch(backupData.data, { userId, restoredUserIds, deckIdMap }, results.errors);
     // Sealed lots and openings merge in; nothing already there is deleted
     Object.assign(results, restoreSealed(backupData.data, { restoredUserIds, userId, deckIdMap }, results.errors));
     // Value snapshots: rows already there win, so a restore only fills in days that are missing

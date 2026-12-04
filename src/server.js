@@ -20,6 +20,7 @@ import inventoryRoutes from './routes/inventory.js';
 import priceMonitoringRoutes from './routes/priceMonitoring.js';
 import manapoolRoutes from './routes/manapool.js';
 import formatRoutes from './routes/formats.js';
+import { cartSplitRouter, newCardsRouter } from './routes/smartShopping.js';
 import sealedRoutes from './routes/sealed.js';
 import exchangeRoutes from './routes/exchange.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
@@ -97,6 +98,8 @@ app.use('/api/inventory', inventoryRoutes);
 app.use('/api/price-monitoring', priceMonitoringRoutes);
 app.use('/api/manapool', manapoolRoutes);
 app.use('/api/formats', formatRoutes);
+app.use('/api/cart-split', cartSplitRouter);
+app.use('/api/new-cards', newCardsRouter);
 app.use('/api/sealed', sealedRoutes);
 app.use('/api/exchange', exchangeRoutes);
 app.use('/api/price-history', priceHistoryRoutes);
@@ -130,6 +133,14 @@ async function start() {
       if (removed) console.log(`✓ Removed ${removed} orphaned event photo(s)`);
     } catch (error) {
       console.error('Event photo cleanup failed:', error.message);
+    }
+
+    // New-card watch: notice cards a command-line import added since the server last ran
+    try {
+      const { runWatch } = await import('./services/newCardService.js');
+      await runWatch();
+    } catch (error) {
+      console.error('New-card watch failed:', error.message);
     }
 
     // Ensure at least one admin user exists

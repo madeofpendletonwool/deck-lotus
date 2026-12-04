@@ -149,6 +149,17 @@ export function setupShopping() {
 
 const isVisible = () => !document.getElementById('shopping-page').classList.contains('hidden');
 
+/**
+ * The cards still to buy as the page shows them (picked decks, filters, price cap), minus the
+ * ones checked off. The cart split reads this.
+ */
+export function shoppingSelection() {
+  return {
+    items: current.groups.flatMap((g) => g.items).filter((i) => !checked.has(i.key)),
+    decks: current.selected ? current.selected.size : 0,
+  };
+}
+
 async function load() {
   if (loading) return loading;
   const list = document.getElementById('shop-list');

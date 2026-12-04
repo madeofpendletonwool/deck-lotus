@@ -6,6 +6,7 @@
  * opening (quantities, the selected printing, the active tab) re-renders only its own
  * section, so adding a copy doesn't reload the modal or lose your place.
  */
+import { openLendDialog } from './lendDialog.js';
 import api from '../services/api.js';
 import { formatMana, showToast, popover } from '../utils/ui.js';
 import { uniquePrintings, sortPrintings, printingMatches, formatPrice } from '../utils/printings.js';
@@ -661,6 +662,7 @@ function openCopyMenu(anchor, printingId, finish) {
   content.innerHTML = `
     ${otherFinishes.map((f) => `<button type="button" class="cd-menu-item" data-act="finish" data-finish="${f}"><i class="ph ${f === 'nonfoil' ? 'ph-circle' : 'ph-sparkle'}"></i> Mark as ${f}</button>`).join('')}
     <button type="button" class="cd-menu-item" data-act="move"><i class="ph ph-swap"></i> Change printing…</button>
+    <button type="button" class="cd-menu-item" data-act="lend"><i class="ph ph-handshake"></i> Lend…</button>
     <button type="button" class="cd-menu-item cd-menu-danger" data-act="remove"><i class="ph ph-trash"></i> Remove ${op.quantity === 1 ? 'this copy' : `all ${op.quantity}`}</button>`;
   const pop = popover(anchor, content, { align: 'right' });
   pop.el.style.zIndex = 'calc(var(--z-modal) + 1)';
@@ -678,6 +680,8 @@ function openCopyMenu(anchor, printingId, finish) {
       state.tab = 'printings';
       renderTabs();
       renderPanel();
+    } else if (btn.dataset.act === 'lend') {
+      if (await openLendDialog({ card_id: state.card.id, name: state.card.name }, { printingId, finish })) await refreshOwnership();
     } else if (btn.dataset.act === 'remove') {
       await setQuantity(printingId, finish, 0);
     }

@@ -20,10 +20,12 @@ import inventoryRoutes from './routes/inventory.js';
 import priceMonitoringRoutes from './routes/priceMonitoring.js';
 import manapoolRoutes from './routes/manapool.js';
 import formatRoutes from './routes/formats.js';
-import priceHistoryRoutes from './routes/priceHistory.js';
-import copiesRoutes from './routes/copies.js';
+import exchangeRoutes from './routes/exchange.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
+import { setupLoanReminders } from './services/loanService.js';
+import priceHistoryRoutes from './routes/priceHistory.js';
+import copiesRoutes from './routes/copies.js';
 import { setupPriceHistory } from './services/priceHistoryService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -94,6 +96,7 @@ app.use('/api/inventory', inventoryRoutes);
 app.use('/api/price-monitoring', priceMonitoringRoutes);
 app.use('/api/manapool', manapoolRoutes);
 app.use('/api/formats', formatRoutes);
+app.use('/api/exchange', exchangeRoutes);
 app.use('/api/price-history', priceHistoryRoutes);
 app.use('/api/copies', copiesRoutes);
 app.use('/api/admin', adminRoutes);
@@ -232,6 +235,7 @@ async function start() {
     // Setup daily sync schedule
     setupDailySync();
     setupPriceMonitoringSchedule();
+    setupLoanReminders();
     setupPriceHistory();
 
     app.listen(PORT, '0.0.0.0', () => {

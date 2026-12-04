@@ -20,7 +20,7 @@ export async function sendPriceAlert({ cardName, foundPrice, threshold, conditio
   }
 
   const condLabel = { nm: 'NM', lp: 'LP', mp: 'MP', hp: 'HP', dm: 'DM', any: 'Any' }[condition] || condition.toUpperCase();
-  const title = `Price Alert: ${cardName}`;
+  const title = `Price Alert: ${String(cardName).normalize('NFKD').replace(/[^\x20-\x7E]/g, '')}`; // headers must be ASCII
   const message = threshold != null
     ? `${cardName} (${condLabel}) is now $${foundPrice.toFixed(2)} — below your $${threshold.toFixed(2)} threshold!`
     : `${cardName} (${condLabel}) hit a new low: $${foundPrice.toFixed(2)}!`;
@@ -39,6 +39,25 @@ export async function sendPriceAlert({ cardName, foundPrice, threshold, conditio
   if (!res.ok) {
     throw new Error(`ntfy notification failed: ${res.status}`);
   }
+}
+
+/** A loan has gone past its due date. Sent once per loan (see loanService.remindOverdueLoans). */
+export async function sendLoanReminder({ cardName, quantity, borrower, dueAt, deckName, username }) {
+  const url = getNtfyUrl();
+  if (!url) return;
+  const what = `${quantity > 1 ? `${quantity}× ` : ''}${cardName}${deckName ? ` (from ${deckName})` : ''}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      // Header values must be plain ASCII ("Æther Vial" would throw); the body carries the real name
+      Title: `Loan overdue: ${String(cardName).normalize('NFKD').replace(/[^\x20-\x7E]/g, '')}`,
+      Priority: 'default',
+      Tags: 'handshake,hourglass',
+      'Content-Type': 'text/plain',
+    },
+    body: `${what} lent to ${borrower} was due back ${dueAt}${username ? ` (${username}'s collection)` : ''}.`,
+  });
+  if (!res.ok) throw new Error(`ntfy notification failed: ${res.status}`);
 }
 
 /**
@@ -60,7 +79,8 @@ export async function sendPriceMoveAlert({ cardName, rule, result }) {
   const res = await fetch(url, {
     method: 'POST',
     headers: {
-      Title: `Price move: ${cardName}`,
+      // Header values must be plain ASCII ("Æther Vial" would throw); the body carries the real name
+      Title: `Price move: ${String(cardName).normalize('NFKD').replace(/[^\x20-\x7E]/g, '')}`,
       Priority: 'default',
       Tags: result.pct < 0 ? 'chart_with_downwards_trend' : 'chart_with_upwards_trend',
       'Content-Type': 'text/plain',

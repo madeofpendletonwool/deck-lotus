@@ -54,6 +54,7 @@ export function toItems(index) {
     const primary = printings[0] || {};
     const rarity = printings.reduce((best, p) => ((RARITY_RANK[p.rarity] ?? -1) > (RARITY_RANK[best] ?? -1) ? p.rarity : best), primary.rarity || null);
     const inDecks = card.in_decks || 0;
+    const lent = card.lent || 0; // copies out on loan: still yours, but not free
     const copies = copySettings ? stackDetails(printings, copySettings) : null;
     return {
       ...card,
@@ -64,7 +65,8 @@ export function toItems(index) {
       value: Math.round(value * 100) / 100,
       price: top,
       in_decks: inDecks,
-      free: qty - inDecks,
+      lent,
+      free: qty - inDecks - lent,
       has_foil: hasFoil,
       has_nonfoil: hasNonfoil,
       set_codes: [...new Set(printings.map((p) => String(p.set_code || '').toLowerCase()))],

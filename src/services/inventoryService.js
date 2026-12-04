@@ -250,6 +250,16 @@ export function getInventoryIndex(userId, { cardIds = null } = {}) {
     )) {
       byCard.get(r.card_id).in_decks = r.in_decks;
     }
+    // Copies out on loan (migration 032): still owned, but not free
+    try {
+      for (const r of db.all(
+        `SELECT p.card_id, SUM(l.quantity) AS lent FROM card_loans l JOIN printings p ON p.uuid = l.printing_uuid
+         WHERE l.user_id = ? AND l.returned_at IS NULL AND p.card_id IN (${ph}) GROUP BY p.card_id`,
+        [userId, ...chunk]
+      )) {
+        byCard.get(r.card_id).lent = r.lent;
+      }
+    } catch { /* no card_loans table yet */ }
   }
 
   const sets = {};

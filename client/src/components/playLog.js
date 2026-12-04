@@ -378,7 +378,7 @@ export class PlayLog {
       return `<tr>
         <td class="muted pl-date">${dateLabel(parseTime(g.played_at))}</td>
         <td><span class="pl-badge" data-result="${g.result}">${RESULT_LABEL[g.result]}</span></td>
-        <td class="num">${g.seat ? `${ordinal(g.seat)} of ` : ''}${g.players}</td>
+        <td class="num">${g.seat ? `${ordinal(g.seat)} of ${g.players}` : `${g.players} players`}</td>
         <td class="pl-opps-cell">${opp || '<span class="muted">–</span>'}${g.tags.length ? `<div class="muted pl-game-tags">${g.tags.map((t) => escapeHtml(TAG_LABEL[t] || t)).join(' · ')}${g.turns ? ` · turn ${g.turns}` : ''}</div>` : g.turns ? `<div class="muted pl-game-tags">turn ${g.turns}</div>` : ''}</td>
         <td class="muted pl-ver">${escapeHtml(g.version_name || '')}</td>
         <td class="hist-actions">

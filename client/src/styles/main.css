@@ -6240,7 +6240,7 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .hist .table-scroll,
 .pl .table-scroll,
 .play-content .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.hist, .pl { display: grid; gap: var(--space-5); }
+.hist, .pl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
 .hist-save-btn { margin-left: auto; }
 .hist-save-pop { display: flex; flex-direction: column; gap: var(--space-2); min-width: 240px; padding: var(--space-3); }
 .hist-save-pop label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-muted); font-size: 0.75rem; }
@@ -6296,7 +6296,7 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .pl-more > * + * { margin-top: var(--space-2); }
 .pl-more-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-2) var(--space-3); align-items: end; }
 .pl-more-grid label, .pl-version { display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); font-size: 0.75rem; }
-.pl-more-grid .pl-row { margin: 0; }
+.pl-more-grid .pl-row { grid-column: 1 / -1; margin: 0; }
 .pl-tags { gap: var(--space-1); }
 .pl-tag { padding: 0.3rem 0.65rem; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font: inherit; font-size: 0.75rem; cursor: pointer; }
 .pl-tag.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
@@ -6330,7 +6330,7 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .pl-opp-chip { display: inline-flex; align-items: center; gap: 4px; margin-right: var(--space-2); }
 .pl-game-tags { font-size: 0.75rem; }
 
-.play-content { display: grid; gap: var(--space-6); }
+.play-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .play-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .play-deck { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; }
 .play-deck:hover .play-deck-name { color: var(--primary); }

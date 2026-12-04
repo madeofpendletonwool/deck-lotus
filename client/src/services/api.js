@@ -125,11 +125,15 @@ class ApiClient {
     return this.request('/auth/api-keys');
   }
 
-  async createApiKey(name) {
+  async createApiKey(name, scope = 'full') {
     return this.request('/auth/api-keys', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, scope }),
     });
+  }
+
+  async renameApiKey(id, name) {
+    return this.request(`/auth/api-keys/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
   }
 
   // Card methods
@@ -728,6 +732,69 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify({ names }),
     });
+  }
+
+  // Notification channels
+  async getNotificationEvents() {
+    return this.request('/notifications/events');
+  }
+
+  async getNotificationChannels() {
+    return this.request('/notifications/channels');
+  }
+
+  async createNotificationChannel(channel) {
+    return this.request('/notifications/channels', { method: 'POST', body: JSON.stringify(channel) });
+  }
+
+  async updateNotificationChannel(id, changes) {
+    return this.request(`/notifications/channels/${id}`, { method: 'PUT', body: JSON.stringify(changes) });
+  }
+
+  async deleteNotificationChannel(id) {
+    return this.request(`/notifications/channels/${id}`, { method: 'DELETE' });
+  }
+
+  async testNotificationChannel(id) {
+    return this.request(`/notifications/channels/${id}/test`, { method: 'POST' });
+  }
+
+  async rotateNotificationSecret(id) {
+    return this.request(`/notifications/channels/${id}/rotate-secret`, { method: 'POST' });
+  }
+
+  async getNotificationDeliveries(id) {
+    return this.request(`/notifications/channels/${id}/deliveries`);
+  }
+
+  // Importers
+  async getImportFormats() {
+    return this.request('/import/formats');
+  }
+
+  async startCollectionImport(text, { format = null, fileName = null } = {}) {
+    return this.request('/import/collection/preview', { method: 'POST', body: JSON.stringify({ text, format, fileName }) });
+  }
+
+  async getCollectionImport(jobId) {
+    return this.request(`/import/collection/jobs/${jobId}`);
+  }
+
+  async getCollectionImportRows(jobId, { status = 'all', offset = 0, limit = 100, q = '' } = {}) {
+    const params = new URLSearchParams({ status, offset, limit, q });
+    return this.request(`/import/collection/jobs/${jobId}/rows?${params}`);
+  }
+
+  async commitCollectionImport(jobId, options) {
+    return this.request(`/import/collection/jobs/${jobId}/commit`, { method: 'POST', body: JSON.stringify(options) });
+  }
+
+  async resolveDeckSource(source) {
+    return this.request('/import/deck/resolve', { method: 'POST', body: JSON.stringify({ source }) });
+  }
+
+  async importDeckSource(source, { name, format } = {}) {
+    return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
   }
 
   // ---- Deck history and play logs ----

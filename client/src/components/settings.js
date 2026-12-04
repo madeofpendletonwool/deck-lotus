@@ -3,6 +3,7 @@ import { showLoading, hideLoading, showModal, showToast, confirmDialog } from '.
 import { setupSyncPanel, loadSyncStatus } from './syncPanel.js';
 import { setupPriceHistoryAdmin } from './priceHistoryAdmin.js';
 import { setupThemePicker } from './themePicker.js';
+import { openApiKeyDialog, renderApiKeyList } from './apiDocs.js';
 
 export function setupSettings() {
   setupThemePicker();
@@ -114,30 +115,8 @@ export function setupSettings() {
     }
   });
 
-  generateApiKeyBtn.addEventListener('click', async () => {
-    const keyName = prompt('Enter a name for this API key:');
-    if (!keyName) return;
-
-    try {
-      showLoading();
-      const result = await api.createApiKey(keyName);
-      hideLoading();
-
-      showModal('API Key Generated', `
-        <p><strong>Important:</strong> Save this key now. It will not be shown again.</p>
-        <div class="api-key-code">${result.apiKey}</div>
-        <p style="margin-top: 1rem; color: var(--text-secondary); font-size: 0.875rem;">
-          Use this key in your API requests by adding the header:<br>
-          <code>X-API-Key: ${result.apiKey}</code>
-        </p>
-      `);
-
-      await loadApiKeys();
-    } catch (error) {
-      hideLoading();
-      showToast('Failed to generate API key: ' + error.message, 'error');
-    }
-  });
+  // Name and scope are picked in a dialog; the new key is shown once
+  generateApiKeyBtn.addEventListener('click', () => openApiKeyDialog(loadApiKeys));
 
   setupSyncPanel(refreshDbBtn);
   setupPriceHistoryAdmin();
@@ -451,25 +430,7 @@ async function loadApiKeys() {
 }
 
 function renderApiKeys(apiKeys) {
-  const apiKeysList = document.getElementById('api-keys-list');
-
-  if (apiKeys.length === 0) {
-    apiKeysList.innerHTML = '<p style="color: var(--text-secondary);">No API keys yet</p>';
-    return;
-  }
-
-  apiKeysList.innerHTML = apiKeys.map(key => `
-    <div class="api-key-item">
-      <div>
-        <strong>${key.name}</strong>
-        <div style="font-size: 0.875rem; color: var(--text-secondary); margin-top: 0.25rem;">
-          Created: ${new Date(key.created_at).toLocaleDateString()}<br>
-          Last used: ${key.last_used ? new Date(key.last_used).toLocaleDateString() : 'Never'}
-        </div>
-      </div>
-      <button class="btn btn-danger btn-sm" onclick="revokeApiKey(${key.id})">Revoke</button>
-    </div>
-  `).join('');
+  renderApiKeyList(document.getElementById('api-keys-list'), apiKeys, loadApiKeys);
 }
 
 // Make this global so the onclick handler can access it

@@ -1,0 +1,256 @@
+{
+ "id": 1585124,
+ "name": "Baby Lasagna",
+ "deckFormat": 3,
+ "categories": [
+  {
+   "id": 197133133,
+   "name": "Kitchen Helpers",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 53997990,
+   "name": "Potion Ingredients",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245982,
+   "name": "Creature",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245983,
+   "name": "Enchantment",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245984,
+   "name": "Land",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245985,
+   "name": "Sorcery",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245986,
+   "name": "Artifact",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245987,
+   "name": "Commander",
+   "isPremier": true,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245988,
+   "name": "Instant",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 13245989,
+   "name": "Planeswalker",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 23995927,
+   "name": "Maybeboard",
+   "isPremier": false,
+   "includedInDeck": false,
+   "includedInPrice": false
+  },
+  {
+   "id": 53997741,
+   "name": "Recursion",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 53997772,
+   "name": "Mana Boost",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 53997905,
+   "name": "Endgame Plans",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 43175061,
+   "name": "Disruption",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  },
+  {
+   "id": 37430998,
+   "name": "Battle",
+   "isPremier": false,
+   "includedInDeck": true,
+   "includedInPrice": true
+  }
+ ],
+ "cards": [
+  {
+   "id": 1250785144,
+   "categories": [
+    "Commander"
+   ],
+   "companion": false,
+   "modifier": "Etched",
+   "quantity": 1,
+   "card": {
+    "collectorNumber": "525",
+    "uid": "b330c216-4c1f-4318-8add-20b766afd94c",
+    "edition": {
+     "editioncode": "clb",
+     "editionname": "Commander Legends: Battle for Baldur's Gate"
+    },
+    "oracleCard": {
+     "name": "Baba Lysaga, Night Witch",
+     "faces": []
+    }
+   }
+  },
+  {
+   "id": 1250785119,
+   "categories": [
+    "Maybeboard",
+    "Land"
+   ],
+   "companion": false,
+   "modifier": "Normal",
+   "quantity": 1,
+   "card": {
+    "collectorNumber": "246",
+    "uid": "d313d051-7295-4884-8cbf-f2f835fd45f4",
+    "edition": {
+     "editioncode": "m21",
+     "editionname": "Core Set 2021"
+    },
+    "oracleCard": {
+     "name": "Fabled Passage",
+     "faces": []
+    }
+   }
+  },
+  {
+   "id": 1250785138,
+   "categories": [
+    "Recursion"
+   ],
+   "companion": false,
+   "modifier": "Foil",
+   "quantity": 1,
+   "card": {
+    "collectorNumber": "16",
+    "uid": "54aca743-cdc7-4e98-a91c-035591cd09f2",
+    "edition": {
+     "editioncode": "pd3",
+     "editionname": "Premium Deck Series: Graveborn"
+    },
+    "oracleCard": {
+     "name": "Animate Dead",
+     "faces": []
+    }
+   }
+  },
+  {
+   "id": 1477232580,
+   "categories": [
+    "Endgame Plans"
+   ],
+   "companion": false,
+   "modifier": "Normal",
+   "quantity": 1,
+   "card": {
+    "collectorNumber": "5",
+    "uid": "8234ea77-9ed6-4f3e-acc2-f52fb7003ed2",
+    "edition": {
+     "editioncode": "bot",
+     "editionname": "Transformers"
+    },
+    "oracleCard": {
+     "name": "Starscream, Power Hungry // Starscream, Seeker Leader",
+     "faces": [
+      {
+       "name": "Starscream, Power Hungry"
+      },
+      {
+       "name": "Starscream, Seeker Leader"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 1158301140,
+   "categories": [
+    "Land"
+   ],
+   "companion": false,
+   "modifier": "Normal",
+   "quantity": 2,
+   "card": {
+    "collectorNumber": "252",
+    "uid": "60b7c997-e520-4ff6-8b3b-705c2f12a9d4",
+    "edition": {
+     "editioncode": "akh",
+     "editionname": "Amonkhet"
+    },
+    "oracleCard": {
+     "name": "Swamp",
+     "faces": []
+    }
+   }
+  },
+  {
+   "id": 1250785097,
+   "categories": [
+    "Potion Ingredients"
+   ],
+   "companion": false,
+   "modifier": "Normal",
+   "quantity": 1,
+   "card": {
+    "collectorNumber": "227",
+    "uid": "94002868-a48a-4ea8-bfce-17257078f5db",
+    "edition": {
+     "editioncode": "ktk",
+     "editionname": "Khans of Tarkir"
+    },
+    "oracleCard": {
+     "name": "Ugin's Nexus",
+     "faces": []
+    }
+   }
+  }
+ ],
+ "_note": "Trimmed from GET https://archidekt.com/api/decks/1585124/ on 2026-12-04; only fields Deck Lotus reads are kept."
+}

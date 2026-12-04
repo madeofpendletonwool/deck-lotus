@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { eventsForBackup, restoreEvents } from './cubeEventService.js';
+import { channelsForBackup, restoreChannels } from './notificationChannelService.js';
 import { gamesForBackup, restoreGames } from './playLogService.js';
 import { featuresForBackup, restoreFeatures } from './deckIntelService.js';
 import { vendorSettingsForBackup, restoreVendorSettings } from './cartSplitService.js';
@@ -73,7 +74,7 @@ export function createBackup(userId = null) {
 
   // Backup API keys
   backup.data.api_keys = db.prepare(`
-    SELECT id, user_id, key_hash, name, last_used, created_at
+    SELECT id, user_id, key_hash, name, scope, last_used, created_at
     FROM api_keys
     WHERE user_id IN (${userIdsStr})
   `).all();
@@ -184,6 +185,9 @@ export function createBackup(userId = null) {
     SELECT deck_id, day, value_cents, card_count FROM deck_value_snapshots WHERE deck_id IN (${deckIds.join(',')})
   `).all() : [];
 
+  // Notification channels (ntfy, Discord, webhooks); the delivery log is not kept
+  backup.data.notification_channels = channelsForBackup(userIds);
+
   return backup;
 }
 
@@ -210,6 +214,7 @@ export function restoreBackup(backupData, options = {}) {
     deck_changes: 0,
     deck_versions: 0,
     cube_events: 0,
+    notification_channels: 0,
     deck_games: 0,
     value_snapshots: 0,
     errors: []
@@ -303,8 +308,8 @@ export function restoreBackup(backupData, options = {}) {
     );
 
     const insertApiKey = db.prepare(`
-      INSERT OR REPLACE INTO api_keys (id, user_id, key_hash, name, last_used, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT OR REPLACE INTO api_keys (id, user_id, key_hash, name, last_used, created_at, scope)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const key of apiKeys) {
@@ -315,7 +320,8 @@ export function restoreBackup(backupData, options = {}) {
           key.key_hash,
           key.name,
           key.last_used,
-          key.created_at
+          key.created_at,
+          key.scope === 'read' ? 'read' : 'full'
         );
         results.api_keys++;
       } catch (e) {
@@ -666,6 +672,9 @@ export function restoreBackup(backupData, options = {}) {
         results.errors.push(`Deck value snapshot: ${e.message}`);
       }
     }
+
+    // Notification channels are only ever added, never replaced
+    results.notification_channels = restoreChannels(backupData.data.notification_channels, { restoredUserIds, scopedUserId: userId }, results.errors);
 
     // Restore deck shares (admin restores only: an uploaded share_token could clobber someone else's link)
     const deckShares = userId ? [] : (backupData.data.deck_shares || []).filter(ds =>

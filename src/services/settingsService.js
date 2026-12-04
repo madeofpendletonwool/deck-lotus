@@ -13,6 +13,7 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'app-settings.json');
 
 const DEFAULTS = {
   registrationEnabled: true,
+  allowPrivateNotificationTargets: false,
 };
 
 function readFile() {
@@ -37,6 +38,11 @@ export function getSettings() {
       process.env.REGISTRATION_ENABLED.toLowerCase() === 'true';
     settings.registrationLockedByEnv = true;
   }
+  // Notification channels may only reach private-network addresses (LAN, localhost) when allowed
+  if (process.env.NOTIFY_ALLOW_PRIVATE_TARGETS !== undefined) {
+    settings.allowPrivateNotificationTargets = process.env.NOTIFY_ALLOW_PRIVATE_TARGETS.toLowerCase() === 'true';
+    settings.allowPrivateNotificationTargetsLockedByEnv = true;
+  }
   return settings;
 }
 
@@ -52,6 +58,9 @@ export function updateSettings(patch = {}) {
   const current = { ...DEFAULTS, ...readFile() };
   if (typeof patch.registrationEnabled === 'boolean') {
     current.registrationEnabled = patch.registrationEnabled;
+  }
+  if (typeof patch.allowPrivateNotificationTargets === 'boolean') {
+    current.allowPrivateNotificationTargets = patch.allowPrivateNotificationTargets;
   }
   // Canadian Highlander points, pasted from canadianhighlander.ca ("Card Name|points" per line)
   if (typeof patch.canlanderPoints === 'string') {

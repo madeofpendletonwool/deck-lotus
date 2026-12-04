@@ -333,6 +333,10 @@
                             <i class="ph ph-upload btn-icon"></i>
                             <span class="btn-text">Import Deck</span>
                         </button>
+                        <a href="/import#deck" id="import-deck-link-btn" class="btn btn-ghost" title="Import a deck from an Archidekt, Moxfield, MTGGoldfish or TappedOut link">
+                            <i class="ph ph-link btn-icon"></i>
+                            <span class="btn-text">From link</span>
+                        </a>
                         <a href="/play" id="play-stats-btn" class="btn btn-ghost" data-nav-link>
                             <i class="ph ph-trophy btn-icon"></i>
                             <span class="btn-text">Play stats</span>
@@ -785,6 +789,10 @@
                             <i class="ph ph-selection btn-icon"></i>
                             <span class="btn-text">Select</span>
                         </button>
+                        <a href="/import" id="inventory-import-btn" class="btn btn-secondary" title="Import a collection from ManaBox, Moxfield, Dragon Shield and more">
+                            <i class="ph ph-file-arrow-up btn-icon"></i>
+                            <span class="btn-text">Import</span>
+                        </a>
                         <button id="inventory-bulk-add-btn" class="btn btn-primary" title="Paste a list of cards">
                             <i class="ph ph-list-plus btn-icon"></i>
                             <span class="btn-text">Bulk add</span>
@@ -1162,6 +1170,31 @@
                 </div>
             </div>
 
+            <!-- Import Page: collections and decks from other apps -->
+            <div id="import-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Import</h2>
+                    <div id="import-tabs" class="seg" role="tablist" aria-label="Import">
+                        <button class="seg-btn active" data-tab="collection" role="tab" aria-selected="true">Collection</button>
+                        <button class="seg-btn" data-tab="deck" role="tab" aria-selected="false">Deck</button>
+                    </div>
+                </div>
+                <div id="import-collection" class="imp-panel"></div>
+                <div id="import-deck" class="imp-panel hidden"></div>
+            </div>
+
+            <!-- API docs (Settings → API) -->
+            <div id="api-docs-page" class="page hidden">
+                <div class="page-header">
+                    <h2>API</h2>
+                    <a href="/settings" class="btn btn-ghost" id="api-docs-back">
+                        <i class="ph ph-arrow-left btn-icon"></i>
+                        <span class="btn-text">Settings</span>
+                    </a>
+                </div>
+                <div id="api-docs-content" class="apidoc"></div>
+            </div>
+
             <!-- Set completion (client/src/components/setCompletion.js) -->
             <div id="sets-page" class="page hidden"></div>
 
@@ -1223,14 +1256,34 @@
 
                     <section class="settings-section" style="margin-top: 2rem">
                         <h3>API Keys</h3>
-                        <p>Generate API keys for external integrations</p>
-                        <button
-                            id="generate-api-key-btn"
-                            class="btn btn-primary"
-                        >
-                            Generate New API Key
-                        </button>
+                        <p>Generate API keys for external integrations. Read-only keys can look but not change anything.</p>
+                        <div class="btn-row">
+                            <button
+                                id="generate-api-key-btn"
+                                class="btn btn-primary"
+                            >
+                                Generate New API Key
+                            </button>
+                            <a href="/settings/api" id="open-api-docs-link" class="btn btn-ghost">
+                                <i class="ph ph-book-open-text btn-icon"></i>
+                                <span class="btn-text">API docs</span>
+                            </a>
+                        </div>
                         <div id="api-keys-list" class="api-keys-list"></div>
+                    </section>
+
+                    <section id="notifications-section" class="settings-section" style="margin-top: 2rem">
+                        <div class="sync-header">
+                            <div>
+                                <h3>Notifications</h3>
+                                <p>Send price alerts and other events to ntfy, Discord, or your own webhook. Each channel picks the events it gets.</p>
+                            </div>
+                            <button id="add-channel-btn" class="btn btn-primary">
+                                <i class="ph ph-plus btn-icon"></i>
+                                <span class="btn-text">Add channel</span>
+                            </button>
+                        </div>
+                        <div id="channels-list" class="nc-list" aria-live="polite"></div>
                     </section>
 
                     <section
@@ -1404,6 +1457,23 @@
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
+                        <div class="setting-row">
+                            <div class="setting-row-text">
+                                <div class="setting-row-title">Allow notifications to private network addresses</div>
+                                <div class="setting-row-desc">
+                                    Lets webhook, Discord and ntfy channels reach LAN and localhost targets such as
+                                    Home Assistant or a local ntfy server. Leave off unless every user here is trusted:
+                                    it lets them make this server send requests inside your network.
+                                </div>
+                                <div id="private-targets-locked-note" class="setting-row-desc hidden" style="color: var(--warning); margin-top: 0.25rem;">
+                                    Locked by the NOTIFY_ALLOW_PRIVATE_TARGETS environment variable.
+                                </div>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="toggle-private-targets" />
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
                         <div class="setting-block">
                             <div class="setting-row-title">Canadian Highlander points list</div>
                             <div class="setting-row-desc">
@@ -1435,6 +1505,22 @@
             </div>
 
             <!-- Modal -->
+            <!-- Notification channel editor -->
+            <div id="channel-modal" class="modal hidden">
+                <div class="modal-content nc-modal">
+                    <span class="modal-close">&times;</span>
+                    <div id="channel-modal-body"></div>
+                </div>
+            </div>
+
+            <!-- New API key -->
+            <div id="api-key-modal" class="modal hidden">
+                <div class="modal-content nc-modal">
+                    <span class="modal-close">&times;</span>
+                    <div id="api-key-modal-body"></div>
+                </div>
+            </div>
+
             <div id="modal" class="modal hidden">
                 <div class="modal-content">
                     <span class="modal-close">&times;</span>

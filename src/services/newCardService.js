@@ -17,6 +17,7 @@ import { deckProfile, matchNewCards } from '../../shared/newCardFit.js';
 import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { addCardToDeck, DECK_BOARDS } from './deckService.js';
 import { sendNewCardsAlert, isConfigured as ntfyConfigured } from './notificationService.js';
+import { emit } from './eventBus.js';
 
 const DEFAULT_DAYS = 60;
 const MAX_CARDS = 4000;
@@ -87,7 +88,8 @@ export function getWatchSettings(userId) {
     enabled: row ? !!row.enabled : true,
     notify: row ? !!row.notify : false,
     lastViewedAt: row?.last_viewed_at || null,
-    ntfyConfigured: ntfyConfigured(),
+    // Alerts go to the user's notification channels, or the server's ntfy topic
+    canNotify: ntfyConfigured() || !!db.get(`SELECT 1 FROM notification_channels WHERE user_id = ? AND enabled = 1 LIMIT 1`, [userId]),
   };
 }
 
@@ -273,17 +275,25 @@ export async function runWatch({ notify = true } = {}) {
   if (result.cards || result.sets.length) {
     console.log(`✓ New-card watch: ${result.cards} new card(s), ${result.sets.length} new set(s)${result.sets.length ? ` (${result.sets.join(', ')})` : ''}`);
   }
-  if (!notify || !result.cards || !ntfyConfigured()) return result;
+  if (!notify || !result.cards) return result;
 
   const users = db.all(`SELECT u.id, u.username FROM users u JOIN new_card_watch w ON w.user_id = u.id WHERE w.enabled = 1 AND w.notify = 1`);
   for (const user of users) {
     try {
       const fresh = getNewCards(user.id).cards.filter((c) => String(c.first_seen_at) >= result.at);
       if (!fresh.length) continue;
-      const deckCounts = new Map();
-      for (const c of fresh) for (const f of c.fits) deckCounts.set(f.deck_name, (deckCounts.get(f.deck_name) || 0) + 1);
-      const decks = [...deckCounts].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name);
-      await sendNewCardsAlert({ username: user.username, count: fresh.length, decks, sets: result.sets });
+      const byDeck = new Map();
+      for (const c of fresh) {
+        for (const f of c.fits) {
+          if (!byDeck.has(f.deck_id)) byDeck.set(f.deck_id, { deck_id: f.deck_id, deck_name: f.deck_name, cards: [] });
+          byDeck.get(f.deck_id).cards.push(c.name);
+        }
+      }
+      const matches = [...byDeck.values()].sort((a, b) => b.cards.length - a.cards.length);
+      const decks = matches.slice(0, 3).map((m) => m.deck_name);
+      emit(user.id, 'newcards.fit_decks', { set_code: result.sets[0] || null, sets: result.sets, count: fresh.length, matches }, {
+        fallback: () => sendNewCardsAlert({ username: user.username, count: fresh.length, decks, sets: result.sets }),
+      });
     } catch (error) {
       console.error(`New-card alert for ${user.username} failed:`, error.message);
     }

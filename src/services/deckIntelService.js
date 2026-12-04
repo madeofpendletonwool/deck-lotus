@@ -16,6 +16,8 @@ import { ensureComboData, getComboStatus, matchCards, loadVariants } from './spe
 import { getCommanderPage, getAverageDeck, getTopCommanders } from './edhrecService.js';
 import { parseDeckList, findCard, importDeck } from './importService.js';
 import { getDeckByShareToken } from './deckService.js';
+import { resolveDeckSource } from './deckSourceService.js';
+import { parseDeckUrl } from '../utils/deckSources.js';
 import { setDeckProxies } from './ownershipService.js';
 import { nameKey, fitsColors, addedColors, spellbookFormat, variantUrl } from '../utils/spellbook.js';
 import { commanderSlug, parseEdhrecUrl, slugify, commanderUrl } from '../utils/edhrec.js';
@@ -529,8 +531,8 @@ export async function getDeckUpgrades(deckId, userId) {
 
 /**
  * Turns what someone pasted into a card list. Each resolver takes the trimmed text and returns
- * null (not mine) or a Promise of { source, title, format, entries }. Workstream 7 adds Moxfield
- * and Archidekt URLs here; anything no resolver claims is read as a pasted list.
+ * null (not mine) or a Promise of { source, title, format, entries }. Deck site links go through
+ * the deck import's reader (deckSourceService); anything no resolver claims is read as a pasted list.
  */
 export const LIST_RESOLVERS = [
   // A Deck Lotus share link, or a bare share token
@@ -552,6 +554,24 @@ export const LIST_RESOLVERS = [
   (text) => {
     const page = parseEdhrecUrl(text);
     return page ? averageDeckList(page.slug) : null;
+  },
+  // Archidekt, Moxfield, MTGGoldfish and TappedOut links, read the way the deck import reads them
+  // (sites that block automated reads answer with a message asking for the pasted list)
+  (text) => {
+    const source = parseDeckUrl(text);
+    if (!source || source.site === 'unknown') return null;
+    return (async () => {
+      const deck = await resolveDeckSource(text);
+      return {
+        source: deck.source,
+        title: deck.name || '',
+        format: deck.format || '',
+        entries: deck.cards.filter((c) => c.boardType !== 'maybeboard').map((c) => ({
+          name: c.name, quantity: c.quantity, setCode: c.setCode, collectorNumber: c.collectorNumber,
+          boardType: c.boardType || (c.isSideboard ? 'sideboard' : 'mainboard'), isCommander: !!c.isCommander,
+        })),
+      };
+    })();
   },
 ];
 

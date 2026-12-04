@@ -16,6 +16,7 @@ import { OWNED_PRICE_SQL, getDeckPrice } from './pricingService.js';
 import { getSettings, updateSettings } from './settingsService.js';
 import { isSyncRunning, onSyncFinished } from './syncService.js';
 import { sendPriceMoveAlert } from './notificationService.js';
+import { emit } from './eventBus.js';
 import { createSyncRun, applySyncMessage, finishSyncRun, syncPercent } from '../utils/syncProgress.js';
 import {
   PROVIDER_NAMES, FINISH_NAMES, todayDay, densify, pickSeries, cheapestDaily, sumDaily, buySignal,
@@ -635,12 +636,16 @@ export async function evaluateMoveWatches() {
     db.prepare(`UPDATE price_watches SET last_checked = datetime('now'), last_price = ? WHERE id = ?`).run(result.latest / 100, watch.id);
     const hoursSince = watch.last_notified ? (Date.now() - new Date(`${watch.last_notified}Z`).getTime()) / 3_600_000 : Infinity;
     if (result.hit && hoursSince > 24) {
-      try {
-        await sendPriceMoveAlert({ cardName: watch.card_name, rule, result });
-        db.prepare(`UPDATE price_watches SET last_notified = datetime('now') WHERE id = ?`).run(watch.id);
-      } catch (error) {
-        console.error(`Price move alert for ${watch.card_name} failed:`, error.message);
-      }
+      emit(watch.user_id, 'price.pct_move', {
+        watch_id: watch.id,
+        card_name: watch.card_name,
+        from_price: result.reference != null ? result.reference / 100 : null,
+        to_price: result.latest / 100,
+        pct: result.pct != null ? Math.round(result.pct * 10) / 10 : null,
+        rule: rule.type,
+        window_days: rule.windowDays,
+      }, { fallback: () => sendPriceMoveAlert({ cardName: watch.card_name, rule, result }) });
+      db.prepare(`UPDATE price_watches SET last_notified = datetime('now') WHERE id = ?`).run(watch.id);
     }
     results.push({ id: watch.id, cardName: watch.card_name, ...result });
   }

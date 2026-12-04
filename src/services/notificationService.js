@@ -28,6 +28,7 @@ export async function sendPriceAlert({ cardName, foundPrice, threshold, conditio
   const res = await fetch(url, {
     method: 'POST',
     headers: {
+      'User-Agent': 'DeckLotus/1.0',
       Title: title,
       Priority: 'default',
       Tags: 'moneybag,card_index',

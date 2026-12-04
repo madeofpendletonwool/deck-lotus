@@ -12,6 +12,9 @@ import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupPlayPage } from './components/playPage.js';
 import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupNotifications } from './components/notifications.js';
+import { setupApiDocs } from './components/apiDocs.js';
+import { setupImporter } from './components/importer.js';
 import { setupBrew } from './components/brew.js';
 import { setupIntelSettings, loadIntelFeatures } from './components/intelSettings.js';
 import { setupCartSplit } from './components/cartSplit.js';
@@ -37,6 +40,8 @@ const PAGE_TITLES = {
   sets: 'Sets',
   exchange: 'Trade',
   settings: 'Settings',
+  import: 'Import',
+  'api-docs': 'API',
   play: 'Play stats',
   value: 'Collection value',
   'inventory-locations': 'Storage locations',
@@ -44,13 +49,14 @@ const PAGE_TITLES = {
 };
 
 // Pages that live under another nav entry light up their parent's
-const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sealed: 'inventory' };
+const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sealed: 'inventory', 'api-docs': 'settings' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
   const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|combos|upgrades))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
+  if (/^\/settings\/api\/?$/.test(pathname)) return { page: 'api-docs', deckId: null };
   // Pages with their own sub-paths: /sets/DMU, /exchange/loans
   const sub = pathname.match(/^\/(sets|exchange)\/[^/]+\/?$/);
   if (sub) return { page: sub[1], deckId: null };
@@ -229,6 +235,9 @@ class App {
     setupSealed();
     setupValuePage();
     setupSharedDeck();
+    setupNotifications();
+    setupApiDocs();
+    setupImporter();
     setupPlayPage();
     setupBrew();
     setupIntelSettings();

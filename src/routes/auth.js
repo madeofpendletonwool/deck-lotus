@@ -5,6 +5,7 @@ import {
   generateApiKey,
   getUserApiKeys,
   revokeApiKey,
+  renameApiKey,
   getUserById,
   setUserTheme,
 } from '../services/authService.js';
@@ -197,18 +198,33 @@ router.get('/api-keys', authenticate, (req, res, next) => {
  */
 router.post('/api-keys', authenticate, (req, res, next) => {
   try {
-    const { name } = req.body;
+    const { name, scope = 'full' } = req.body;
 
     if (!name) {
       return res.status(400).json({ error: 'API key name is required' });
     }
 
-    const apiKey = generateApiKey(req.user.id, name);
+    const apiKey = generateApiKey(req.user.id, name, scope);
 
     res.status(201).json({
       apiKey,
       message: 'API key generated successfully. Save it now, it will not be shown again.',
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * PUT /api/auth/api-keys/:id  { name }
+ * Rename an API key
+ */
+router.put('/api-keys/:id', authenticate, (req, res, next) => {
+  try {
+    if (!renameApiKey(req.user.id, parseInt(req.params.id), req.body?.name)) {
+      return res.status(404).json({ error: 'API key not found' });
+    }
+    res.json({ message: 'API key renamed' });
   } catch (error) {
     next(error);
   }

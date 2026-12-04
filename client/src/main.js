@@ -10,6 +10,9 @@ import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupNotifications } from './components/notifications.js';
+import { setupApiDocs } from './components/apiDocs.js';
+import { setupImporter } from './components/importer.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -20,12 +23,16 @@ const PAGE_TITLES = {
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
+  import: 'Import',
+  'api-docs': 'API',
 };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
   const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
+
+  if (/^\/settings\/api\/?$/.test(pathname)) return { page: 'api-docs', deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -187,6 +194,9 @@ class App {
     setupSettings();
     setupPriceMonitoring();
     setupSharedDeck();
+    setupNotifications();
+    setupApiDocs();
+    setupImporter();
   }
 }
 

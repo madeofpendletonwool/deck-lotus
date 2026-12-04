@@ -15,6 +15,7 @@ import { renderOwnershipToggle, toggleDeckOwnership } from './deckOwnership.js';
 import { missingRows } from '../../../shared/collection.js';
 import { shuffle } from '../utils/cube.js';
 import { hypergeometricAtLeast } from '../utils/manaMath.js';
+import { showDeckTrend } from './deckTrend.js';
 
 let currentDeck = null;
 let currentDeckId = null;
@@ -465,6 +466,11 @@ export function setupDeckBuilder() {
     deckId: () => currentDeckId,
     hasCards: () => !!currentDeck?.cards?.length,
     reload: () => loadDeck(currentDeckId),
+  });
+
+  // Something outside the builder changed this deck (lending it out, returning a loan)
+  window.addEventListener('deck-reload', (e) => {
+    if (currentDeckId && String(e.detail?.deckId) === String(currentDeckId)) loadDeck(currentDeckId);
   });
 
   // Listen for open deck event
@@ -1839,6 +1845,7 @@ function displayDeckPrice(price) {
   if (priceEl) {
     priceEl.textContent = `$${price.total.toFixed(2)}`;
     priceEl.title = 'Estimated deck value';
+    showDeckTrend(currentDeckId);
   }
 
   // Add pricing statistics section under color distribution

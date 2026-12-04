@@ -117,6 +117,7 @@ function renderStats(summary) {
     ['Printings', summary.printings],
     ['Sets', summary.sets],
     ['Prices', summary.prices],
+    ['Sealed products', summary.sealedProducts],
     ['Deck cards kept', summary.deckCardsRestored],
   ].filter(([, value]) => value != null);
 

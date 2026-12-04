@@ -26,7 +26,7 @@
  * Variants that need a "template" card (any sacrifice outlet, say) are matched on their named
  * cards only and show the template as a requirement, as Spellbook's own deck checker does.
  */
-import { Readable } from 'stream';
+import { Readable, PassThrough, pipeline } from 'stream';
 import { createGunzip, deflateSync, inflateSync } from 'zlib';
 import cron from 'node-cron';
 import db, { getDb } from '../db/connection.js';
@@ -161,8 +161,7 @@ async function runSync(meta) {
   });
 
   const splitter = new VariantSplitter();
-  const stream = Readable.fromWeb(response.body).pipe(createGunzip());
-  stream.setEncoding('utf8');
+  const stream = textStream(response.body);
   let batch = [];
   for await (const text of stream) {
     for (const raw of splitter.push(text)) {
@@ -202,6 +201,34 @@ async function runSync(meta) {
     });
   })();
   console.log(`✓ Stored ${count} combos from Commander Spellbook`);
+}
+
+/**
+ * The download as text. fetch() already undoes `Content-Encoding: gzip` (which the CDN sends for
+ * this file); a file served as plain gzip bytes is gunzipped here. Errors from either end surface
+ * in the loop reading it, instead of as an unhandled stream error.
+ */
+function textStream(body) {
+  const out = new PassThrough();
+  const source = Readable.fromWeb(body);
+  let started = false;
+  source.once('data', (first) => {
+    started = true;
+    const gzipped = first[0] === 0x1f && first[1] === 0x8b;
+    const rest = gzipped ? createGunzip() : new PassThrough();
+    rest.write(first);
+    pipeline(source, rest, out, (error) => {
+      if (error) out.destroy(error);
+    });
+  });
+  source.once('error', (error) => {
+    if (!started) out.destroy(error);
+  });
+  source.once('end', () => {
+    if (!started) out.end();
+  });
+  out.setEncoding('utf8');
+  return out;
 }
 
 /** Start a download in the background when there is no combo data yet. Returns the status. */

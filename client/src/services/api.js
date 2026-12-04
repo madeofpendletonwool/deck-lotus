@@ -729,6 +729,55 @@ class ApiClient {
       body: JSON.stringify({ names }),
     });
   }
+
+  // ---- Deck intelligence: combos, upgrades, build from your collection ----
+
+  async getIntelFeatures() {
+    return this.request('/intel/features');
+  }
+
+  async setIntelFeature(feature, enabled) {
+    return this.request(`/intel/features/${encodeURIComponent(feature)}`, { method: 'PUT', body: JSON.stringify({ enabled }) });
+  }
+
+  async getComboStatus() {
+    return this.request('/intel/combos/status');
+  }
+
+  async syncCombos() {
+    return this.request('/intel/combos/sync', { method: 'POST' });
+  }
+
+  /** { identity, legal } filters, both on unless false */
+  async getDeckCombos(deckId, { identity = true, legal = true } = {}) {
+    return this.request(`/intel/decks/${deckId}/combos?identity=${identity ? 1 : 0}&legal=${legal ? 1 : 0}`);
+  }
+
+  async getCollectionCombos(includeDecks = false) {
+    return this.request(`/intel/combos/collection?decks=${includeDecks ? 1 : 0}`);
+  }
+
+  async getDeckUpgrades(deckId) {
+    return this.request(`/intel/decks/${deckId}/upgrades`);
+  }
+
+  /** { text } | { commander } | { shareToken } */
+  async analyzeBuildList(body) {
+    return this.request('/intel/build/analyze', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /** { name, format, entries, missing: 'shop' | 'proxy' } */
+  async createDeckFromList(body) {
+    return this.request('/intel/build/create', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async getBuildable() {
+    return this.request('/intel/buildable');
+  }
+
+  async refreshBuildable(limit) {
+    return this.request('/intel/buildable/refresh', { method: 'POST', body: JSON.stringify({ limit }) });
+  }
 }
 
 export default new ApiClient();

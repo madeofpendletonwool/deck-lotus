@@ -9,6 +9,7 @@ import { setupPrint } from './components/print.js';
 import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
+import { setupPlayPage } from './components/playPage.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
@@ -20,11 +21,12 @@ const PAGE_TITLES = {
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
+  play: 'Play stats',
 };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
-  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
+  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
   const page = pathname.replace(/^\/|\/$/g, '');
@@ -164,6 +166,14 @@ class App {
       if (api.token) this.route();
     });
 
+    // In-page links to app routes (e.g. Play stats on My Decks) navigate without a reload
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest?.('a[data-nav-link]');
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      this.navigate(link.getAttribute('href'));
+    });
+
     window.addEventListener('navigate', (e) => {
       this.navigate(e.detail.path, e.detail);
     });
@@ -187,6 +197,7 @@ class App {
     setupSettings();
     setupPriceMonitoring();
     setupSharedDeck();
+    setupPlayPage();
   }
 }
 

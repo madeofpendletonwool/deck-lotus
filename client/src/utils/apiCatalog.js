@@ -125,8 +125,9 @@ function verify(rawBody, headers, secret) {
 export const VERIFY_PYTHON = `import hmac, hashlib, time
 
 def verify(raw_body: bytes, headers, secret: str) -> bool:
-    timestamp = headers["X-DeckLotus-Timestamp"]
-    given = headers.get("X-DeckLotus-Signature", "")
+    h = {k.lower(): v for k, v in headers.items()}  # header names in any case
+    timestamp = h.get("x-decklotus-timestamp", "0")
+    given = h.get("x-decklotus-signature", "")
     if abs(time.time() - int(timestamp)) > 300:  # replay window
         return False
     mac = hmac.new(secret.encode(), f"{timestamp}.".encode() + raw_body, hashlib.sha256)

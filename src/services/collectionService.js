@@ -6,6 +6,7 @@
 import db from '../db/connection.js';
 import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { resolveRules } from '../../shared/formats.js';
+import { lentByCard } from '../db/loans.js';
 import { collectionReport, contestedCards, deckIdentity, binderFits, claimsCopies } from '../../shared/collection.js';
 
 const BOARD_SQL = `COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
@@ -44,7 +45,7 @@ function deckRows(deckId) {
   );
 }
 
-/** Copies owned per card, any printing. */
+/** Copies owned per card, any printing, less copies out on loan. */
 function ownedCounts(userId, cardIds) {
   if (!cardIds.length) return new Map();
   const rows = allInChunks(cardIds, (ph, ids) => [
@@ -54,7 +55,10 @@ function ownedCounts(userId, cardIds) {
      GROUP BY p.card_id`,
     [userId, ...ids],
   ]);
-  return new Map(rows.map((r) => [r.card_id, r.owned]));
+  const owned = new Map(rows.map((r) => [r.card_id, r.owned]));
+  // Copies out on loan can't go in a deck, so for these reports they aren't on hand
+  for (const [cardId, lent] of lentByCard(db, userId, [...owned.keys()])) owned.set(cardId, Math.max(0, owned.get(cardId) - lent));
+  return owned;
 }
 
 /**
@@ -155,12 +159,15 @@ export function getBinderFits(deckId, userId, options = {}) {
 
   // Every owned printing, rolled up per card; the deck gets the printing you have most of
   const ownedRows = db.all(
-    `SELECT op.printing_id, op.quantity, p.card_id, p.image_url,
+    // One row per printing and finish (stacks added up), in the order they were first added
+    `SELECT op.printing_id, SUM(op.quantity) AS quantity, p.card_id, p.image_url,
             c.name, c.type_line, c.mana_cost, c.cmc, c.color_identity, c.legalities, c.oracle_text, c.edhrec_rank
      FROM owned_printings op
      JOIN printings p ON op.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
-     WHERE op.user_id = ? AND op.quantity > 0`,
+     WHERE op.user_id = ? AND op.quantity > 0
+     GROUP BY op.printing_id, op.finish
+     ORDER BY MIN(op.id)`,
     [userId]
   );
   const byCard = new Map();

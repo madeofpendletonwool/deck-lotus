@@ -778,6 +778,52 @@ class ApiClient {
   async refreshBuildable(limit) {
     return this.request('/intel/buildable/refresh', { method: 'POST', body: JSON.stringify({ limit }) });
   }
+
+  // ---- Smart shopping: cart split and new-card watch ----
+
+  async getCartVendors() {
+    return this.request('/cart-split/vendors');
+  }
+
+  async saveCartVendors(body) {
+    return this.request('/cart-split/vendors', { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async getCartOffers(cards, { printings = 'any', finish = 'nonfoil' } = {}) {
+    return this.request('/cart-split/offers', { method: 'POST', body: JSON.stringify({ cards, printings, finish }) });
+  }
+
+  async getNewCards(days = 60) {
+    return this.request(`/new-cards?days=${encodeURIComponent(days)}`);
+  }
+
+  async getNewCardsSummary() {
+    return this.request('/new-cards/summary');
+  }
+
+  async getNewCardSettings() {
+    return this.request('/new-cards/settings');
+  }
+
+  async saveNewCardSettings(settings) {
+    return this.request('/new-cards/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  async markNewCardsViewed() {
+    return this.request('/new-cards/viewed', { method: 'POST' });
+  }
+
+  async dismissNewCard(name, dismissed = true) {
+    return this.request('/new-cards/dismiss', { method: 'POST', body: JSON.stringify({ name, dismissed }) });
+  }
+
+  async muteNewCardDeck(deckId, muted = true) {
+    return this.request('/new-cards/mute', { method: 'POST', body: JSON.stringify({ deckId, muted }) });
+  }
+
+  async addNewCardToDeck(deckId, name, board = 'maybeboard') {
+    return this.request('/new-cards/add', { method: 'POST', body: JSON.stringify({ deckId, name, board }) });
+  }
 }
 
 export default new ApiClient();

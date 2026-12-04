@@ -5,6 +5,8 @@
  * browser, so a refresh in the middle of a shop keeps your place.
  */
 import api from '../services/api.js';
+import { priceHistoryApi } from '../services/priceHistoryApi.js';
+import '../styles/prices.css';
 import { formatMana, showToast, popover, openDrawer, copyText, confirmDialog } from '../utils/ui.js';
 import { compileQuery } from '../utils/cardQuery.js';
 import { buildList, groupItems, deckMissingCounts, listText, underCap, binderGroups, GROUPINGS, SET_ORDERS } from '../utils/shopping.js';
@@ -26,6 +28,7 @@ const DEFAULT_PREFS = {
 };
 
 let data = null;
+let signals = {}; // card_id -> buy signal
 let loading = null;
 let stale = true;
 let prefs = { ...DEFAULT_PREFS, ...readStore(PREFS_KEY, {}) };
@@ -146,6 +149,17 @@ export function setupShopping() {
 
 const isVisible = () => !document.getElementById('shopping-page').classList.contains('hidden');
 
+/**
+ * The cards still to buy as the page shows them (picked decks, filters, price cap), minus the
+ * ones checked off. The cart split reads this.
+ */
+export function shoppingSelection() {
+  return {
+    items: current.groups.flatMap((g) => g.items).filter((i) => !checked.has(i.key)),
+    decks: current.selected ? current.selected.size : 0,
+  };
+}
+
 async function load() {
   if (loading) return loading;
   const list = document.getElementById('shop-list');
@@ -156,6 +170,7 @@ async function load() {
       data = await api.getShoppingList();
       stale = false;
       render();
+      loadSignals(data);
     } catch (error) {
       list.innerHTML = `<div class="grid-message"><i class="ph ph-warning"></i><h3>Couldn't load your shopping list</h3><p>${esc(error.message)}</p></div>`;
     } finally {
@@ -164,6 +179,28 @@ async function load() {
     }
   })();
   return loading;
+}
+
+// Buy signals from price history, fetched after the list shows so they never hold it up
+async function loadSignals(list) {
+  const ids = [...new Set((list.cards || []).map((c) => c.card_id))];
+  if (!ids.length) return;
+  try {
+    const { signals: result } = await priceHistoryApi.signals(ids);
+    if (data !== list) return;
+    signals = result || {};
+    render();
+  } catch {
+    // No history yet, or the server is busy: the list works without badges
+  }
+}
+
+function signalBadge(item) {
+  const s = item.signal;
+  if (!s || s.kind === 'steady') return '';
+  const icon = s.kind === 'rising' ? 'ph-trend-up' : 'ph-trend-down';
+  const detail = `Cheapest copy ${money(s.price / 100)}; 90-day range ${money(s.low / 100)} to ${money(s.high / 100)}`;
+  return `<span class="buy-signal" data-kind="${s.kind}" title="${esc(detail)}"><i class="ph ${icon}"></i>${esc(s.label)}</span>`;
 }
 
 function selectedDecks() {
@@ -188,6 +225,7 @@ function render() {
   if (!data) return;
   const selected = selectedDecks();
   const items = buildList(data.cards, selected, prefs);
+  for (const item of items) item.signal = signals[item.card_id] || null;
   const capped = underCap(items, prefs.maxPrice);
   let filtered = capped;
   if (query.trim()) {
@@ -375,6 +413,7 @@ function rowHtml(item, deckNames, binder = null) {
           ${item.rarity ? `<span class="shop-rarity" data-rarity="${esc(item.rarity)}">${esc(item.rarity.charAt(0).toUpperCase())}</span>` : ''}
           ${item.listedSet ? `<span class="shop-listed" title="Your deck lists the ${esc(item.listedSet.toUpperCase())} printing; this binder has the card too">deck has ${esc(item.listedSet.toUpperCase())}</span>` : ''}
           ${otherBinders(item, binder)}
+          ${signalBadge(item)}
           ${ownedNote ? `<span class="shop-owned">${ownedNote}</span>` : ''}
           <span class="shop-decks" title="${esc(decks)}">${esc(decks)}</span>
         </div>

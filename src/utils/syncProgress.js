@@ -9,6 +9,7 @@ export const SYNC_STEPS = [
   { id: 'backup', label: 'Backing up decks and collections', expectedMs: 6_000 },
   { id: 'cards', label: 'Importing cards and sets', expectedMs: 40_000 },
   { id: 'prices', label: 'Importing prices', expectedMs: 16_000 },
+  { id: 'sealed', label: 'Importing sealed products', expectedMs: 3_000 },
   { id: 'restore', label: 'Restoring decks and collections', expectedMs: 3_000 },
   { id: 'finish', label: 'Finishing up', expectedMs: 1_000 },
 ];
@@ -16,7 +17,8 @@ export const SYNC_STEPS = [
 // Time-based progress stops short of full, so a slow step waits rather than claiming to be done.
 const MAX_ESTIMATED_FRACTION = 0.95;
 
-export function createSyncRun(now = Date.now()) {
+/** A new run. Other jobs (the price history backfill) pass their own steps in the same shape. */
+export function createSyncRun(now = Date.now(), steps = SYNC_STEPS) {
   return {
     status: 'running',
     startedAt: now,
@@ -26,9 +28,10 @@ export function createSyncRun(now = Date.now()) {
     error: null,
     failedStep: null,
     summary: null,
-    steps: SYNC_STEPS.map(({ id, label }) => ({
+    steps: steps.map(({ id, label, expectedMs }) => ({
       id,
       label,
+      expectedMs,
       status: 'pending',
       startedAt: null,
       finishedAt: null,
@@ -110,12 +113,14 @@ export function finishSyncRun(run, { succeeded, error = null }, now = Date.now()
 }
 
 const EXPECTED_MS = new Map(SYNC_STEPS.map(({ id, expectedMs }) => [id, expectedMs]));
+// Runs saved before steps carried their own estimate fall back to the sync's
+const expectedMsOf = (step) => step.expectedMs ?? EXPECTED_MS.get(step.id) ?? 1000;
 
 function stepFraction(step, now) {
   if (step.status === 'done' || step.status === 'skipped') return 1;
   if (step.status !== 'active') return 0;
   if (step.total) return Math.min(step.done / step.total, 1);
-  return Math.min((now - step.startedAt) / EXPECTED_MS.get(step.id), MAX_ESTIMATED_FRACTION);
+  return Math.min((now - step.startedAt) / expectedMsOf(step), MAX_ESTIMATED_FRACTION);
 }
 
 /** Overall progress from 0 to 100. */
@@ -125,7 +130,7 @@ export function syncPercent(run, now = Date.now()) {
   let expected = 0;
   let completed = 0;
   for (const step of run.steps) {
-    const weight = EXPECTED_MS.get(step.id);
+    const weight = expectedMsOf(step);
     expected += weight;
     completed += weight * stepFraction(step, now);
   }

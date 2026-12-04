@@ -3,6 +3,11 @@
  * Kept pure so it can be unit tested and shared between the builder and the public share page.
  */
 
+import { frontType, isLand } from '../../../shared/cardRoles.js';
+
+// Moved to shared/cardRoles.js so the server can read cards too
+export { frontType, isLand, tokensMade } from '../../../shared/cardRoles.js';
+
 export const COLORS = ['W', 'U', 'B', 'R', 'G'];
 export const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 
@@ -52,13 +57,7 @@ export function guildOf(colors) {
   return GUILDS.find((g) => colorKey(g.id.split('')) === key)?.id || null;
 }
 
-export function frontType(card) {
-  return (card.type_line || '').split(' // ')[0];
-}
 
-export function isLand(card) {
-  return /\bLand\b/.test(frontType(card));
-}
 
 export function typeBucket(card) {
   const type = frontType(card);
@@ -259,29 +258,6 @@ export function analyzeCube(cards) {
   };
 }
 
-/** "create a 1/1 white Spirit creature token with flying" → "1/1 white Spirit creature with flying" */
-export function tokensMade(card) {
-  const text = (card.oracle_text || '').replace(/\([^)]*\)/g, '');
-  const found = new Set();
-  const add = (desc) => {
-    const clean = desc.replace(/\s+/g, ' ').trim();
-    // "create one or more tokens" talks about tokens in general, not a kind to bring
-    if (!clean || /^(or more|or|and|of|tokens?)\b/i.test(clean)) return;
-    found.add(clean.charAt(0).toUpperCase() + clean.slice(1));
-  };
-  // Longer counts first, so "a number of" isn't read as "a" + "number of"
-  const count = '(?:a number of|that many|twice that many|one or more|that number of|x|an?|one|two|three|four|five|six|seven|eight|nine|ten|\\d+)';
-  const re = new RegExp(`create[sd]?\\s+${count}\\s+(?:tapped\\s+)?(?:and attacking\\s+)?(.+?)\\s+tokens?\\b(?:\\s+(with [^.,;]+?|named [^.,;]+?))?(?=[.,;]|\\s+(?:and|or|that|for|at|in|where|under|equal|attached|instead|until)\\b|$)`, 'gi');
-  for (const m of text.matchAll(re)) {
-    let desc = m[1];
-    if (/^(copy|copies)\b|^(that|those|the|it)\b/i.test(desc) || desc.length > 70) desc = 'Copy of a permanent';
-    add(m[2] ? `${desc} ${m[2]}` : desc);
-  }
-  // "create a Food token or a Treasure token": pick up the second kind too
-  for (const m of text.matchAll(/tokens?\s+or\s+an?\s+([A-Z][\w-]*(?: [A-Z][\w-]*)?)\s+tokens?/g)) add(m[1]);
-  if (/you get an emblem/i.test(text)) add(`Emblem (${card.name})`);
-  return [...found];
-}
 
 // ---- Randomness ------------------------------------------------------------------------------
 

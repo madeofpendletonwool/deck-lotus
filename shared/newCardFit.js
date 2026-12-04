@@ -22,7 +22,8 @@ const MIN_SCORE_CUBE = 4;
 /** Rules-text themes a deck can be built around. */
 export const THEMES = [
   { id: 'counters', label: '+1/+1 counters', re: /\+1\/\+1 counters?/i },
-  { id: 'tokens', label: 'tokens', re: /\bcreates? [^.]*\btokens?\b|\btokens? you control\b/i },
+  // Creature tokens: Treasure, Food and Clue makers are everywhere and aren't a tokens deck
+  { id: 'tokens', label: 'tokens', re: /\bcreates? [^.]*\bcreature tokens?\b|\bcreature tokens? you control\b|\btokens? you control get\b/i },
   { id: 'sacrifice', label: 'sacrifice', re: /\bsacrifices? (?:a|an|another|one or more)\b|whenever [^.]*\bdies\b/i },
   { id: 'graveyard', label: 'graveyard', re: /\bfrom your graveyard\b|\bmills?\b|\bcards? in your graveyard\b/i },
   { id: 'lifegain', label: 'lifegain', re: /\bwhenever you gain life\b|\byou gain \d+ life\b|\blifelink\b/i },
@@ -33,7 +34,6 @@ export const THEMES = [
   { id: 'landfall', label: 'landfall', re: /\blandfall\b|\bwhenever a land (?:you control )?enters\b/i },
   { id: 'proliferate', label: 'proliferate', re: /\bproliferate\b|\bcounters? on (?:target|each)\b/i },
   { id: 'draw', label: 'card draw payoffs', re: /\bwhenever you draw\b|\bsecond card each turn\b/i },
-  { id: 'attack', label: 'attack triggers', re: /\bwhenever [^.]*\battacks?\b/i },
 ];
 
 // Keywords too common or too incidental to call a theme
@@ -59,7 +59,14 @@ export function deckProfile(deck, cards) {
   const settings = typeof deck.settings === 'string' ? safeJson(deck.settings) : deck.settings || {};
   const rules = deck.format ? resolveRules(deck.format, settings || {}) : null;
   const isCube = isCubeFormat(deck.format);
-  const identity = deckIdentity(main, rules);
+  // A commander deck goes by its commander's identity. Without one marked, or for other formats,
+  // the deck's colors are those of its nonland mainboard: lands like triomes and sideboard
+  // splashes would otherwise make most decks look five-color.
+  let identity = deckIdentity(main, rules);
+  if (!rules?.commander || !identity.colors) {
+    const core = main.filter((c) => boardOf(c) === 'mainboard' && !isLand(c) && !c.is_commander);
+    identity = deckIdentity(core.length ? core : main, null);
+  }
   const spells = main.filter((c) => !isBasicLand(c));
   const nonland = spells.filter((c) => !isLand(c));
   const nonlandCount = nonland.reduce((n, c) => n + qtyOf(c), 0);
@@ -205,7 +212,8 @@ export function scoreCard(card, profile) {
   if (!specific) return null;
 
   // Roles the deck already leans on, best supported first
-  const cardRoles = [...detectRoles(card)].filter((r) => r !== 'threat' && (profile.roles.get(r) || 0) >= 3);
+  const restated = new Set(reasons.filter((r) => r.kind === 'theme').map((r) => ROLE_FOR_THEME[THEMES.find((t) => t.label === r.label)?.id]));
+  const cardRoles = [...detectRoles(card)].filter((r) => r !== 'threat' && !restated.has(r) && (profile.roles.get(r) || 0) >= 3);
   cardRoles.sort((a, b) => (profile.roles.get(b) || 0) - (profile.roles.get(a) || 0));
   if (cardRoles.length) {
     reasons.push({ kind: 'role', label: ROLE_LABELS[cardRoles[0]] || cardRoles[0] });
@@ -215,6 +223,9 @@ export function scoreCard(card, profile) {
   if (score < (profile.isCube ? MIN_SCORE_CUBE : MIN_SCORE)) return null;
   return { score, reasons, summary: fitSummary(reasons, profile) };
 }
+
+// Roles that say the same thing as a theme, so a reason isn't listed twice
+const ROLE_FOR_THEME = { tokens: 'tokens', sacrifice: 'sac-outlet', graveyard: 'recursion' };
 
 const ROLE_LABELS = {
   removal: 'removal', sweeper: 'sweeper', counter: 'counterspell', discard: 'discard', 'graveyard-hate': 'graveyard hate',

@@ -87,3 +87,21 @@ test('matchNewCards groups fits per card, best first, and caps each deck', () =>
 test('fitSummary without a tribe', () => {
   assert.equal(fitSummary([{ kind: 'theme', label: 'tokens' }, { kind: 'role', label: 'ramp' }], { name: 'Deck' }), 'Tokens, ramp: fits Deck');
 });
+
+test('lands and sideboard splashes do not widen a deck\'s colors; Treasure makers are not a tokens deck', () => {
+  const cards = [card('Raugrin Triome', { type_line: 'Land — Island Mountain Plains', subtypes: 'Island, Mountain, Plains', color_identity: 'R, U, W' })];
+  for (let i = 0; i < 10; i++) cards.push(card(`Treasure ${i}`, { type_line: 'Sorcery', subtypes: '', color_identity: 'R', oracle_text: 'Create a Treasure token.' }));
+  for (let i = 0; i < 10; i++) cards.push(card(`Blue ${i}`, { type_line: 'Instant', subtypes: '', color_identity: 'U', oracle_text: 'Draw a card.' }));
+  cards.push(card('Side Green', { board_type: 'sideboard', type_line: 'Instant', subtypes: '', color_identity: 'G' }));
+  const p = deckProfile({ id: 5, name: 'Izzet', format: 'modern' }, cards);
+  assert.deepEqual(p.colors, ['U', 'R']);
+  assert.ok(!p.themes.some((t) => t.id === 'tokens'));
+});
+
+test('a commander deck with no commander marked falls back to the colors it plays', () => {
+  const cards = [];
+  for (let i = 0; i < 20; i++) cards.push(card(`Goblin ${i}`));
+  const p = deckProfile({ id: 6, name: 'No Commander', format: 'commander' }, cards);
+  assert.deepEqual(p.colors, ['R']);
+  assert.equal(scoreCard(card('Blue Goblin', { color_identity: 'U' }), p), null);
+});

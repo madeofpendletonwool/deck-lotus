@@ -9,6 +9,7 @@ import { setupPrint } from './components/print.js';
 import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
+import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
@@ -17,10 +18,14 @@ const PAGE_TITLES = {
   cards: 'Browse Cards',
   shopping: 'Shopping',
   inventory: 'Inventory',
+  sealed: 'Sealed',
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
 };
+
+// Pages without their own nav link light up their parent's
+const NAV_PARENT = { sealed: 'inventory' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
@@ -142,7 +147,7 @@ class App {
       page.classList.remove('hidden');
     }
 
-    this.setActiveNav(pageName);
+    this.setActiveNav(NAV_PARENT[pageName] || pageName);
     document.title = `${PAGE_TITLES[pageName]} · Deck Lotus`;
     window.scrollTo(0, 0);
 
@@ -186,6 +191,7 @@ class App {
     setupInventory();
     setupSettings();
     setupPriceMonitoring();
+    setupSealed();
     setupSharedDeck();
   }
 }

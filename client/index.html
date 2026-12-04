@@ -679,6 +679,10 @@
             <!-- Inventory Page -->
             <div id="inventory-page" class="page hidden">
                 <div class="page-header inv-header">
+                    <div class="seg collection-switch" aria-label="Collection">
+                        <a href="/inventory" class="seg-btn active" aria-current="page">Cards</a>
+                        <a href="/sealed" class="seg-btn" data-sealed-link>Sealed</a>
+                    </div>
                     <h2>Inventory</h2>
                     <div class="inventory-quick-add">
                         <div class="quick-add-wrapper">
@@ -776,6 +780,9 @@
                     <div id="bulk-add-result" class="hidden" style="margin-top: 1rem; padding: 1rem; background: var(--bg-tertiary); border-radius: 0.5rem;"></div>
                 </div>
             </div>
+
+            <!-- Sealed product (Collection → Sealed), rendered by components/sealed.js -->
+            <div id="sealed-page" class="page hidden"></div>
 
             <!-- Print Page: proxy sheets as a PDF, built in the browser -->
             <div id="print-page" class="page hidden">
@@ -1025,6 +1032,17 @@
                             role="radiogroup"
                             aria-label="Theme"
                         ></div>
+                    </section>
+
+                    <section id="features-section" class="settings-section">
+                        <h3>Features</h3>
+                        <label class="feature-toggle">
+                            <input type="checkbox" id="feature-sealed-value" />
+                            <span>
+                                <strong>Count sealed product in collection value</strong>
+                                <small>Adds what your sealed product is worth to the Value on the Inventory page.</small>
+                            </span>
+                        </label>
                     </section>
 
                     <section id="database-section" class="settings-section">

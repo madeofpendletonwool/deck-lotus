@@ -127,12 +127,13 @@ function ownJob(userId, jobId) {
 
 function summarize(job) {
   const counts = { matched: 0, ambiguous: 0, unmatched: 0, skipped: job.skipped.length };
-  let copies = 0;
+  const copiesBy = { matched: 0, ambiguous: 0, unmatched: 0 };
   for (const r of job.rows) {
-    if (r.status) counts[r.status]++;
-    if (r.status && r.status !== 'unmatched') copies += r.quantity;
+    if (!r.status) continue;
+    counts[r.status]++;
+    copiesBy[r.status] += r.quantity;
   }
-  return { rows: job.rows.length, copies, ...counts };
+  return { rows: job.rows.length, copies: copiesBy.matched + copiesBy.ambiguous, ...counts, copiesByStatus: copiesBy };
 }
 
 function jobView(job) {

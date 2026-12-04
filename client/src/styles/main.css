@@ -6277,6 +6277,7 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 
 .ev-int-thin { opacity: 0.45; }
 .pl-thin th, .pl-thin td.num { color: var(--text-muted); }
+.pl-stats .an-sub, .hist-shape .an-sub { min-width: 0; overflow-x: auto; }
 .pl-entry { padding: var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .pl-entry.editing { border-color: var(--primary); }
 .pl-entry h3 .btn { margin-left: auto; }

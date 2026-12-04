@@ -10,6 +10,8 @@ import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupBrew } from './components/brew.js';
+import { setupIntelSettings, loadIntelFeatures } from './components/intelSettings.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -18,13 +20,14 @@ const PAGE_TITLES = {
   shopping: 'Shopping',
   inventory: 'Inventory',
   print: 'Print proxies',
+  brew: 'Brew',
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
 };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
-  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
+  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|combos|upgrades))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
   const page = pathname.replace(/^\/|\/$/g, '');
@@ -87,6 +90,7 @@ class App {
     document.getElementById('auth-page').classList.add('hidden');
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
+    await loadIntelFeatures();
     this.route();
   }
 
@@ -187,6 +191,8 @@ class App {
     setupSettings();
     setupPriceMonitoring();
     setupSharedDeck();
+    setupBrew();
+    setupIntelSettings();
   }
 }
 

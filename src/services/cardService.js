@@ -1,5 +1,6 @@
 import db from '../db/connection.js';
 import { releaseExcessCopies } from './ownershipService.js';
+import { setPrintingTotal } from '../db/stacks.js';
 import { NORMAL_PRICE_SQL, FOIL_PRICE_SQL, ETCHED_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 
 /**
@@ -556,12 +557,16 @@ export function getCardOwnershipStatus(userId, cardId) {
  */
 export function getCardOwnedPrintings(userId, cardId) {
   return db.all(
-    `SELECT op.*, p.set_code, p.collector_number, p.rarity, p.image_url,
+    // One row per printing and finish, adding up its stacks (condition, language, location)
+    `SELECT MIN(op.id) as id, op.user_id, op.printing_id, SUM(op.quantity) as quantity, op.finish,
+            MIN(op.created_at) as created_at, MAX(op.updated_at) as updated_at,
+            p.set_code, p.collector_number, p.rarity, p.image_url,
             s.name as set_name
      FROM owned_printings op
      JOIN printings p ON op.printing_id = p.id
      LEFT JOIN sets s ON p.set_code = s.code
      WHERE op.user_id = ? AND p.card_id = ?
+     GROUP BY op.printing_id, op.finish
      ORDER BY p.set_code, p.collector_number, op.finish DESC`,
     [userId, cardId]
   );
@@ -627,25 +632,8 @@ export function setOwnedPrintingQuantity(userId, printingId, quantity, finish = 
     return { success: true, message: 'Printing removed from collection' };
   }
 
-  // Check if already exists
-  const existing = db.get(
-    `SELECT id FROM owned_printings WHERE user_id = ? AND printing_id = ? AND finish = ?`,
-    [userId, printingId, finish]
-  );
-
-  if (existing) {
-    // Update quantity
-    db.run(
-      `UPDATE owned_printings SET quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [quantity, existing.id]
-    );
-  } else {
-    // Insert new
-    db.run(
-      `INSERT INTO owned_printings (user_id, printing_id, quantity, finish) VALUES (?, ?, ?, ?)`,
-      [userId, printingId, quantity, finish]
-    );
-  }
+  // More copies go on the default stack; fewer come off unsorted copies first (src/db/stacks.js)
+  setPrintingTotal(db, userId, printingId, finish, quantity);
 
   // Ensure owned_cards is marked as owned
   db.run(

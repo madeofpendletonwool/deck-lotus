@@ -14,6 +14,8 @@ import { setupExchange } from './components/exchange.js';
 import { setupSetCompletion } from './components/setCompletion.js';
 import { setupLending } from './components/lendDialog.js';
 import { setupExchangeSettings } from './components/exchangeSettings.js';
+import { setupValuePage } from './components/valuePage.js';
+import { setupCopyDetails } from './components/copyDetails.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -26,7 +28,13 @@ const PAGE_TITLES = {
   sets: 'Sets',
   exchange: 'Trade',
   settings: 'Settings',
+  value: 'Collection value',
+  'inventory-locations': 'Storage locations',
+  'pull-list': 'Pull list',
 };
+
+// Pages that live under another nav entry
+const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
@@ -36,6 +44,8 @@ function parseRoute(pathname) {
   // Pages with their own sub-paths: /sets/DMU, /exchange/loans
   const sub = pathname.match(/^\/(sets|exchange)\/[^/]+\/?$/);
   if (sub) return { page: sub[1], deckId: null };
+  if (/^\/inventory\/value\/?$/.test(pathname)) return { page: 'value', deckId: null };
+  if (/^\/inventory\/locations\/?$/.test(pathname)) return { page: 'inventory-locations', deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -152,7 +162,7 @@ class App {
       page.classList.remove('hidden');
     }
 
-    this.setActiveNav(pageName);
+    this.setActiveNav(NAV_PARENT[pageName] || pageName);
     document.title = `${PAGE_TITLES[pageName]} · Deck Lotus`;
     window.scrollTo(0, 0);
 
@@ -196,11 +206,13 @@ class App {
     setupInventory();
     setupSettings();
     setupPriceMonitoring();
+    setupValuePage();
     setupSharedDeck();
     setupExchange();
     setupSetCompletion();
     setupLending();
     setupExchangeSettings();
+    setupCopyDetails();
   }
 }
 

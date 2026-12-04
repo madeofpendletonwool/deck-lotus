@@ -10,6 +10,7 @@ import { openLendDialog } from './lendDialog.js';
 import api from '../services/api.js';
 import { formatMana, showToast, popover } from '../utils/ui.js';
 import { uniquePrintings, sortPrintings, printingMatches, formatPrice } from '../utils/printings.js';
+import { mountCardPrices } from './cardPrices.js';
 
 const MODAL_ID = 'card-detail-modal';
 
@@ -328,6 +329,7 @@ function tabsList() {
   return [
     ['collection', 'Collection', copies || null],
     ['printings', 'Printings', state.printings.length],
+    ['prices', 'Prices', null],
     ['legality', 'Legality', null],
     card.rulings?.length && ['rulings', 'Rulings', card.rulings.length],
     card.relatedCards?.length && ['related', 'Related', card.relatedCards.length],
@@ -350,12 +352,14 @@ function renderPanel() {
   const renderers = {
     collection: collectionPanel,
     printings: printingsPanel,
+    prices: () => '',
     legality: legalityPanel,
     rulings: rulingsPanel,
     related: relatedPanel,
     languages: languagesPanel,
   };
   el.innerHTML = (renderers[state.tab] || collectionPanel)();
+  if (state.tab === 'prices') mountCardPrices(el, state.card.id, selectedPrinting()?.id);
   if (state.tab === 'printings') {
     const input = el.querySelector('.cd-filter');
     if (input && state.focusFilter) {
@@ -578,6 +582,7 @@ function selectPrinting(id) {
   renderImage();
   renderPrinting();
   root().querySelectorAll('.cd-print-row').forEach((row) => row.classList.toggle('is-selected', Number(row.dataset.printingId) === id));
+  if (state.tab === 'prices' && part('panel')) mountCardPrices(part('panel'), state.card.id, id);
 }
 
 function flip() {
@@ -772,6 +777,11 @@ function bindEvents(el) {
       default:
         break;
     }
+  });
+
+  // A printing picked in the Prices tab's comparison
+  el.addEventListener('cp-select', (e) => {
+    if (state) selectPrinting(e.detail.printingId);
   });
 
   el.addEventListener('input', (e) => {

@@ -24,6 +24,9 @@ import exchangeRoutes from './routes/exchange.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
 import { setupLoanReminders } from './services/loanService.js';
+import priceHistoryRoutes from './routes/priceHistory.js';
+import copiesRoutes from './routes/copies.js';
+import { setupPriceHistory } from './services/priceHistoryService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -94,6 +97,8 @@ app.use('/api/price-monitoring', priceMonitoringRoutes);
 app.use('/api/manapool', manapoolRoutes);
 app.use('/api/formats', formatRoutes);
 app.use('/api/exchange', exchangeRoutes);
+app.use('/api/price-history', priceHistoryRoutes);
+app.use('/api/copies', copiesRoutes);
 app.use('/api/admin', adminRoutes);
 
 // SPA catch-all route (MUST be last)
@@ -231,6 +236,7 @@ async function start() {
     setupDailySync();
     setupPriceMonitoringSchedule();
     setupLoanReminders();
+    setupPriceHistory();
 
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`\n🚀 Deck Lotus server running on port ${PORT}`);

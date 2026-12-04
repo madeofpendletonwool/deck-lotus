@@ -10,6 +10,7 @@ import db from '../db/connection.js';
 import { BOARD_SQL } from '../db/ownership.js';
 import { releaseExcessCopies } from './ownershipService.js';
 import { bulkAddToInventory } from './inventoryService.js';
+import { removeCopies } from '../db/stacks.js';
 import { FINISHES } from '../../shared/exchange.js';
 
 export const badRequest = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -85,26 +86,17 @@ export function holdingsLost(before, after) {
 }
 
 /**
- * Take copies of one (printing, finish) out of the collection, smallest rows first, and let decks
+ * Take copies of one (printing, finish) out of the collection, and let decks
  * give back copies that are gone. Copies on loan can't be removed: they aren't here.
+ * Copies come off stacks in the order db/stacks.js uses (default stack first, then unsorted).
  */
 export function removeOwnedCopies(userId, printing, finish, quantity) {
   const onHand = ownedOf(userId, printing.id, finish) - lentOf(userId, printing.uuid, finish);
   if (quantity > onHand) {
     throw badRequest(`You only have ${Math.max(0, onHand)} ${finish === 'nonfoil' ? '' : `${finish} `}${printing.name} (${printing.set_code}) on hand`);
   }
-  let left = quantity;
-  const rows = db.all(
-    `SELECT id, quantity FROM owned_printings WHERE user_id = ? AND printing_id = ? AND finish = ? ORDER BY quantity, id`,
-    [userId, printing.id, finish]
-  );
-  for (const r of rows) {
-    if (!left) break;
-    const take = Math.min(r.quantity, left);
-    if (take === r.quantity) db.run(`DELETE FROM owned_printings WHERE id = ?`, [r.id]);
-    else db.run(`UPDATE owned_printings SET quantity = quantity - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [take, r.id]);
-    left -= take;
-  }
+  // Stacks give up copies in the usual order (default stack, unsorted, newest), see db/stacks.js
+  removeCopies(db, userId, printing.id, finish, quantity);
   // owned_cards is the card-level "do I own this" flag other queries still read
   const still = db.get(
     `SELECT 1 FROM owned_printings op JOIN printings p ON p.id = op.printing_id WHERE op.user_id = ? AND p.card_id = ? LIMIT 1`,

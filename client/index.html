@@ -333,6 +333,10 @@
                             <i class="ph ph-upload btn-icon"></i>
                             <span class="btn-text">Import Deck</span>
                         </button>
+                        <a href="/play" id="play-stats-btn" class="btn btn-ghost" data-nav-link>
+                            <i class="ph ph-trophy btn-icon"></i>
+                            <span class="btn-text">Play stats</span>
+                        </a>
                         <button id="new-cube-btn" class="btn btn-ghost">
                             <i class="ph ph-cube btn-icon"></i>
                             <span class="btn-text">New Cube</span>
@@ -361,6 +365,15 @@
                 <div id="decks-list" class="decks-grid"></div>
             </div>
 
+            <!-- Play page: every deck's record, dusty decks, the playgroup -->
+            <div id="play-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Play stats</h2>
+                    <a href="/decks" class="btn btn-ghost" data-nav-link><i class="ph ph-arrow-left btn-icon"></i><span class="btn-text">My Decks</span></a>
+                </div>
+                <div id="play-content" class="play-content"></div>
+            </div>
+
             <!-- Deck Builder Page -->
             <div id="deck-builder-page" class="page hidden">
                 <div class="deck-builder">
@@ -384,6 +397,10 @@
                             <button id="share-deck-btn" class="btn btn-ghost">
                                 <i class="ph ph-share-network btn-icon"></i>
                                 <span class="btn-text">Share</span>
+                            </button>
+                            <button id="save-version-btn-header" class="btn btn-ghost" title="Save the list as a named version">
+                                <i class="ph ph-bookmark-simple btn-icon"></i>
+                                <span class="btn-text">Save version</span>
                             </button>
                             <button id="tokens-deck-btn-header" class="btn btn-ghost" title="Tokens and emblems this deck needs">
                                 <i class="ph ph-circles-four btn-icon"></i>
@@ -437,12 +454,16 @@
                             <button class="deck-view-btn" data-deck-view="analysis" role="tab" aria-selected="false"><i class="ph ph-chart-line-up"></i> Analysis</button>
                             <button class="deck-view-btn" data-deck-view="playtest" role="tab" aria-selected="false"><i class="ph ph-cards-three"></i> Playtest</button>
                             <button class="deck-view-btn" data-deck-view="collection" role="tab" aria-selected="false"><i class="ph ph-books"></i> Collection</button>
+                            <button class="deck-view-btn" data-deck-view="history" role="tab" aria-selected="false"><i class="ph ph-clock-counter-clockwise"></i> History</button>
+                            <button class="deck-view-btn" data-deck-view="games" role="tab" aria-selected="false"><i class="ph ph-trophy"></i> Games</button>
                             <button class="deck-view-btn intel-only" data-deck-view="combos" role="tab" aria-selected="false"><i class="ph ph-lightning"></i> Combos</button>
                             <button class="deck-view-btn intel-only" data-deck-view="upgrades" role="tab" aria-selected="false"><i class="ph ph-trend-up"></i> Upgrades</button>
                         </div>
                     </nav>
                     <div id="deck-view" class="deck-view hidden"></div>
                     <div id="deck-collection-view" class="deck-view hidden"></div>
+                    <div id="deck-history-view" class="deck-view hidden"></div>
+                    <div id="deck-games-view" class="deck-view hidden"></div>
                     <div id="deck-combos-view" class="deck-view hidden"></div>
                     <div id="deck-upgrades-view" class="deck-view hidden"></div>
 

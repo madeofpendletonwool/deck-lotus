@@ -730,6 +730,44 @@ class ApiClient {
     });
   }
 
+  // ---- Deck history and play logs ----
+
+  async renameDeckVersion(deckId, versionId, name) {
+    return this.request(`/decks/${deckId}/versions/${versionId}`, { method: 'PUT', body: JSON.stringify({ name }) });
+  }
+
+  async compareDeckVersions(deckId, from, to = 'now') {
+    return this.request(`/decks/${deckId}/versions/compare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  }
+
+  async restoreDeckVersion(deckId, versionId) {
+    return this.request(`/decks/${deckId}/versions/${versionId}/restore`, { method: 'POST' });
+  }
+
+  async getDeckGames(deckId) {
+    return this.request(`/decks/${deckId}/games`);
+  }
+
+  async createDeckGame(deckId, body) {
+    return this.request(`/decks/${deckId}/games`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateDeckGame(deckId, gameId, body) {
+    return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async deleteDeckGame(deckId, gameId) {
+    return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'DELETE' });
+  }
+
+  async getAllGames() {
+    return this.request('/play/games');
+  }
+
+  async suggestOpponents(q, kind = 'deck', { signal } = {}) {
+    return this.request(`/play/suggest?q=${encodeURIComponent(q)}&kind=${kind}`, { signal });
+  }
+
   // ---- Deck intelligence: combos, upgrades, build from your collection ----
 
   async getIntelFeatures() {

@@ -11,6 +11,8 @@ import { setupCubeTools, setCubeMode, renderCubeBoard, refreshCube, cubeViewShow
 import { DeckTools } from './deckAnalysis.js';
 import { setupPrintingOptimizer } from './printingOptimizer.js';
 import { DeckCollection } from './deckCollection.js';
+import { DeckHistory, promptSaveVersion } from './deckHistory.js';
+import { PlayLog } from './playLog.js';
 import { DeckCombos } from './combos.js';
 import { DeckUpgrades } from './deckUpgrades.js';
 import { intelEnabled } from './intelSettings.js';
@@ -33,6 +35,8 @@ let exampleHand = []; // Current example hand
 let deckView = 'build'; // 'build' | 'analysis' | 'playtest' | 'collection' (decks that aren't cubes)
 let deckTools = null; // Analysis and playtest views
 let deckCollection = null; // The deck against your collection
+let deckHistory = null; // Versions, diffs and the change timeline
+let playLog = null; // Games played with the deck
 let deckCombos = null; // Combos in the deck or cube, and one card away
 let deckUpgrades = null; // Budget upgrades
 let activeTab = 'mainboard'; // Track which tab is currently active ('mainboard', 'sideboard', or 'maybeboard')
@@ -216,6 +220,25 @@ export function setupDeckBuilder() {
     showCard: (card) => card.card_id && showCardDetail(card.card_id),
     preview: (src, e) => showCardPreview(src, e),
     hidePreview: () => hideCardPreview(),
+  });
+  // History: saved versions, diffs, restore and the change timeline
+  deckHistory = new DeckHistory({
+    container: document.getElementById('deck-history-view'),
+    getDeck: () => currentDeck,
+    getDeckId: () => currentDeckId,
+    reload: () => refreshDeck(),
+    preview: (src, e) => showCardPreview(src, e),
+    hidePreview: () => hideCardPreview(),
+  });
+  // Games: the play log and how the deck does
+  playLog = new PlayLog({
+    container: document.getElementById('deck-games-view'),
+    getDeck: () => currentDeck,
+    getDeckId: () => currentDeckId,
+    onVersionsChanged: () => deckHistory.reset(),
+  });
+  document.getElementById('save-version-btn-header').addEventListener('click', (e) => {
+    if (currentDeckId) promptSaveVersion(e.currentTarget, currentDeckId, () => deckHistory.refresh());
   });
   // Combos (decks and cubes) and budget upgrades
   const addIntelCard = async (printingId, board) => {
@@ -564,6 +587,8 @@ async function loadDeck(deckId) {
     exampleHand = [];
     deckTools.reset();
     deckCollection.reset();
+    deckHistory.reset();
+    playLog.reset();
     deckCombos.reset();
     deckUpgrades.reset();
 
@@ -941,6 +966,8 @@ function renderDeckCards() {
     refreshCube();
     deckCombos.refresh(); // Only fetches when the cube's Combos tab is open
   } else if (deckView === 'collection') deckCollection.refresh();
+  else if (deckView === 'history') deckHistory.refresh();
+  else if (deckView === 'games') playLog.refresh();
   else if (deckView === 'combos') deckCombos.refresh();
   else if (deckView === 'upgrades') deckUpgrades.refresh();
   else if (deckView !== 'build') deckTools.refresh();
@@ -978,7 +1005,7 @@ function applyFormatMode() {
   applyDeckView();
 }
 
-const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'combos', 'upgrades'];
+const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'history', 'games', 'combos', 'upgrades'];
 
 /** Switch between Build, Analysis, Playtest and Collection, keeping the URL in step. */
 function setDeckView(view, { push = true } = {}) {
@@ -1004,11 +1031,15 @@ function applyDeckView() {
   const tools = view === 'analysis' || view === 'playtest';
   document.getElementById('deck-view').classList.toggle('hidden', !tools);
   document.getElementById('deck-collection-view').classList.toggle('hidden', view !== 'collection');
+  document.getElementById('deck-history-view').classList.toggle('hidden', view !== 'history');
+  document.getElementById('deck-games-view').classList.toggle('hidden', view !== 'games');
   if (!cube) document.querySelector('#deck-builder-page .deck-builder-content').classList.toggle('hidden', panel);
   document.querySelector('#deck-builder-page .example-hand-section').classList.toggle('hidden', panel);
   hideCardPreview();
   deckTools.show(tools ? view : null);
   deckCollection.show(view === 'collection');
+  deckHistory.show(view === 'history');
+  playLog.show(view === 'games');
   if (!cube) {
     document.getElementById('deck-combos-view').classList.toggle('hidden', view !== 'combos');
     deckCombos.show(view === 'combos');

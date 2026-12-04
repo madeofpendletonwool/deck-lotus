@@ -19,10 +19,11 @@ function apply() {
 function render() {
   const box = document.getElementById('intel-feature-settings');
   if (!box) return;
+  box.className = 'feature-toggles';
   box.innerHTML = `<label class="feature-toggle">
     <input type="checkbox" data-intel-toggle${enabled ? ' checked' : ''}>
-    <span><strong>Combos, upgrades and Brew</strong><br>
-    <span class="muted">Combo checks for decks, cubes and your collection, budget upgrade suggestions, and building decks from your collection. Combo data is downloaded once from Commander Spellbook (about 33 MB) and matched here; upgrade suggestions and average decks are fetched from EDHREC when you open them.</span></span>
+    <span class="feature-toggle-text"><strong>Combos, upgrades and Brew</strong>
+    <span>Combo checks for decks, cubes and your collection, budget upgrade suggestions, and building decks from your collection. Combo data is downloaded once from Commander Spellbook (about 33 MB) and matched here; upgrade suggestions and average decks are fetched from EDHREC when you open them.</span></span>
   </label>`;
 }
 

@@ -9,6 +9,7 @@ import { setupPrint } from './components/print.js';
 import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
+import { setupPlayPage } from './components/playPage.js';
 import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { setupBrew } from './components/brew.js';
@@ -36,6 +37,7 @@ const PAGE_TITLES = {
   sets: 'Sets',
   exchange: 'Trade',
   settings: 'Settings',
+  play: 'Play stats',
   value: 'Collection value',
   'inventory-locations': 'Storage locations',
   'pull-list': 'Pull list',
@@ -46,7 +48,7 @@ const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sea
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
-  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|combos|upgrades))?\/?$/);
+  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|combos|upgrades))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
   // Pages with their own sub-paths: /sets/DMU, /exchange/loans
@@ -194,6 +196,14 @@ class App {
       if (api.token) this.route();
     });
 
+    // In-page links to app routes (e.g. Play stats on My Decks) navigate without a reload
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest?.('a[data-nav-link]');
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      this.navigate(link.getAttribute('href'));
+    });
+
     window.addEventListener('navigate', (e) => {
       this.navigate(e.detail.path, e.detail);
     });
@@ -219,6 +229,7 @@ class App {
     setupSealed();
     setupValuePage();
     setupSharedDeck();
+    setupPlayPage();
     setupBrew();
     setupIntelSettings();
     setupCartSplit();

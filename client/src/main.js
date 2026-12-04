@@ -10,6 +10,7 @@ import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupCopyDetails } from './components/copyDetails.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -20,12 +21,18 @@ const PAGE_TITLES = {
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
+  'inventory-locations': 'Storage locations',
+  'inventory-value': 'Collection value',
+  'pull-list': 'Pull list',
 };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
   const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
+
+  const inventorySub = pathname.match(/^\/inventory\/(locations|value)\/?$/);
+  if (inventorySub) return { page: `inventory-${inventorySub[1]}`, deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -187,6 +194,7 @@ class App {
     setupSettings();
     setupPriceMonitoring();
     setupSharedDeck();
+    setupCopyDetails();
   }
 }
 

@@ -12,6 +12,8 @@ import { lineChart, sparkline, barChart } from '../utils/charts.js';
 import { formatMoney, formatPct, formatDay } from '../utils/chartMath.js';
 import { changeOver } from '../../../shared/priceHistory.js';
 import { showCardDetail } from './cardDetail.js';
+import { loadCostReport } from './collectionValue.js';
+import { loadCopyFeatures, copyFeatures } from '../utils/copyFeatures.js';
 import '../styles/prices.css';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,6 +34,7 @@ function shell() {
       <div class="seg val-tabs" role="tablist" aria-label="View">
         <button type="button" class="seg-btn" role="tab" data-val-tab="collection">My collection</button>
         <button type="button" class="seg-btn" role="tab" data-val-tab="market">Market movers</button>
+        <button type="button" class="seg-btn hidden" role="tab" data-val-tab="cost">Cost &amp; gains</button>
       </div>
       <a href="/inventory" class="btn btn-ghost btn-sm" data-val-nav><i class="ph ph-arrow-left"></i> Inventory</a>
     </div>
@@ -46,6 +49,10 @@ function destroyCharts() {
 }
 
 function setTabs() {
+  // Cost & gains needs purchase prices (an optional copy detail feature)
+  const costOn = !!copyFeatures().trackPurchasePrice;
+  if (!costOn && state.tab === 'cost') state.tab = 'collection';
+  page().querySelector('[data-val-tab="cost"]')?.classList.toggle('hidden', !costOn);
   page().querySelectorAll('[data-val-tab]').forEach((b) => {
     const on = b.dataset.valTab === state.tab;
     b.classList.toggle('active', on);
@@ -59,7 +66,10 @@ async function load() {
   setTabs();
   body().innerHTML = '<div class="val-loading"><div class="spinner"></div></div>';
   try {
-    if (state.tab === 'market') {
+    if (state.tab === 'cost') {
+      body().innerHTML = '<div id="value-body"></div>';
+      await loadCostReport(body().firstElementChild);
+    } else if (state.tab === 'market') {
       const data = await priceHistoryApi.movers(state.market);
       if (seq === loadSeq) renderMarket(data);
     } else {
@@ -259,9 +269,13 @@ function renderMarket(data) {
 // ---------------------------------------------------------------------------------------------
 
 export function setupValuePage() {
-  window.addEventListener('page:value', () => {
+  window.addEventListener('page:value', async () => {
     if (!page().firstElementChild) shell();
+    await loadCopyFeatures().catch(() => {});
     load();
+  });
+  window.addEventListener('copy-features:change', () => {
+    if (page()?.firstElementChild && !page().classList.contains('hidden')) setTabs();
   });
   document.getElementById('inventory-value-link')?.addEventListener('click', (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

@@ -372,6 +372,10 @@
                                 <i class="ph ph-circles-four btn-icon"></i>
                                 <span class="btn-text">Tokens</span>
                             </button>
+                            <button id="pull-list-btn-header" class="btn btn-ghost hidden" title="Where this deck's cards are, to pull them or put them away">
+                                <i class="ph ph-list-checks btn-icon"></i>
+                                <span class="btn-text">Pull list</span>
+                            </button>
                             <button id="print-deck-btn-header" class="btn btn-ghost" title="Print proxies of this deck">
                                 <i class="ph ph-printer btn-icon"></i>
                                 <span class="btn-text">Print</span>
@@ -692,6 +696,15 @@
                             <i class="ph ph-chart-line-up btn-icon"></i>
                             <span class="btn-text">Value</span>
                         </a>
+                        <!-- Copy detail features (hidden unless turned on in Settings) -->
+                        <a id="inv-locations-link" href="/inventory/locations" class="btn btn-ghost hidden" data-nav title="Binders, boxes and deck boxes">
+                            <i class="ph ph-map-pin btn-icon"></i>
+                            <span class="btn-text">Locations</span>
+                        </a>
+                        <button id="inv-export-csv" class="btn btn-ghost hidden" title="Download the cards shown as a CSV">
+                            <i class="ph ph-file-csv btn-icon"></i>
+                            <span class="btn-text">CSV</span>
+                        </button>
                         <button id="inventory-select-toggle" class="btn btn-secondary" title="Select cards to add to a deck or remove">
                             <i class="ph ph-selection btn-icon"></i>
                             <span class="btn-text">Select</span>
@@ -738,6 +751,9 @@
                         <button id="inventory-clear-selection" class="btn btn-sm btn-ghost">Clear</button>
                     </div>
                     <div class="bulk-actions-right">
+                        <button id="inventory-move-selected" class="btn btn-sm btn-secondary hidden">
+                            <i class="ph ph-map-pin"></i> Move to location…
+                        </button>
                         <button id="inventory-add-to-deck" class="btn btn-sm btn-primary">
                             <i class="ph ph-folder-plus"></i> Add to deck
                         </button>
@@ -754,6 +770,32 @@
 
             <!-- Collection value over time (client/src/components/valuePage.js) -->
             <div id="value-page" class="page hidden"></div>
+
+            <!-- Storage locations (copy detail feature) -->
+            <div id="inventory-locations-page" class="page hidden">
+                <div class="page-header">
+                    <a href="/inventory" class="icon-btn" data-nav title="Back to inventory" aria-label="Back to inventory"><i class="ph ph-arrow-left"></i></a>
+                    <h2>Storage locations</h2>
+                    <button id="loc-add-btn" class="btn btn-primary"><i class="ph ph-plus btn-icon"></i><span class="btn-text">Add location</span></button>
+                </div>
+                <div id="locations-body"></div>
+            </div>
+
+            <!-- Pull list / put away for a deck (copy detail feature) -->
+            <div id="pull-list-page" class="page hidden">
+                <div class="page-header pull-header">
+                    <a id="pull-back" href="/decks" class="icon-btn" data-nav title="Back to the deck" aria-label="Back to the deck"><i class="ph ph-arrow-left"></i></a>
+                    <h2 id="pull-title">Pull list</h2>
+                    <div class="pull-actions">
+                        <div class="seg" id="pull-mode" role="group" aria-label="List">
+                            <button type="button" class="seg-btn" data-mode="pull">Pull</button>
+                            <button type="button" class="seg-btn" data-mode="putaway">Put away</button>
+                        </div>
+                        <button id="pull-print" class="btn btn-secondary"><i class="ph ph-printer btn-icon"></i><span class="btn-text">Print</span></button>
+                    </div>
+                </div>
+                <div id="pull-body"></div>
+            </div>
 
             <!-- Bulk Add Modal -->
             <div id="bulk-add-modal" class="modal hidden">
@@ -772,6 +814,7 @@
                             style="font-family: monospace; font-size: 0.875rem; width: 100%;"
                         ></textarea>
                     </div>
+                    <div id="bulk-add-copy-fields"></div>
                     <div id="bulk-add-preview" class="hidden" style="margin-bottom: 1rem;">
                         <h4 style="margin-bottom: 0.5rem;">Preview</h4>
                         <div id="bulk-add-preview-content" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 0.5rem; max-height: 200px; overflow-y: auto;"></div>
@@ -1048,6 +1091,12 @@
                             role="radiogroup"
                             aria-label="Theme"
                         ></div>
+                    </section>
+
+                    <section id="features-section" class="settings-section">
+                        <h3>Features</h3>
+                        <p>Optional extras, off until you turn them on. Turning one off hides it again but keeps what you recorded.</p>
+                        <div id="copy-features-settings" class="feature-toggles"></div>
                     </section>
 
                     <section id="database-section" class="settings-section">

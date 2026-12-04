@@ -42,11 +42,11 @@ export function ownedTotals(conn, userId, cardIds) {
 }
 
 /** The user's deck rows that can hold copies of these cards, in hand-out order. */
-function holdingRows(conn, userId, cardIds) {
+export function holdingRows(conn, userId, cardIds) {
   const out = [];
   for (const ids of chunks(cardIds)) {
     out.push(...conn.prepare(
-      `SELECT dc.id, dc.quantity, dc.owned_quantity, dc.deck_id, d.name AS deck_name, p.card_id, ${BOARD_SQL} AS board_type
+      `SELECT dc.id, dc.quantity, dc.owned_quantity, dc.deck_id, dc.printing_id, d.name AS deck_name, p.card_id, ${BOARD_SQL} AS board_type
        FROM deck_cards dc
        JOIN decks d ON d.id = dc.deck_id
        JOIN printings p ON p.id = dc.printing_id

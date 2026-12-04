@@ -333,13 +333,14 @@ export function getCardHistory(cardId) {
 
 function collectionHoldings(userId) {
   return getDb().prepare(`
-    SELECT op.printing_id, op.finish, op.quantity, p.uuid, p.set_code, p.collector_number, p.rarity, p.image_url,
+    SELECT op.printing_id, op.finish, SUM(op.quantity) AS quantity, p.uuid, p.set_code, p.collector_number, p.rarity, p.image_url,
            c.id AS card_id, c.name, c.colors, s.name AS set_name
     FROM owned_printings op
     JOIN printings p ON p.id = op.printing_id
     JOIN cards c ON c.id = p.card_id
     LEFT JOIN sets s ON s.code = p.set_code
     WHERE op.user_id = ? AND op.quantity > 0
+    GROUP BY op.printing_id, op.finish
   `).all(userId);
 }
 

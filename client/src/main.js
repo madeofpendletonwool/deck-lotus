@@ -11,6 +11,7 @@ import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { setupValuePage } from './components/valuePage.js';
+import { setupCopyDetails } from './components/copyDetails.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -22,10 +23,12 @@ const PAGE_TITLES = {
   'price-monitoring': 'Price Watch',
   settings: 'Settings',
   value: 'Collection value',
+  'inventory-locations': 'Storage locations',
+  'pull-list': 'Pull list',
 };
 
 // Pages that live under another nav entry
-const NAV_PARENT = { value: 'inventory' };
+const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
@@ -33,6 +36,7 @@ function parseRoute(pathname) {
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
   if (/^\/inventory\/value\/?$/.test(pathname)) return { page: 'value', deckId: null };
+  if (/^\/inventory\/locations\/?$/.test(pathname)) return { page: 'inventory-locations', deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -195,6 +199,7 @@ class App {
     setupPriceMonitoring();
     setupValuePage();
     setupSharedDeck();
+    setupCopyDetails();
   }
 }
 

@@ -61,54 +61,30 @@
             <!-- Navigation -->
             <nav id="navbar" class="navbar hidden">
                 <div class="nav-container">
-                    <div class="nav-brand">
+                    <button type="button" id="nav-menu-btn" class="nav-menu-btn" aria-label="Open the menu" aria-controls="nav-drawer" aria-expanded="false">
+                        <i class="ph ph-list"></i>
+                        <span class="nav-menu-dot hidden" id="nav-menu-dot"></span>
+                    </button>
+                    <a href="/decks" class="nav-brand" data-nav-link aria-label="Deck Lotus home">
                         <img src="/decklotus.png" alt="Deck Lotus" class="nav-logo" />
-                    </div>
-                    <div class="nav-links">
-                        <a href="/decks" data-page="decks" class="nav-link active" title="My Decks">
+                    </a>
+                    <!-- The four pages people live on; everything is in the drawer -->
+                    <div class="nav-links nav-quick">
+                        <a href="/decks" data-page="decks" class="nav-link">
                             <i class="ph ph-cards nav-icon"></i>
-                            <span class="nav-text">My Decks</span>
+                            <span class="nav-text">Decks</span>
                         </a>
-                        <a href="/cards" data-page="cards" class="nav-link" title="Browse Cards">
+                        <a href="/cards" data-page="cards" class="nav-link">
                             <i class="ph ph-magnifying-glass nav-icon"></i>
-                            <span class="nav-text">Browse Cards</span>
+                            <span class="nav-text">Cards</span>
                         </a>
-                        <a href="/shopping" data-page="shopping" class="nav-link" title="Shopping">
-                            <i class="ph ph-shopping-cart nav-icon"></i>
-                            <span class="nav-text">Shopping</span>
-                        </a>
-                        <a href="/inventory" data-page="inventory" class="nav-link" title="Inventory">
+                        <a href="/inventory" data-page="inventory" class="nav-link">
                             <i class="ph ph-archive nav-icon"></i>
                             <span class="nav-text">Inventory</span>
                         </a>
-                        <a href="/sets" data-page="sets" class="nav-link" title="Set completion">
-                            <i class="ph ph-books nav-icon"></i>
-                            <span class="nav-text">Sets</span>
-                        </a>
-                        <a href="/exchange" data-page="exchange" class="nav-link" title="Trades, loans and the sell list">
-                            <i class="ph ph-arrows-left-right nav-icon"></i>
-                            <span class="nav-text">Trade</span>
-                        </a>
-                        <a href="/brew" data-page="brew" class="nav-link intel-only" title="Brew: build from your collection">
-                            <i class="ph ph-flask nav-icon"></i>
-                            <span class="nav-text">Brew</span>
-                        </a>
-                        <a href="/print" data-page="print" class="nav-link" title="Print proxies">
-                            <i class="ph ph-printer nav-icon"></i>
-                            <span class="nav-text">Print</span>
-                        </a>
-                        <a href="/new-cards" data-page="new-cards" class="nav-link" id="nav-new-cards" title="New cards for your decks">
-                            <i class="ph ph-sparkle nav-icon"></i>
-                            <span class="nav-text">New cards</span>
-                            <span class="nav-badge hidden" id="new-cards-badge" aria-label="new cards"></span>
-                        </a>
-                        <a href="/price-monitoring" data-page="price-monitoring" class="nav-link" title="Price Watch">
-                            <i class="ph ph-bell-ringing nav-icon"></i>
-                            <span class="nav-text">Price Watch</span>
-                        </a>
-                        <a href="/settings" data-page="settings" class="nav-link" title="Settings">
-                            <i class="ph ph-gear nav-icon"></i>
-                            <span class="nav-text">Settings</span>
+                        <a href="/shopping" data-page="shopping" class="nav-link">
+                            <i class="ph ph-shopping-cart nav-icon"></i>
+                            <span class="nav-text">Shopping</span>
                         </a>
                     </div>
                     <div class="user-menu">
@@ -222,6 +198,91 @@
                         </div>
                     </div>
             </nav>
+            <!-- App drawer: every page, grouped (client/src/components/navDrawer.js) -->
+            <div id="nav-scrim" class="nav-scrim" hidden></div>
+            <aside id="nav-drawer" class="nav-drawer" aria-label="All pages" inert>
+                <div class="drawer-head">
+                    <img src="/decklotus.png" alt="Deck Lotus" class="nav-logo" />
+                    <button type="button" id="nav-pin-btn" class="drawer-icon-btn drawer-pin" aria-pressed="false" title="Keep the menu open">
+                        <i class="ph ph-push-pin"></i>
+                    </button>
+                    <button type="button" id="nav-close-btn" class="drawer-icon-btn drawer-close" aria-label="Close the menu">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="drawer-body">
+                    <p class="drawer-group">Decks</p>
+                    <a href="/decks" data-page="decks" class="nav-link drawer-link">
+                        <i class="ph ph-cards nav-icon"></i>
+                        <span class="nav-text">My Decks</span>
+                    </a>
+                    <a href="/brew" data-page="brew" class="nav-link drawer-link intel-only">
+                        <i class="ph ph-flask nav-icon"></i>
+                        <span class="nav-text">Brew</span>
+                    </a>
+                    <a href="/play" data-page="play" class="nav-link drawer-link">
+                        <i class="ph ph-trophy nav-icon"></i>
+                        <span class="nav-text">Play stats</span>
+                    </a>
+                    <a href="/print" data-page="print" class="nav-link drawer-link">
+                        <i class="ph ph-printer nav-icon"></i>
+                        <span class="nav-text">Print proxies</span>
+                    </a>
+                    <p class="drawer-group">Collection</p>
+                    <a href="/inventory" data-page="inventory" class="nav-link drawer-link">
+                        <i class="ph ph-archive nav-icon"></i>
+                        <span class="nav-text">Inventory</span>
+                    </a>
+                    <a href="/inventory/value" data-page="value" class="nav-link drawer-link">
+                        <i class="ph ph-chart-line-up nav-icon"></i>
+                        <span class="nav-text">Value</span>
+                    </a>
+                    <a href="/inventory/locations" data-page="inventory-locations" class="nav-link drawer-link locations-only">
+                        <i class="ph ph-map-pin nav-icon"></i>
+                        <span class="nav-text">Locations</span>
+                    </a>
+                    <a href="/sealed" data-page="sealed" class="nav-link drawer-link">
+                        <i class="ph ph-package nav-icon"></i>
+                        <span class="nav-text">Sealed</span>
+                    </a>
+                    <a href="/sets" data-page="sets" class="nav-link drawer-link">
+                        <i class="ph ph-books nav-icon"></i>
+                        <span class="nav-text">Set completion</span>
+                    </a>
+                    <a href="/exchange" data-page="exchange" class="nav-link drawer-link">
+                        <i class="ph ph-arrows-left-right nav-icon"></i>
+                        <span class="nav-text">Trades and loans</span>
+                    </a>
+                    <p class="drawer-group">Cards and buying</p>
+                    <a href="/cards" data-page="cards" class="nav-link drawer-link">
+                        <i class="ph ph-magnifying-glass nav-icon"></i>
+                        <span class="nav-text">Browse cards</span>
+                    </a>
+                    <a href="/shopping" data-page="shopping" class="nav-link drawer-link">
+                        <i class="ph ph-shopping-cart nav-icon"></i>
+                        <span class="nav-text">Shopping</span>
+                    </a>
+                    <a href="/price-monitoring" data-page="price-monitoring" class="nav-link drawer-link">
+                        <i class="ph ph-bell-ringing nav-icon"></i>
+                        <span class="nav-text">Price Watch</span>
+                    </a>
+                    <a href="/new-cards" data-page="new-cards" class="nav-link drawer-link" id="nav-new-cards">
+                        <i class="ph ph-sparkle nav-icon"></i>
+                        <span class="nav-text">New cards</span>
+                        <span class="nav-badge hidden" id="new-cards-badge" aria-label="new cards"></span>
+                    </a>
+                </div>
+                <div class="drawer-foot">
+                    <a href="/import" data-page="import" class="nav-link drawer-link">
+                        <i class="ph ph-upload-simple nav-icon"></i>
+                        <span class="nav-text">Import</span>
+                    </a>
+                    <a href="/settings" data-page="settings" class="nav-link drawer-link">
+                        <i class="ph ph-gear nav-icon"></i>
+                        <span class="nav-text">Settings</span>
+                    </a>
+                </div>
+            </aside>
 
             <!-- Auth Page -->
             <div id="auth-page" class="page active">

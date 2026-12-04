@@ -30,6 +30,8 @@ export function loadCopyFeatures({ force = false } = {}) {
 function set(next) {
   const before = JSON.stringify(settings);
   settings = normalizeCopySettings(next);
+  // The app drawer's Locations entry shows only with storage locations on
+  document.body.classList.toggle('locations-on', !!settings.trackLocations);
   if (JSON.stringify(settings) !== before) window.dispatchEvent(new CustomEvent('copy-features:change', { detail: settings }));
   return settings;
 }

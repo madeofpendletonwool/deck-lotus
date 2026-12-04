@@ -298,7 +298,8 @@ async function onListClick(e) {
   }
 }
 
-async function loadPrivateTargetsToggle() {
+/** The admin switch for private-network targets; Settings calls this for admins only. */
+export async function loadPrivateTargetsToggle() {
   const toggle = document.getElementById('toggle-private-targets');
   if (!toggle) return;
   try {
@@ -333,6 +334,5 @@ export function setupNotifications() {
   });
   window.addEventListener('page:settings', () => {
     loadChannels();
-    loadPrivateTargetsToggle();
   });
 }

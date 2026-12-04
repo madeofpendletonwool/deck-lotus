@@ -21,13 +21,6 @@ export function setupCopyDetails() {
     window.dispatchEvent(new CustomEvent('navigate', { detail: { path: link.getAttribute('href') } }));
   });
 
-  // The sub-pages of Inventory keep Inventory lit in the nav
-  for (const page of ['inventory-locations']) {
-    window.addEventListener(`page:${page}`, () => {
-      document.querySelectorAll('.nav-link').forEach((l) => l.classList.toggle('active', l.dataset.page === 'inventory'));
-    });
-  }
-
   // The deck header's Pull list button shows only with locations on
   const pullBtn = document.getElementById('pull-list-btn-header');
   const showPull = () => pullBtn?.classList.toggle('hidden', !copyFeatures().trackLocations);

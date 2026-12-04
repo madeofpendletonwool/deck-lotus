@@ -12,6 +12,8 @@ import { setupPriceMonitoring } from './components/priceMonitoring.js';
 import { setupPlayPage } from './components/playPage.js';
 import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupNavDrawer } from './components/navDrawer.js';
+import { loadCopyFeatures } from './utils/copyFeatures.js';
 import { setupNotifications } from './components/notifications.js';
 import { setupApiDocs } from './components/apiDocs.js';
 import { setupImporter } from './components/importer.js';
@@ -77,6 +79,7 @@ class App {
     // Setup navigation and components first (before async auth check)
     // This ensures event listeners are registered before any events are dispatched
     this.setupNavigation();
+    setupNavDrawer();
     this.setupComponents();
 
     // Check if this is a shared deck URL
@@ -124,6 +127,7 @@ class App {
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
     await loadIntelFeatures();
+    loadCopyFeatures(); // Shows the drawer's Locations entry when storage locations are on
     refreshNewCardsBadge();
     this.route();
   }
@@ -156,9 +160,16 @@ class App {
     });
   }
 
+  /**
+   * Light up the page's nav links. The drawer has entries for sub-pages (Value, Locations,
+   * Sealed); the quick links in the top bar and pages without their own entry light up the parent.
+   */
   setActiveNav(pageName) {
+    const parent = NAV_PARENT[pageName] || pageName;
+    const inDrawer = !!document.querySelector(`#nav-drawer .nav-link[data-page="${pageName}"]`);
     document.querySelectorAll('.nav-link').forEach(link => {
-      const isActive = link.dataset.page === pageName;
+      const target = link.closest('#nav-drawer') && inDrawer ? pageName : parent;
+      const isActive = link.dataset.page === target;
       link.classList.toggle('active', isActive);
       if (isActive) {
         link.setAttribute('aria-current', 'page');
@@ -180,7 +191,7 @@ class App {
       page.classList.remove('hidden');
     }
 
-    this.setActiveNav(NAV_PARENT[pageName] || pageName);
+    this.setActiveNav(pageName);
     document.title = `${PAGE_TITLES[pageName]} · Deck Lotus`;
     window.scrollTo(0, 0);
 

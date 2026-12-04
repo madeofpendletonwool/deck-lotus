@@ -116,8 +116,10 @@ async function start(mode) {
   }
 }
 
+/** Show the block; Settings calls this for admins only. */
+export const loadPriceHistoryAdmin = () => refresh();
+
 export function setupPriceHistoryAdmin() {
-  window.addEventListener('page:settings', refresh);
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-ph]');
     if (btn && el()?.contains(btn)) start(btn.dataset.ph);

@@ -1,7 +1,8 @@
 import api from '../services/api.js';
 import { showLoading, hideLoading, showModal, showToast, confirmDialog } from '../utils/ui.js';
 import { setupSyncPanel, loadSyncStatus } from './syncPanel.js';
-import { setupPriceHistoryAdmin } from './priceHistoryAdmin.js';
+import { setupPriceHistoryAdmin, loadPriceHistoryAdmin } from './priceHistoryAdmin.js';
+import { loadPrivateTargetsToggle } from './notifications.js';
 import { setupThemePicker } from './themePicker.js';
 import { openApiKeyDialog, renderApiKeyList } from './apiDocs.js';
 
@@ -206,8 +207,12 @@ export function setupSettings() {
 
   window.addEventListener('page:settings', async () => {
     await loadApiKeys();
-    await loadSyncStatus();
-    await checkAdminAndLoadUsers();
+    // Card data refresh and price history status are admin-only; don't ask for them otherwise
+    if (await checkAdminAndLoadUsers()) {
+      loadSyncStatus();
+      loadPriceHistoryAdmin();
+      loadPrivateTargetsToggle();
+    }
     await loadPriceSchedule();
   });
 }
@@ -244,8 +249,10 @@ async function checkAdminAndLoadUsers() {
       if (serverBackups) serverBackups.style.display = 'none';
       if (createBackupNowBtn) createBackupNowBtn.style.display = 'none';
     }
+    return !!profile.user.is_admin;
   } catch (error) {
     console.error('Failed to check admin status:', error);
+    return false;
   }
 }
 

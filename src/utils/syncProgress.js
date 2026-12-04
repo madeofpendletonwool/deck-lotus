@@ -9,6 +9,7 @@ export const SYNC_STEPS = [
   { id: 'backup', label: 'Backing up decks and collections', expectedMs: 6_000 },
   { id: 'cards', label: 'Importing cards and sets', expectedMs: 40_000 },
   { id: 'prices', label: 'Importing prices', expectedMs: 16_000 },
+  { id: 'sealed', label: 'Importing sealed products', expectedMs: 3_000 },
   { id: 'restore', label: 'Restoring decks and collections', expectedMs: 3_000 },
   { id: 'finish', label: 'Finishing up', expectedMs: 1_000 },
 ];

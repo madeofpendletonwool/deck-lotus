@@ -9,6 +9,7 @@ import { setupPrint } from './components/print.js';
 import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
+import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { setupExchange } from './components/exchange.js';
 import { setupSetCompletion } from './components/setCompletion.js';
@@ -23,6 +24,7 @@ const PAGE_TITLES = {
   cards: 'Browse Cards',
   shopping: 'Shopping',
   inventory: 'Inventory',
+  sealed: 'Sealed',
   print: 'Print proxies',
   'price-monitoring': 'Price Watch',
   sets: 'Sets',
@@ -33,8 +35,8 @@ const PAGE_TITLES = {
   'pull-list': 'Pull list',
 };
 
-// Pages that live under another nav entry
-const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory' };
+// Pages that live under another nav entry light up their parent's
+const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sealed: 'inventory' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
@@ -206,6 +208,7 @@ class App {
     setupInventory();
     setupSettings();
     setupPriceMonitoring();
+    setupSealed();
     setupValuePage();
     setupSharedDeck();
     setupExchange();

@@ -13,6 +13,7 @@ import { looksLikeCollectionCsv, parseCollectionCsv } from '../utils/collectionC
 import { groupItems } from '../utils/shopping.js';
 import { openLendDialog, lendButtonHtml } from './lendDialog.js';
 import { showCardDetail } from './cardDetail.js';
+import sealedApi from '../services/sealedApi.js';
 
 const PREFS_KEY = 'inventory:prefs';
 const CHUNK = 120;
@@ -43,6 +44,7 @@ let queuePos = 0;
 let selectMode = false;
 let selectedCards = new Set(); // card ids
 let contested = null; // Cards your decks want more copies of than you own
+let sealedValue = null; // Sealed product totals, when the user counts them in the collection value
 let observer = null;
 let expanded = new Set(); // card ids whose stacks are shown in the table
 
@@ -89,6 +91,7 @@ export function setupInventory() {
     }
     load();
     loadContested();
+    loadSealedValue();
   });
   window.addEventListener('card-ownership-changed', (e) => refreshCards([e.detail.cardId]));
   // Settings turned a copy feature on or off: the index changes shape, so read it again
@@ -366,7 +369,10 @@ function renderStats() {
   const tile = (label, value, sub = '') => `<div class="inv-stat"><span class="inv-stat-label">${label}</span><span class="inv-stat-value">${value}</span>${sub ? `<span class="inv-stat-sub">${sub}</span>` : ''}</div>`;
   container.innerHTML = `
     ${tile('Cards', t.cards.toLocaleString(), `${plural(t.copies, 'copy', 'copies')}`)}
-    ${tile('Value', money(t.value), copySettings()?.trackCondition && allItems.some((i) => i.value_estimated) ? 'played copies estimated' : '')}
+    ${tile('Value', money(t.value + (sealedValue?.include_in_value ? sealedValue.value : 0)), [
+      sealedValue?.include_in_value ? `incl. ${money(sealedValue.value)} sealed` : '',
+      copySettings()?.trackCondition && allItems.some((i) => i.value_estimated) ? 'played copies estimated' : '',
+    ].filter(Boolean).join(' · '))}
     ${tile('In decks', t.inDecks.toLocaleString(), 'copies')}
     ${tile('Free', t.free.toLocaleString(), 'copies')}
     ${costTilesHtml(allItems, copySettings(), tile)}
@@ -988,6 +994,16 @@ function renderBulkAddPreview(items) {
 // ---------------------------------------------------------------------------
 // Contested cards: decks fighting over the same copies
 // ---------------------------------------------------------------------------
+
+// Sealed product counts towards the Value tile only when the user turned that on (Settings → Features)
+async function loadSealedValue() {
+  try {
+    sealedValue = await sealedApi.summary();
+  } catch {
+    sealedValue = null;
+  }
+  if (index) renderStats();
+}
 
 async function loadContested() {
   try {

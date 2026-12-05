@@ -24,7 +24,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -34,7 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,7 +65,10 @@ import com.collinpendleton.decklotus.data.DeckLine
 import com.collinpendleton.decklotus.data.DeckOwnership
 import com.collinpendleton.decklotus.data.DeckState
 import com.collinpendleton.decklotus.data.OwnershipCard
+import com.collinpendleton.decklotus.data.deckListText
 import com.collinpendleton.decklotus.data.deckSections
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private enum class DeckView(val label: String) {
     LIST("List"),
@@ -72,9 +84,38 @@ private enum class DeckView(val label: String) {
 fun DeckScreen(route: Route.Deck) {
     val store = appDeps().decks
     val nav = nav
+    val snacks = LocalSnacks.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val deck by remember(route.id) { store.observe(route.id) }.collectAsStateWithLifecycle()
     var view by rememberSaveable(route.id) { mutableStateOf(DeckView.LIST) }
     val detail = deck.detail
+    // The card being edited, and the row of it that was tapped; 0 for none
+    var editCard by rememberSaveable { mutableIntStateOf(0) }
+    var editRow by rememberSaveable { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+
+    deck.saveError?.let { err ->
+        LaunchedEffect(err) {
+            snacks.show(err)
+            store.clearSaveError(route.id)
+        }
+    }
+    val name = detail?.name ?: route.name
+    val noun = if (detail?.format == "cube") "cube" else "deck"
+    /** Runs a deck-wide action and says how it went. */
+    fun action(block: suspend () -> String) {
+        scope.launch {
+            val text = try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.message ?: "That didn't work"
+            }
+            snacks.show(text)
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(Lotus.bg)) {
         TopBar(
@@ -88,19 +129,79 @@ fun DeckScreen(route: Route.Deck) {
                 ).joinToString(" · ")
             },
             onBack = nav::back,
+            actions = {
+                if (detail != null) {
+                    IconButton(onClick = { nav.push(Route.AddCards(route.id, name)) }) { Icon(Icons.Default.Add, "Add cards", tint = Lotus.text) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
+                            DropdownMenuItem(text = { Text("Edit name and format") }, onClick = { menu = false; nav.push(Route.DeckForm(route.id)) })
+                            DropdownMenuItem(text = { Text("Share as text") }, enabled = detail.cards.isNotEmpty(), onClick = {
+                                menu = false
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, detail.name)
+                                    .putExtra(Intent.EXTRA_TEXT, deckListText(detail))
+                                context.startActivity(Intent.createChooser(send, "Share ${detail.name}"))
+                            })
+                            // Offered while something is left to buy (or before the numbers arrive)
+                            if ((deck.report?.summary?.missingCopies ?: 1) > 0) DropdownMenuItem(text = { Text("Proxy every missing card") }, onClick = {
+                                menu = false
+                                action {
+                                    val r = store.proxies(route.id, missing = true)
+                                    buildString {
+                                        append(if (r.proxied > 0) "Proxied ${copies(r.proxied)}" else "Nothing to proxy")
+                                        if (r.skippedFree > 0) append(". ${copies(r.skippedFree)} you own free were left for you to put in")
+                                    }
+                                }
+                            })
+                            if ((deck.report?.summary?.proxiedCards ?: 0) > 0 || detail.cards.any { it.proxyQuantity > 0 }) {
+                                DropdownMenuItem(text = { Text("Remove every proxy") }, onClick = {
+                                    menu = false
+                                    action {
+                                        val r = store.proxies(route.id, missing = false)
+                                        if (r.changed > 0) "Proxies removed" else "No proxies to remove"
+                                    }
+                                })
+                            }
+                            HorizontalDivider(color = Lotus.border)
+                            DropdownMenuItem(text = { Text("Delete $noun", color = Lotus.danger) }, onClick = {
+                                menu = false
+                                nav.back()
+                                store.deleteLater(route.id)
+                                snacks.show("Deleted $name", "Undo") {
+                                    if (!store.undoDelete(route.id)) snacks.show("Too late, it's already deleted")
+                                }
+                            })
+                        }
+                    }
+                }
+            },
         )
         when {
             detail == null && deck.loading -> Loading()
             detail == null -> ErrorRetry(deck.error ?: "Couldn't load that deck", onRetry = { store.load(route.id) })
             else -> PullToRefreshBox(isRefreshing = deck.refreshing, onRefresh = { store.load(route.id, pullToRefresh = true) }, modifier = Modifier.fillMaxSize()) {
-                DeckBody(deck, view, onView = { view = it })
+                DeckBody(
+                    deck, view, onView = { view = it },
+                    onEdit = { editCard = it.cardId; editRow = it.deckCardId },
+                    onAdd = { nav.push(Route.AddCards(route.id, name)) },
+                    onClaim = {
+                        action {
+                            val n = store.claimFree(route.id)
+                            if (n > 0) "Put ${copies(n)} in the $noun" else "No free copies to put in"
+                        }
+                    },
+                )
             }
         }
+    }
+    if (editCard != 0) {
+        DeckCardSheet(route.id, editCard, editRow, onDismiss = { editCard = 0; editRow = 0 })
     }
 }
 
 @Composable
-private fun DeckBody(deck: DeckState, view: DeckView, onView: (DeckView) -> Unit) {
+private fun DeckBody(deck: DeckState, view: DeckView, onView: (DeckView) -> Unit, onEdit: (DeckCard) -> Unit, onAdd: () -> Unit, onClaim: () -> Unit) {
     val nav = nav
     val detail = deck.detail ?: return
     val report = deck.report
@@ -115,7 +216,7 @@ private fun DeckBody(deck: DeckState, view: DeckView, onView: (DeckView) -> Unit
     Column(Modifier.fillMaxSize()) {
         val views = DeckView.entries.filter {
             when (it) {
-                DeckView.MISSING -> report != null
+                DeckView.MISSING -> report != null && detail.cards.isNotEmpty()
                 DeckView.SHARED -> shared.isNotEmpty() || view == it
                 else -> true
             }
@@ -130,8 +231,9 @@ private fun DeckBody(deck: DeckState, view: DeckView, onView: (DeckView) -> Unit
             // Scrollable, so pull-to-refresh still works
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    Box(Modifier.fillParentMaxSize().padding(32.dp), Alignment.Center) {
-                        Text("This deck has no cards yet.", color = Lotus.muted, fontSize = 15.sp)
+                    Column(Modifier.fillParentMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                        Text("No cards yet.", color = Lotus.muted, fontSize = 15.sp)
+                        Button(onClick = onAdd, modifier = Modifier.padding(top = 12.dp)) { Text("Add cards") }
                     }
                 }
             }
@@ -139,12 +241,15 @@ private fun DeckBody(deck: DeckState, view: DeckView, onView: (DeckView) -> Unit
         }
         when (view) {
             DeckView.LIST -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                detail.description?.takeIf { it.isNotBlank() }?.let { text ->
+                    item(key = "about") { Text(text, color = Lotus.text2, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                }
                 report?.let { item(key = "own") { OwnershipHeader(it.summary) } }
-                listSections(sections, byCard) { nav.openCard(it.cardId, it.printingId) }
+                listSections(sections, byCard, onEdit)
             }
-            DeckView.PICTURES -> Pictures(sections, byCard) { nav.openCard(it.cardId, it.printingId) }
+            DeckView.PICTURES -> Pictures(sections, byCard, onEdit)
             DeckView.STATS -> DeckStatsView(deck, onOpen = { nav.openCard(it.cardId, it.printingId) })
-            DeckView.MISSING -> MissingView(detail.name, notIn, report?.summary, open)
+            DeckView.MISSING -> MissingView(detail.name, notIn, report?.summary, open, onClaim)
             DeckView.SHARED -> SharedView(shared, open)
         }
     }
@@ -274,7 +379,7 @@ private fun CardTile(line: DeckLine, own: OwnershipCard?, onClick: () -> Unit) {
 
 /** What isn't in the deck yet: copies to buy, then copies of yours to pull from the collection. */
 @Composable
-private fun MissingView(deckName: String, cards: List<OwnershipCard>, summary: DeckOwnership?, onOpen: (Int) -> Unit) {
+private fun MissingView(deckName: String, cards: List<OwnershipCard>, summary: DeckOwnership?, onOpen: (Int) -> Unit, onClaim: () -> Unit) {
     val context = LocalContext.current
     if (cards.isEmpty()) {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -334,9 +439,12 @@ private fun MissingView(deckName: String, cards: List<OwnershipCard>, summary: D
         }
         if (pull.isNotEmpty()) {
             item(key = "pull") {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 2.dp)) {
-                    Text("In your collection", color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Copies no deck is using. Pull them for this one.", color = Lotus.text2, fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 18.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("In your collection", color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Copies no deck is using. Pull them for this one.", color = Lotus.text2, fontSize = 13.sp)
+                    }
+                    Button(onClick = onClaim, modifier = Modifier.padding(start = 8.dp)) { Text("Put them in") }
                 }
             }
             items(pull, key = { "p-${it.cardId}" }) { c ->

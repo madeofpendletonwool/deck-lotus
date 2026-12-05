@@ -209,7 +209,14 @@ data class DeckCard(
     @SerialName("color_identity") val colorIdentity: String? = null,
     val power: String? = null,
     val toughness: String? = null,
-)
+    /** Copies of yours this row holds. */
+    @SerialName("owned_quantity") val ownedQuantity: Int = 0,
+    @SerialName("proxy_quantity") val proxyQuantity: Int = 0,
+    /** Copies of this card you own that no deck holds. */
+    @SerialName("free_quantity") val freeQuantity: Int = 0,
+) {
+    val commander get() = isCommander != 0
+}
 
 @Serializable
 data class DeckDetail(
@@ -221,7 +228,7 @@ data class DeckDetail(
 )
 
 @Serializable
-private data class DeckResponse(val deck: DeckDetail)
+internal data class DeckResponse(val deck: DeckDetail)
 
 @Serializable
 data class OtherDeck(@SerialName("deck_id") val deckId: Int, val name: String, val quantity: Int = 0)
@@ -286,6 +293,65 @@ data class FormatLegality(
 
 @Serializable
 private data class LegalityResponse(val formats: List<FormatLegality> = emptyList())
+
+@Serializable
+private data class DeckFields(val name: String? = null, val format: String? = null, val description: String? = null)
+
+@Serializable
+private data class CreatedDeck(val id: Int, val name: String)
+
+@Serializable
+private data class CreatedDeckResponse(val deck: CreatedDeck)
+
+@Serializable
+private data class ImportRequest(val name: String, val format: String, val deckList: String)
+
+/** A pasted list made into a deck: [notFound] lines matched no card ([missing] names the first ones). */
+@Serializable
+data class ImportResult(val deck: DeckDetail, val imported: Int = 0, val notFound: Int = 0, val missing: List<String> = emptyList())
+
+@Serializable
+private data class AddCardRequest(val printingId: Int, val quantity: Int, val boardType: String, val isCommander: Boolean)
+
+/** Only the fields that aren't null are changed. */
+@Serializable
+private data class CardEdit(val quantity: Int? = null, val boardType: String? = null, val isCommander: Boolean? = null, val printingId: Int? = null)
+
+@Serializable
+private data class OwnedRequest(val owned: Int, val takeFrom: List<Int> = emptyList(), val addToCollection: Boolean = false)
+
+@Serializable
+private data class ProxyRequest(val proxied: Int)
+
+@Serializable
+private data class ProxiesRequest(val mode: String)
+
+/** Another deck holding [held] of your copies of a card. */
+@Serializable
+data class HeldElsewhere(@SerialName("deck_id") val deckId: Int, val name: String, val held: Int = 0)
+
+/** Where a deck row's copies are: `GET /api/decks/:id/cards/:deckCardId/owned`. */
+@Serializable
+data class DeckCardCopies(
+    @SerialName("deck_card_id") val deckCardId: Int,
+    val quantity: Int = 0,
+    @SerialName("owned_quantity") val owned: Int = 0,
+    @SerialName("proxy_quantity") val proxied: Int = 0,
+    @SerialName("collection_quantity") val inCollection: Int = 0,
+    @SerialName("free_quantity") val free: Int = 0,
+    val elsewhere: List<HeldElsewhere> = emptyList(),
+    /** After a change: copies that couldn't be found. */
+    val short: Int = 0,
+    /** After a change: new copies added to the collection. */
+    val added: Int = 0,
+)
+
+/** What proxying (or un-proxying) a whole deck did. [skippedFree] copies could come from your collection instead. */
+@Serializable
+data class ProxiesResult(val changed: Int = 0, val proxied: Int = 0, val skippedFree: Int = 0)
+
+@Serializable
+private data class ClaimResult(val claimed: Int = 0)
 
 @Serializable
 private data class LoginRequest(val username: String, val password: String)
@@ -409,6 +475,9 @@ class Api(private val auth: AuthStore) {
     private fun get(path: String) = Request.Builder().url(url(server(), path)).get().build()
     private inline fun <reified B> post(path: String, body: B) =
         Request.Builder().url(url(server(), path)).post(json.encodeToString(body).toRequestBody(jsonType)).build()
+    private inline fun <reified B> put(path: String, body: B) =
+        Request.Builder().url(url(server(), path)).put(json.encodeToString(body).toRequestBody(jsonType)).build()
+    private fun delete(path: String) = Request.Builder().url(url(server(), path)).delete().build()
 
     /** Signs in and stores the account. [serverUrl] is normalised (https:// added if missing). */
     suspend fun login(serverUrl: String, username: String, password: String, allowSelfSigned: Boolean = false): Account {
@@ -487,6 +556,53 @@ class Api(private val auth: AuthStore) {
 
     /** The deck checked against every format. */
     suspend fun deckLegality(id: Int): List<FormatLegality> = call<LegalityResponse>(get("/api/decks/$id/legality")).formats
+
+    // ---- Deck editing ----
+
+    /** A new, empty deck; its id. */
+    suspend fun createDeck(name: String, format: String, description: String): Int =
+        call<CreatedDeckResponse>(post("/api/decks", DeckFields(name, format, description.ifBlank { null }))).deck.id
+
+    /** A new deck from a pasted list. */
+    suspend fun importDeck(name: String, format: String, list: String): ImportResult =
+        call(post("/api/decks/import", ImportRequest(name, format, list)))
+
+    suspend fun updateDeck(id: Int, name: String, format: String, description: String): DeckDetail =
+        call<DeckResponse>(put("/api/decks/$id", DeckFields(name, format, description))).deck
+
+    suspend fun deleteDeck(id: Int) {
+        call<kotlinx.serialization.json.JsonObject>(delete("/api/decks/$id"))
+    }
+
+    /** Adds copies of a printing; joins the row already holding it on that board. */
+    suspend fun addDeckCard(deckId: Int, printingId: Int, quantity: Int, board: String, commander: Boolean = false): DeckDetail =
+        call<DeckResponse>(post("/api/decks/$deckId/cards", AddCardRequest(printingId, quantity, board, commander))).deck
+
+    /** Changes one row. A [quantity] of 0 removes it. */
+    suspend fun editDeckCard(
+        deckId: Int, deckCardId: Int, quantity: Int? = null, board: String? = null, commander: Boolean? = null, printingId: Int? = null,
+    ): DeckDetail = call<DeckResponse>(put("/api/decks/$deckId/cards/$deckCardId", CardEdit(quantity, board, commander, printingId))).deck
+
+    suspend fun removeDeckCard(deckId: Int, deckCardId: Int): DeckDetail =
+        call<DeckResponse>(delete("/api/decks/$deckId/cards/$deckCardId")).deck
+
+    suspend fun deckCardCopies(deckId: Int, deckCardId: Int): DeckCardCopies = call(get("/api/decks/$deckId/cards/$deckCardId/owned"))
+
+    /**
+     * Sets how many of the row's copies are yours: free copies first, then copies taken out of
+     * the decks in [takeFrom], then (with [addToCollection]) new copies added to the collection.
+     */
+    suspend fun setDeckCardOwned(deckId: Int, deckCardId: Int, owned: Int, takeFrom: List<Int> = emptyList(), addToCollection: Boolean = false): DeckCardCopies =
+        call(put("/api/decks/$deckId/cards/$deckCardId/owned", OwnedRequest(owned, takeFrom, addToCollection)))
+
+    suspend fun setDeckCardProxies(deckId: Int, deckCardId: Int, proxied: Int): DeckCardCopies =
+        call(put("/api/decks/$deckId/cards/$deckCardId/proxy", ProxyRequest(proxied)))
+
+    /** "missing" proxies every copy the deck is short; "clear" takes them all off. */
+    suspend fun deckProxies(deckId: Int, mode: String): ProxiesResult = call(post("/api/decks/$deckId/proxies", ProxiesRequest(mode)))
+
+    /** Puts copies no deck is using into this one wherever it's short; how many went in. */
+    suspend fun claimFree(deckId: Int): Int = call<ClaimResult>(post("/api/decks/$deckId/claim-free", emptyMap<String, String>())).claimed
 
     companion object {
         private const val USER_AGENT = "DeckLotus-Android"

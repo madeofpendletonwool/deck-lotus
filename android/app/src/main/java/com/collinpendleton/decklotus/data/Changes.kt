@@ -11,8 +11,11 @@ sealed interface Change {
      */
     data class Collection(val cards: Map<Int, String>?) : Change
 
-    /** A deck's cards changed; null for any deck. */
-    data class Deck(val deckId: Int?) : Change
+    /**
+     * A deck changed; null for any deck. [cards] are the cards (id to name) whose copies may have
+     * moved between the collection and decks, or null for any card.
+     */
+    data class Deck(val deckId: Int?, val cards: Map<Int, String>? = emptyMap()) : Change
 
     /** Signed in or out: drop everything that belonged to the last account. */
     data object Session : Change

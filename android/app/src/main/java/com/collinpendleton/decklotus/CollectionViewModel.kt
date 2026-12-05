@@ -96,7 +96,12 @@ class CollectionViewModel(app: Application) : AndroidViewModel(app) {
                         _sets.value = null
                         if (deps.auth.account != null) reload()
                     }
-                    is Change.Deck -> Unit
+                    // Copies moving in or out of decks change what's free
+                    is Change.Deck -> when {
+                        c.cards == null -> reload()
+                        // Cards not in the list aren't owned, so nothing there changes
+                        c.cards.isNotEmpty() -> refreshCards(c.cards.filterKeys { id -> _state.value.cards.any { it.cardId == id } })
+                    }
                 }
             }
         }

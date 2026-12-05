@@ -51,7 +51,10 @@ class CardStore(private val api: Api, private val changes: Changes, private val 
                     is Change.Collection -> if (c.cards == null) {
                         synchronized(cards) { cards.filterValues { it.subscriptionCount.value > 0 }.keys.toList() }.forEach(::refreshOwnership)
                     }
-                    is Change.Deck -> Unit
+                    // The card pages on screen list your decks and the copies they hold
+                    is Change.Deck -> synchronized(cards) {
+                        cards.filter { (id, f) -> f.subscriptionCount.value > 0 && (c.cards == null || c.cards.isEmpty() || id in c.cards) }.keys.toList()
+                    }.forEach(::refreshOwnership)
                 }
             }
         }

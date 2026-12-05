@@ -162,6 +162,11 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
         scope.launch { listState.animateScrollToItem(0) }
     }
     val setQty = { printingId: Int, finish: String, q: Int -> store.setQuantity(card.id, printingId, finish, q) }
+    var addingToDeck by rememberSaveable(card.id) { mutableStateOf(false) }
+    if (addingToDeck && selected != null) {
+        val p = selected.main
+        AddToDeckSheet(card.id, card.name, p.id, "${p.setCode.uppercase()} #${p.collectorNumber ?: "?"}", onDismiss = { addingToDeck = false })
+    }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         // ---- Image and the printing on show ----
@@ -185,7 +190,7 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
                 // Add to whichever face row already holds that finish, so copies stay in one place
                 val row = own?.ownedPrintings?.firstOrNull { it.printingId in selected.ids && it.finish == finish }
                 setQty(row?.printingId ?: selected.main.id, finish, (row?.quantity ?: 0) + 1)
-            })
+            }, onAddToDeck = { addingToDeck = true })
         }
         saveError?.let { err ->
             item(key = "save-error") { Text(err, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
@@ -285,7 +290,7 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
 /** The printing on show: where it's from, what it costs, and buttons to add a copy. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, onAdd: (String) -> Unit) {
+private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, onAdd: (String) -> Unit, onAddToDeck: () -> Unit) {
     val p = g.main
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(p.setName ?: p.setCode.uppercase(), color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -302,6 +307,10 @@ private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, 
                     Text(" ${finishLabel(f)}", fontSize = 13.sp)
                     Text(if (price != null) "  ${money.format(price)}" else "  —", color = Lotus.muted, fontSize = 12.sp)
                 }
+            }
+            OutlinedButton(onClick = onAddToDeck, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                Icon(LotusIcons.Decks, null, Modifier.size(16.dp))
+                Text(" Add to deck", fontSize = 13.sp)
             }
         }
         if (owned > 0) Text("You own $owned of this printing", color = Lotus.success, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))

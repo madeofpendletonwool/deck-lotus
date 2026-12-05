@@ -106,12 +106,6 @@ data class InventoryStats(
 )
 
 @Serializable
-data class DeckUsage(val id: Int, val name: String, val format: String? = null, @SerialName("total_quantity") val quantity: Int = 0)
-
-@Serializable
-data class OwnershipUsage(val deckUsage: List<DeckUsage> = emptyList())
-
-@Serializable
 data class ScanItem(val scryfallId: String, val finish: String, val quantity: Int)
 
 /**
@@ -172,6 +166,10 @@ data class DeckOwnership(
     val missingCopies: Int = 0,
     /** Owned, but other decks want the same copies. */
     val sharedCards: Int = 0,
+    /** Short in the deck, but you have copies no deck is using. */
+    val spareCards: Int = 0,
+    val spareCopies: Int = 0,
+    val proxiedCards: Int = 0,
     /** What the missing copies cost. */
     val cost: Double = 0.0,
     /** Missing cards with no price at all. */
@@ -187,6 +185,7 @@ data class DeckCard(
     val quantity: Int,
     @SerialName("board_type") val board: String = "mainboard",
     @SerialName("is_commander") val isCommander: Int = 0,
+    @SerialName("printing_id") val printingId: Int = 0,
     @SerialName("card_id") val cardId: Int,
     val name: String,
     @SerialName("mana_cost") val manaCost: String? = null,
@@ -220,7 +219,10 @@ data class OwnershipCard(
     val need: Int = 0,
     val owned: Int = 0,
     val missing: Int = 0,
-    /** "owned", "shared" (other decks want these copies too), "partial" or "missing". */
+    /**
+     * "owned" (the deck holds enough of your copies), "spare" (it doesn't, but you have free
+     * copies), "proxied", "shared" (your copies are in other decks), "partial" or "missing".
+     */
     val status: String = "missing",
     @SerialName("price_each") val priceEach: Double? = null,
     @SerialName("other_decks") val otherDecks: List<OtherDeck> = emptyList(),
@@ -250,7 +252,9 @@ class ApiException(val code: Int, message: String) : IOException(message)
  * account is signed out and [signedOut] fires.
  */
 class Api(private val auth: AuthStore) {
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+    // coerceInputValues: a null where a number belongs reads as its default, rather than
+    // failing the whole response over one field.
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
     private val jsonType = "application/json".toMediaType()
 
     private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -387,7 +391,25 @@ class Api(private val auth: AuthStore) {
 
     suspend fun stats(): InventoryStats = call(get("/api/inventory/stats"))
 
-    suspend fun ownershipUsage(cardId: Int): OwnershipUsage = call(get("/api/cards/$cardId/ownership-usage"))
+    suspend fun ownership(cardId: Int): CardOwnership = call(get("/api/cards/$cardId/ownership-usage"))
+
+    /** Cards by name, best matches first; the server wants at least 2 characters. */
+    suspend fun searchCards(query: String, limit: Int = 30): List<CardSearchHit> {
+        val u = url(server(), "/api/cards/search").toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("q", query.trim())
+            .addQueryParameter("limit", limit.toString())
+            .build()
+        return call<CardSearchResponse>(Request.Builder().url(u).get().build()).cards
+    }
+
+    /** A card with every printing and its prices, rulings and related cards. */
+    suspend fun card(id: Int): CardInfo = call<CardResponse>(get("/api/cards/$id")).card
+
+    /** The id of the card with exactly this name (related cards only come by name). */
+    suspend fun cardIdByName(name: String): Int {
+        val u = url(server(), "/api/cards/name").toHttpUrlOrNull()!!.newBuilder().addPathSegment(name).build()
+        return call<CardNameResponse>(Request.Builder().url(u).get().build()).card.id
+    }
 
     suspend fun setQuantity(printingId: Int, quantity: Int, finish: String) {
         call<kotlinx.serialization.json.JsonObject>(post("/api/cards/printings/$printingId/quantity", QuantityRequest(quantity, finish)))

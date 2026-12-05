@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,7 +100,7 @@ fun DeckFormScreen(route: Route.DeckForm) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Couldn't save the $noun"
+                error = e.userMessage("Couldn't save the $noun")
                 saving = false
             }
         }

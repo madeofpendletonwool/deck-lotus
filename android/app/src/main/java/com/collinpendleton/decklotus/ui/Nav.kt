@@ -41,6 +41,18 @@ sealed interface Route : NavKey {
     /** Find any card, not just ones you own. */
     @Serializable
     data class CardSearch(val nonce: Long = System.nanoTime()) : Route
+
+    /** Where to find each copy a deck holds, ticked off as you pull them. */
+    @Serializable
+    data class PullList(val deckId: Int, val deckName: String, val nonce: Long = System.nanoTime()) : Route
+
+    /** How much of each set you own. */
+    @Serializable
+    data class Sets(val nonce: Long = System.nanoTime()) : Route
+
+    /** One set, card by card. */
+    @Serializable
+    data class SetDetail(val code: String, val name: String, val nonce: Long = System.nanoTime()) : Route
 }
 
 /** Moves around within the current tab. */
@@ -59,7 +71,8 @@ class Nav(private val stack: NavBackStack<NavKey>) {
         stack.add(route)
     }
 
-    fun openCard(id: Int, printingId: Int = 0) = push(Route.Card(id = id, printingId = printingId))
+    /** [name] is only for the title while the card loads. */
+    fun openCard(id: Int, printingId: Int = 0, name: String = "") = push(Route.Card(id = id, name = name, printingId = printingId))
     fun openCardNamed(name: String) = push(Route.Card(name = name))
     fun openDeck(id: Int, name: String) = push(Route.Deck(id, name))
 }

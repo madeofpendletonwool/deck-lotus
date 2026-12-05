@@ -36,11 +36,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,9 +64,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -84,6 +90,10 @@ import com.collinpendleton.decklotus.FinishFilter
 import com.collinpendleton.decklotus.data.InventoryCard
 import com.collinpendleton.decklotus.data.OwnedPrinting
 import com.collinpendleton.decklotus.data.OwnedSet
+import com.collinpendleton.decklotus.data.savedLabel
+import com.collinpendleton.decklotus.data.userMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -101,6 +111,10 @@ fun CollectionScreen(
     val sets by vm.sets.collectAsStateWithLifecycle()
     val nav = nav
     var filtersOpen by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val snacks = LocalSnacks.current
+    val context = LocalContext.current
 
     // Load the next page when the grid or list nears its end.
     val nearEnd by remember(s.grid) {
@@ -116,7 +130,7 @@ fun CollectionScreen(
     Column(Modifier.fillMaxSize().background(Lotus.bg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Collection", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Text("Collection", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 s.stats?.let { st ->
                     Text(
                         "%,d cards · %,d unique · %s".format(st.totalCopies, st.uniqueCards, money.format(st.estimatedValue)),
@@ -129,6 +143,30 @@ fun CollectionScreen(
             }
             IconButton(onClick = { vm.setGrid(!s.grid) }) {
                 Icon(if (s.grid) LotusIcons.List else LotusIcons.Grid, if (s.grid) "Show as list" else "Show as grid", tint = Lotus.text2)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text2) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
+                    DropdownMenuItem(text = { Text("Sets") }, onClick = { menu = false; nav.push(Route.Sets()) })
+                    DropdownMenuItem(text = { Text("Share collection as text") }, enabled = s.cards.isNotEmpty() || s.narrowed, onClick = {
+                        menu = false
+                        scope.launch {
+                            try {
+                                val (text, savedAt) = vm.exportText()
+                                if (text.isBlank()) { snacks.show("Nothing to share yet"); return@launch }
+                                if (savedAt != null) snacks.show("Offline: sharing the copy saved ${savedLabel(savedAt, System.currentTimeMillis())}", long = true)
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "My collection")
+                                    .putExtra(Intent.EXTRA_TEXT, text)
+                                context.startActivity(Intent.createChooser(send, "Share your collection"))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                snacks.show(e.userMessage("Couldn't get your collection"))
+                            }
+                        }
+                    })
+                }
             }
         }
 
@@ -162,6 +200,13 @@ fun CollectionScreen(
             )
         }
 
+        s.savedAt?.let { at ->
+            OfflineNote(
+                at, onRetry = { vm.reload() }, modifier = Modifier.padding(top = 6.dp),
+                extra = if (s.narrowed) "Search and filters use the saved cards." else null,
+            )
+        }
+
         s.error?.let {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -170,7 +215,7 @@ fun CollectionScreen(
         }
 
         PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.reload(pullToRefresh = true) }, modifier = Modifier.fillMaxSize().padding(top = 6.dp)) {
-            val open = { card: InventoryCard -> nav.openCard(card.cardId, card.printings.firstOrNull()?.printingId ?: 0) }
+            val open = { card: InventoryCard -> nav.openCard(card.cardId, card.printings.firstOrNull()?.printingId ?: 0, card.name) }
             when {
                 s.cards.isEmpty() && s.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 s.cards.isEmpty() && s.error == null -> EmptyCollection(s.query, !s.filters.isEmpty, onClearFilters = { vm.setFilters(CollectionFilters()) })

@@ -10,11 +10,15 @@ import com.collinpendleton.decklotus.data.AuthStore
 import com.collinpendleton.decklotus.data.CardStore
 import com.collinpendleton.decklotus.data.Changes
 import com.collinpendleton.decklotus.data.DeckStore
+import com.collinpendleton.decklotus.data.OfflineCache
+import com.collinpendleton.decklotus.data.PullTicks
+import com.collinpendleton.decklotus.data.Change
 import com.collinpendleton.decklotus.data.ShoppingStore
 import com.collinpendleton.decklotus.data.UploadQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
 
@@ -26,9 +30,20 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     /** Lives as long as the app. The stores' state is only touched on the main thread. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val changes = Changes()
-    val cards by lazy { CardStore(api, changes, appScope) }
-    val decks by lazy { DeckStore(api, changes, appScope) }
-    val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, appScope) }
+    /** Saved copies of what was last loaded, for showing without a connection. */
+    val cache by lazy { OfflineCache(File(filesDir, "offline"), auth) }
+    val cards by lazy { CardStore(api, changes, cache, appScope) }
+    val decks by lazy { DeckStore(api, changes, cache, appScope) }
+    val pullTicks by lazy { PullTicks(getSharedPreferences("pull", MODE_PRIVATE), auth) }
+    val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, cache, appScope) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Signed out: nothing of that account stays on the phone
+        appScope.launch {
+            changes.events.collect { if (it == Change.Session && auth.account == null) cache.clear() }
+        }
+    }
 
     /**
      * Scryfall's image CDN answers OkHttp's default User-Agent with HTTP 400,

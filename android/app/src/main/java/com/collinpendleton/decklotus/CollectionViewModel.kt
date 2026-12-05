@@ -9,6 +9,15 @@ import com.collinpendleton.decklotus.data.InventoryCard
 import com.collinpendleton.decklotus.data.InventoryQuery
 import com.collinpendleton.decklotus.data.InventoryStats
 import com.collinpendleton.decklotus.data.OwnedSet
+import com.collinpendleton.decklotus.data.OfflineCache
+import com.collinpendleton.decklotus.data.ExportLine
+import com.collinpendleton.decklotus.data.collectionText
+import com.collinpendleton.decklotus.data.SAVED_COLLECTION_MAX
+import com.collinpendleton.decklotus.data.SavedCollection
+import com.collinpendleton.decklotus.data.filterSavedCollection
+import com.collinpendleton.decklotus.data.setsOf
+import com.collinpendleton.decklotus.data.isOffline
+import com.collinpendleton.decklotus.data.userMessage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +28,8 @@ import kotlinx.coroutines.launch
 
 enum class CollectionSort(val api: String, val label: String) {
     NAME("name", "Name"),
+    /** Copies added or changed most recently. Older servers sort these by name. */
+    RECENT("recent", "Recent"),
     VALUE("value", "Value"),
     QUANTITY("quantity", "Most copies"),
     CMC("cmc", "Mana value"),
@@ -59,6 +70,8 @@ data class CollectionState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Offline: these are the cards saved then (ms), not the server's. */
+    val savedAt: Long? = null,
 ) {
     val canLoadMore get() = page < totalPages
     val narrowed get() = query.isNotBlank() || !filters.isEmpty
@@ -134,7 +147,12 @@ class CollectionViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadSets(force: Boolean = false) {
         if (_sets.value != null && !force) return
-        viewModelScope.launch { runCatching { api.ownedSets() }.onSuccess { _sets.value = it } }
+        viewModelScope.launch {
+            runCatching { api.ownedSets() }
+                .onSuccess { _sets.value = it }
+                // Offline: the sets of the cards on show
+                .onFailure { if (_sets.value == null) _sets.value = setsOf(_state.value.cards) }
+        }
     }
 
     fun reload(pullToRefresh: Boolean = false) {
@@ -177,17 +195,44 @@ class CollectionViewModel(app: Application) : AndroidViewModel(app) {
                     totalPages = res.pagination.totalPages,
                     totalCards = res.pagination.totalCards,
                     loading = false,
+                    savedAt = null,
                 )
             }
+            saveForOffline()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { it.copy(loading = false, error = e.message ?: "Couldn't load your collection") }
+            if (replace && e.isOffline && showSaved()) return
+            _state.update { it.copy(loading = false, error = e.userMessage("Couldn't load your collection")) }
         }
     }
 
+    /** The unfiltered list is kept for offline use, as far as it has been scrolled. */
+    private suspend fun saveForOffline() {
+        val s = _state.value
+        if (s.narrowed) return
+        deps.cache.save(OfflineCache.COLLECTION, SavedCollection.serializer(), SavedCollection(s.cards.take(SAVED_COLLECTION_MAX), s.stats))
+    }
+
+    /** Offline: the saved cards, narrowed on the phone. False when nothing was saved. */
+    private suspend fun showSaved(): Boolean {
+        val saved = deps.cache.load(OfflineCache.COLLECTION, SavedCollection.serializer()) ?: return false
+        val cards = filterSavedCollection(saved.value.cards, _state.value.toQuery())
+        _state.update {
+            it.copy(
+                cards = cards, stats = it.stats ?: saved.value.stats, page = 1, totalPages = 1, totalCards = cards.size,
+                loading = false, error = null, savedAt = saved.at,
+            )
+        }
+        return true
+    }
+
     private suspend fun refreshStats() {
-        runCatching { api.stats() }.onSuccess { st -> _state.update { it.copy(stats = st) } }
+        runCatching { api.stats() }.onSuccess { st ->
+            _state.update { it.copy(stats = st) }
+            // Mid-load the list is the old one, so it waits for the cards to save both
+            if (!_state.value.loading) saveForOffline()
+        }
     }
 
     /**
@@ -209,6 +254,19 @@ class CollectionViewModel(app: Application) : AndroidViewModel(app) {
             }
             refreshStats()
         }
+    }
+
+    /**
+     * The whole collection as text, one line per printing and finish, and when it was saved: null
+     * from the server, a time when offline (the saved copy, as far as it had been scrolled).
+     */
+    suspend fun exportText(): Pair<String, Long?> = try {
+        collectionText(api.inventoryIndex().cards.flatMap { it.lines() }) to null
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException || !e.isOffline) throw e
+        val saved = deps.cache.load(OfflineCache.COLLECTION, SavedCollection.serializer()) ?: throw e
+        val lines = saved.value.cards.flatMap { c -> c.printings.map { p -> ExportLine(p.quantity, c.name, p.setCode, p.collectorNumber, p.finish) } }
+        collectionText(lines) to saved.at
     }
 
     /** Swap a card in the list, or drop it when [with] is null (no copies left). */

@@ -142,6 +142,7 @@ fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
             }
         }
 
+        s.savedAt?.let { OfflineNote(it, onRetry = { store.refreshList() }, modifier = Modifier.padding(top = 6.dp)) }
         s.error?.let {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.weight(1f))

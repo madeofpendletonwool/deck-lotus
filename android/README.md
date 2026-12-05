@@ -46,6 +46,21 @@ are in the app too, with a page for every card.
   copies in the collection (`POST /api/inventory/bulk-add`) and, if asked, into the decks that
   wanted them. The list shares as text. A deck's Missing view has "Shop", which opens this tab
   for that deck alone (`LocalTabs` in `ui/Nav.kt` switches tabs).
+- **Collection** (`ui/CollectionScreen.kt`, `CollectionViewModel.kt`, `data/CollectionTools.kt`):
+  search, sort (including Recent, newest copies first) and filter your cards. The menu has Sets and
+  "Share collection as text", one line per printing and finish (`GET /api/inventory/index`).
+- **Sets** (`ui/SetsScreen.kt`, `data/Sets.kt`): how much of each set you own, what your copies are
+  worth, and a set's cards as a grid with the missing ones dimmed (`/api/exchange/sets`). The menu
+  counts any printing of a card, or variants and promos too, and shares a set's missing cards.
+- **Pull list** (`ui/PullListScreen.kt`, `data/PullList.kt`): from a deck's menu. The copies the
+  deck holds and where each one is, by storage location, then set and number, ticked off as you
+  pull them; "Put away" is the reverse. Ticks are kept on the phone per deck (`PullTicks`).
+- **Offline** (`data/OfflineCache.kt`): the collection list, deck list, decks, card pages, pull
+  lists and shopping list are saved as JSON in the app's files folder after each load, one folder
+  per server and account, deleted on sign-out. With no connection the app shows the saved copy
+  with a note saying when it was saved; searching and filtering the collection then happens on the
+  phone. Nothing is queued: a change made offline fails with "Can't reach the server" and goes
+  back. Decks and cards are only saved once opened, and the oldest go past 40 decks and 80 cards.
 
 Unit tests for the app's model code: `./gradlew :app:testDebugUnitTest`.
 

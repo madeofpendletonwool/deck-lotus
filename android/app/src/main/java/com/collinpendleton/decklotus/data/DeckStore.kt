@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 
 data class DeckListState(
     val decks: List<DeckListItem> = emptyList(),
@@ -22,6 +23,21 @@ data class DeckListState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Offline: this is the copy saved then (ms), not the server's. */
+    val savedAt: Long? = null,
+)
+
+/** What's kept of the deck list for offline use. */
+@Serializable
+data class SavedDeckList(val decks: List<DeckListItem>, val ownership: Map<Int, DeckOwnership> = emptyMap())
+
+/** What's kept of one deck for offline use. */
+@Serializable
+data class SavedDeck(
+    val detail: DeckDetail,
+    val report: DeckReport? = null,
+    val price: DeckPrice? = null,
+    val legality: List<FormatLegality>? = null,
 )
 
 /** One deck: its cards, and how they stand against your collection. */
@@ -37,6 +53,8 @@ data class DeckState(
     val error: String? = null,
     /** An edit didn't save; the deck is reloaded as the server has it. Cleared once shown. */
     val saveError: String? = null,
+    /** Offline: this is the copy saved then (ms), not the server's. */
+    val savedAt: Long? = null,
 )
 
 /**
@@ -46,7 +64,7 @@ data class DeckState(
  * Edits to a deck's cards show at once and are saved one at a time per deck, in order. The
  * server's copy of the deck is only shown again once every edit has gone.
  */
-class DeckStore(private val api: Api, private val changes: Changes, private val scope: CoroutineScope) {
+class DeckStore(private val api: Api, private val changes: Changes, private val cache: OfflineCache, private val scope: CoroutineScope) {
     private val _list = MutableStateFlow(DeckListState())
     val list: StateFlow<DeckListState> = _list.asStateFlow()
     private var listJob: Job? = null
@@ -112,12 +130,24 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
         listJob = scope.launch {
             try {
                 val list = api.decks().filterNot { it.id in deleting }
-                _list.update { it.copy(decks = list, loaded = true, loading = false, refreshing = false) }
+                _list.update { it.copy(decks = list, loaded = true, loading = false, refreshing = false, savedAt = null) }
                 runCatching { api.deckSummaries() }.onSuccess { o -> _list.update { it.copy(ownership = o) } }
+                _list.value.let { cache.save(OfflineCache.DECKS, SavedDeckList.serializer(), SavedDeckList(it.decks, it.ownership)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _list.update { it.copy(loading = false, refreshing = false, error = e.message ?: "Couldn't load your decks") }
+                // Offline: the copy saved last time, unless the server's is already showing
+                val saved = if (e.isOffline && (!_list.value.loaded || _list.value.savedAt != null)) cache.load(OfflineCache.DECKS, SavedDeckList.serializer()) else null
+                _list.update {
+                    if (saved != null) {
+                        it.copy(
+                            decks = saved.value.decks.filterNot { d -> d.id in deleting }, ownership = saved.value.ownership,
+                            loaded = true, loading = false, refreshing = false, savedAt = saved.at,
+                        )
+                    } else {
+                        it.copy(loading = false, refreshing = false, error = e.userMessage("Couldn't load your decks"))
+                    }
+                }
             }
         }
     }
@@ -154,14 +184,27 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
                             // An edit made while this loaded is newer than what came back
                             detail = if ((pending[id] ?: 0) > 0) it.detail else detail,
                             report = report ?: it.report, price = price ?: it.price,
-                            legality = legality ?: it.legality, loading = false, refreshing = false,
+                            legality = legality ?: it.legality, loading = false, refreshing = false, savedAt = null,
                         )
                     }
+                    f.value.let { cache.save(OfflineCache.deck(id), SavedDeck.serializer(), SavedDeck(detail, it.report, it.price, it.legality)) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                f.update { it.copy(loading = false, refreshing = false, error = e.message ?: "Couldn't load that deck") }
+                // Offline: the copy saved last time. It also undoes an edit that couldn't be sent.
+                val saved = if (e.isOffline && (pending[id] ?: 0) == 0) cache.load(OfflineCache.deck(id), SavedDeck.serializer()) else null
+                f.update {
+                    if (saved != null) {
+                        val d = saved.value
+                        it.copy(
+                            detail = d.detail, report = d.report, price = d.price, legality = d.legality,
+                            loading = false, refreshing = false, error = null, savedAt = saved.at,
+                        )
+                    } else {
+                        it.copy(loading = false, refreshing = false, error = e.userMessage("Couldn't load that deck"))
+                    }
+                }
             }
         }
     }
@@ -185,7 +228,7 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                f.update { it.copy(saveError = e.message ?: "Couldn't save that change") }
+                f.update { it.copy(saveError = e.userMessage("Couldn't save that change")) }
             } finally {
                 pending[deckId] = (pending[deckId] ?: 1) - 1
             }
@@ -287,6 +330,8 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
             deleting.remove(id)
             try {
                 api.deleteDeck(id)
+                cache.remove(OfflineCache.deck(id))
+                cache.remove(OfflineCache.pull(id))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

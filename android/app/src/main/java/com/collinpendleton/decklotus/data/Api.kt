@@ -46,6 +46,8 @@ data class InventoryCard(
     val name: String,
     @SerialName("mana_cost") val manaCost: String? = null,
     @SerialName("type_line") val typeLine: String? = null,
+    /** "U,R"; empty or null for colourless. */
+    val colors: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("total_owned") val totalOwned: Int = 0,
     @SerialName("total_in_decks") val totalInDecks: Int = 0,
@@ -606,6 +608,26 @@ class Api(private val auth: AuthStore) {
 
     /** Puts copies no deck is using into this one wherever it's short; how many went in. */
     suspend fun claimFree(deckId: Int): Int = call<ClaimResult>(post("/api/decks/$deckId/claim-free", emptyMap<String, String>())).claimed
+
+    // ---- Copies ----
+
+    /** Where each copy a deck holds is, to build it; with [putAway], where each goes back. */
+    suspend fun pullList(deckId: Int, putAway: Boolean = false): PullList =
+        call(get("/api/copies/decks/$deckId/${if (putAway) "put-away" else "pull-list"}"))
+
+    /** The whole collection in one go, for exporting. */
+    suspend fun inventoryIndex(): InventoryIndex = call(get("/api/inventory/index"))
+
+    // ---- Sets ----
+
+    /** How much of every set you own. */
+    suspend fun setsCompletion(options: SetOptions): SetsCompletion = call(get("/api/exchange/sets?${options.query()}"))
+
+    /** One set, card by card. */
+    suspend fun setCompletion(code: String, options: SetOptions): SetCompletion {
+        val u = url(server(), "/api/exchange/sets").toHttpUrlOrNull()!!.newBuilder().addPathSegment(code).encodedQuery(options.query()).build()
+        return call(Request.Builder().url(u).get().build())
+    }
 
     // ---- Shopping ----
 

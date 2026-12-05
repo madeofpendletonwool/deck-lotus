@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 
 /** A card as the card page shows it: the card itself, and your copies and decks. */
 data class CardState(
@@ -20,13 +21,19 @@ data class CardState(
     val error: String? = null,
     /** A change to your copies didn't save. */
     val saveError: String? = null,
+    /** Offline: this is the copy saved then (ms), not the server's. */
+    val savedAt: Long? = null,
 )
+
+/** What's kept of a card page for offline use. */
+@Serializable
+data class SavedCard(val card: CardInfo, val ownership: CardOwnership)
 
 /**
  * Cards you've opened, kept so going back to one is instant. Your copies are refetched each time a
  * card is opened, and after every change, since scans and other screens change them too.
  */
-class CardStore(private val api: Api, private val changes: Changes, private val scope: CoroutineScope) {
+class CardStore(private val api: Api, private val changes: Changes, private val cache: OfflineCache, private val scope: CoroutineScope) {
     private val cards = object : LinkedHashMap<Int, MutableStateFlow<CardState>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, MutableStateFlow<CardState>>) =
             size > 40 && eldest.value.subscriptionCount.value == 0
@@ -51,7 +58,10 @@ class CardStore(private val api: Api, private val changes: Changes, private val 
                     is Change.Collection -> if (c.cards == null) {
                         synchronized(cards) { cards.filterValues { it.subscriptionCount.value > 0 }.keys.toList() }.forEach(::refreshOwnership)
                     }
-                    is Change.Deck -> Unit
+                    // The card pages on screen list your decks and the copies they hold
+                    is Change.Deck -> synchronized(cards) {
+                        cards.filter { (id, f) -> f.subscriptionCount.value > 0 && (c.cards == null || c.cards.isEmpty() || id in c.cards) }.keys.toList()
+                    }.forEach(::refreshOwnership)
                 }
             }
         }
@@ -65,6 +75,8 @@ class CardStore(private val api: Api, private val changes: Changes, private val 
         if (f.value.card == null) load(id) else refreshOwnership(id)
         return f
     }
+
+    fun clearSaveError(id: Int) = flow(id).update { it.copy(saveError = null) }
 
     /** Looks up a card that's only known by name, such as a related token. */
     suspend fun idForName(name: String): Int = api.cardIdByName(name)
@@ -80,20 +92,39 @@ class CardStore(private val api: Api, private val changes: Changes, private val 
                     val o = async { api.ownership(id) }
                     c.await() to o.await()
                 }
-                f.update { it.copy(card = card, ownership = own, loading = false) }
+                f.update { it.copy(card = card, ownership = own, loading = false, savedAt = null) }
+                cache.save(OfflineCache.card(id), SavedCard.serializer(), SavedCard(card, own))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                f.update { it.copy(loading = false, error = e.message ?: "Couldn't load that card") }
+                val saved = if (e.isOffline && pendingSaves == 0) cache.load(OfflineCache.card(id), SavedCard.serializer()) else null
+                f.update {
+                    if (saved != null) it.copy(card = saved.value.card, ownership = saved.value.ownership, loading = false, error = null, savedAt = saved.at)
+                    else it.copy(loading = false, error = e.userMessage("Couldn't load that card"))
+                }
             }
         }
     }
 
+    /** Refetches your copies of a card, after something changed them behind this store's back. */
+    fun refresh(id: Int) = refreshOwnership(id)
+
     private fun refreshOwnership(id: Int) {
         val f = flow(id)
         scope.launch {
-            runCatching { api.ownership(id) }.onSuccess { o -> if (pendingSaves == 0) f.update { it.copy(ownership = o) } }
+            runCatching { api.ownership(id) }.onSuccess { o ->
+                if (pendingSaves == 0) {
+                    f.update { it.copy(ownership = o, savedAt = null) }
+                    persist(id)
+                }
+            }
         }
+    }
+
+    /** Keeps the offline copy of a card page up to date with your copies. */
+    private suspend fun persist(id: Int) {
+        val s = flow(id).value
+        if (s.card != null && s.ownership != null && s.savedAt == null) cache.save(OfflineCache.card(id), SavedCard.serializer(), SavedCard(s.card, s.ownership))
     }
 
     /**
@@ -136,12 +167,15 @@ class CardStore(private val api: Api, private val changes: Changes, private val 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                f.update { it.copy(saveError = e.message ?: "Couldn't save that change") }
+                f.update { it.copy(saveError = e.userMessage("Couldn't save that change")) }
             } finally {
                 pendingSaves--
             }
             if (pendingSaves == 0) {
-                runCatching { api.ownership(cardId) }.onSuccess { o -> if (pendingSaves == 0) f.update { it.copy(ownership = o) } }
+                runCatching { api.ownership(cardId) }
+                    .onSuccess { o -> if (pendingSaves == 0) { f.update { it.copy(ownership = o, savedAt = null) }; persist(cardId) } }
+                    // Not sent: show what was saved before the change, not the change
+                    .onFailure { e -> if (e.isOffline) cache.load(OfflineCache.card(cardId), SavedCard.serializer())?.let { sv -> f.update { it.copy(ownership = sv.value.ownership, savedAt = sv.at) } } }
                 val name = f.value.card?.name
                 changes.emit(Change.Collection(if (name != null) mapOf(cardId to name) else null))
             }

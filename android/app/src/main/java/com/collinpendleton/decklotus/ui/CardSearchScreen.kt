@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -57,10 +58,15 @@ fun CardSearchScreen() {
 
 /**
  * A name box and its matches, best first. Used wherever a card has to be picked: opening one,
- * and (later) adding one to a deck.
+ * and adding one to a deck. [note] puts a word beside a match ("2 in deck").
  */
 @Composable
-fun CardSearch(onPick: (CardSearchHit) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Card name") {
+fun CardSearch(
+    onPick: (CardSearchHit) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Card name",
+    note: (CardSearchHit) -> String? = { null },
+) {
     val api = appDeps().api
     var query by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<CardSearchHit>>(emptyList()) }
@@ -85,7 +91,7 @@ fun CardSearch(onPick: (CardSearchHit) -> Unit, modifier: Modifier = Modifier, p
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Search failed"
+            error = e.userMessage("Search failed")
         }
         searching = false
     }
@@ -115,14 +121,14 @@ fun CardSearch(onPick: (CardSearchHit) -> Unit, modifier: Modifier = Modifier, p
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(hits, key = { it.id }) { hit ->
-                SearchHitRow(hit) { keyboard?.hide(); onPick(hit) }
+                SearchHitRow(hit, note(hit)) { keyboard?.hide(); onPick(hit) }
             }
         }
     }
 }
 
 @Composable
-private fun SearchHitRow(hit: CardSearchHit, onClick: () -> Unit) {
+private fun SearchHitRow(hit: CardSearchHit, note: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         CardImage(hit.imageUrl, "", Modifier.width(40.dp).aspectRatio(CARD_ASPECT), corner = 4)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -132,5 +138,6 @@ private fun SearchHitRow(hit: CardSearchHit, onClick: () -> Unit) {
             }
             hit.typeLine?.let { Text(it, color = Lotus.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+        note?.let { Text(it, color = Lotus.gold, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp)) }
     }
 }

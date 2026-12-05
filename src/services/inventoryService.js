@@ -13,6 +13,8 @@ const INVENTORY_SORTS = {
   quantity: 'pc.total_owned DESC, c.name ASC',
   type: 'c.type_line ASC, c.name ASC',
   value: 'pc.total_value DESC, c.name ASC',
+  // Copies added or changed most recently first
+  recent: 'pc.last_changed DESC, c.name ASC',
 };
 
 const FINISH_FILTERS = {
@@ -52,14 +54,15 @@ export function getInventory(userId, filters = {}) {
   const ctes = `
     WITH owned AS (
       SELECT p.card_id, p.id AS printing_id, p.set_code, p.image_url, SUM(op.quantity) AS quantity, op.finish,
-             ${OWNED_PRICE_SQL} AS price
+             MAX(op.updated_at) AS updated_at, ${OWNED_PRICE_SQL} AS price
       FROM owned_printings op
       JOIN printings p ON op.printing_id = p.id
       WHERE op.user_id = ?
       GROUP BY op.printing_id, op.finish
     ),
     per_card AS (
-      SELECT card_id, SUM(quantity) AS total_owned, SUM(quantity * COALESCE(price, 0)) AS total_value
+      SELECT card_id, SUM(quantity) AS total_owned, SUM(quantity * COALESCE(price, 0)) AS total_value,
+             MAX(updated_at) AS last_changed
       FROM owned
       GROUP BY card_id
     ),
@@ -527,6 +530,8 @@ const MAX_SCAN_BATCH = 2000;
  *
  * `target` sends the cards to one of the user's decks as well, or instead:
  * { deckId, board ('mainboard' | 'sideboard' | 'maybeboard'), collection (default true) }.
+ * `target.locationId` puts the collection's new copies in one of the user's storage locations
+ * (one that isn't theirs, or is gone, is ignored: the copies just aren't put away).
  * With collection false the cards only go in the deck, for cards pulled out of a
  * binder that are already counted. Finish only matters to the collection; decks
  * don't track it.
@@ -576,8 +581,10 @@ export function addScannedBatch(userId, batchId, items, target = {}) {
     // A double-faced card has a printings row per face, both with the same
     // Scryfall id; the lowest id is the one the rest of the app treats as the card.
     const findPrinting = db.prepare('SELECT MIN(id) AS id, card_id FROM printings WHERE scryfall_id = ?');
-    // The phone doesn't send copy details; scanned cards go on the default stack
-    const upsert = { run: (u, printingId, quantity, finish) => addToStack(db, { userId: u, printingId, quantity, finish }) };
+    // Scanned cards go on the default stack, in the location picked if there is one
+    const { locationId = null } = target.locationId == null ? {}
+      : copyDetailsFrom({ locationId: target.locationId }, new Set(listLocations(userId).map((l) => l.id)));
+    const upsert = { run: (u, printingId, quantity, finish) => addToStack(db, { userId: u, printingId, quantity, finish, locationId }) };
     const markOwned = db.prepare(`
       INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
       ON CONFLICT(user_id, card_id) DO UPDATE SET quantity = 1

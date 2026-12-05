@@ -67,7 +67,12 @@ data class Ruling(val date: String? = null, val text: String)
 data class RelatedCard(
     @SerialName("related_name") val name: String,
     @SerialName("relation_type") val relation: String? = null,
-)
+) {
+    val isToken get() = relation == "tokens"
+
+    /** "Token", "Spellbook", "Reverse related". */
+    val relationLabel get() = if (isToken) "Token" else relation?.replace('_', ' ')?.replace(Regex("([a-z])([A-Z])"), "$1 $2")?.lowercase()?.replaceFirstChar { it.uppercase() }
+}
 
 /** A card with every printing, as `GET /api/cards/:id` returns it. */
 @Serializable
@@ -92,8 +97,9 @@ data class CardInfo(
     val relatedCards: List<RelatedCard> = emptyList(),
 ) {
     /**
-     * Related cards that can be looked up. The import stores tokens by MTGJSON uuid rather than
-     * name, often several times over; those can't be opened by name, so they're left out.
+     * Related cards with names. Servers imported before tokens were named store them by MTGJSON
+     * uuid, often several times over; those are left out. Tokens ([RelatedCard.isToken]) aren't
+     * cards on the server, so they can't be opened.
      */
     val namedRelatedCards: List<RelatedCard>
         get() = relatedCards.filterNot { UUID.matches(it.name) }.distinctBy { it.name to it.relation }

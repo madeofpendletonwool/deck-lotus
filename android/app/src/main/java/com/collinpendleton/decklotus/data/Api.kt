@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Authenticator
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -46,6 +47,8 @@ data class InventoryCard(
     val name: String,
     @SerialName("mana_cost") val manaCost: String? = null,
     @SerialName("type_line") val typeLine: String? = null,
+    /** "U,R"; empty or null for colourless. */
+    val colors: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("total_owned") val totalOwned: Int = 0,
     @SerialName("total_in_decks") val totalInDecks: Int = 0,
@@ -119,6 +122,8 @@ data class ScanBatchRequest(
     val deckId: Int? = null,
     val board: String? = null,
     val collection: Boolean = true,
+    /** A storage location for the collection's new copies. */
+    val locationId: Int? = null,
 )
 
 @Serializable
@@ -150,6 +155,9 @@ data class DeckListItem(
     @SerialName("maybeboard_count") val maybeboardCount: Int = 0,
     @SerialName("preview_image") val previewImage: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    /** The main deck and sideboard at the deck's printings. */
+    @SerialName("total_price") val totalPrice: Double? = null,
 ) {
     val isCube get() = format?.contains("cube", ignoreCase = true) == true
 }
@@ -161,7 +169,12 @@ private data class DeckList(val decks: List<DeckListItem> = emptyList())
 @Serializable
 data class DeckOwnership(
     val cards: Int = 0,
+    /** Copies the deck wants (newer servers). */
+    val copies: Int = 0,
+    /** Cards the deck holds enough of your copies of. */
     val ownedCards: Int = 0,
+    val ownedCopies: Int = 0,
+    /** Cards the deck doesn't hold enough of, whether you'd buy them or have them elsewhere. */
     val missingCards: Int = 0,
     val missingCopies: Int = 0,
     /** Owned, but other decks want the same copies. */
@@ -194,7 +207,21 @@ data class DeckCard(
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("set_code") val setCode: String? = null,
     @SerialName("collector_number") val collectorNumber: String? = null,
-)
+    @SerialName("set_name") val setName: String? = null,
+    val rarity: String? = null,
+    /** "U, R" or null for colourless. */
+    val colors: String? = null,
+    @SerialName("color_identity") val colorIdentity: String? = null,
+    val power: String? = null,
+    val toughness: String? = null,
+    /** Copies of yours this row holds. */
+    @SerialName("owned_quantity") val ownedQuantity: Int = 0,
+    @SerialName("proxy_quantity") val proxyQuantity: Int = 0,
+    /** Copies of this card you own that no deck holds. */
+    @SerialName("free_quantity") val freeQuantity: Int = 0,
+) {
+    val commander get() = isCommander != 0
+}
 
 @Serializable
 data class DeckDetail(
@@ -206,7 +233,7 @@ data class DeckDetail(
 )
 
 @Serializable
-private data class DeckResponse(val deck: DeckDetail)
+internal data class DeckResponse(val deck: DeckDetail)
 
 @Serializable
 data class OtherDeck(@SerialName("deck_id") val deckId: Int, val name: String, val quantity: Int = 0)
@@ -216,8 +243,16 @@ data class OtherDeck(@SerialName("deck_id") val deckId: Int, val name: String, v
 data class OwnershipCard(
     @SerialName("card_id") val cardId: Int,
     val name: String,
+    @SerialName("image_url") val imageUrl: String? = null,
     val need: Int = 0,
+    /** Copies you own anywhere. */
     val owned: Int = 0,
+    /** Your copies this deck holds. */
+    @SerialName("in_deck") val inDeck: Int = 0,
+    /** Copies of yours no deck is using that this deck could take. */
+    val spare: Int = 0,
+    val proxied: Int = 0,
+    /** Copies to buy. */
     val missing: Int = 0,
     /**
      * "owned" (the deck holds enough of your copies), "spare" (it doesn't, but you have free
@@ -231,6 +266,110 @@ data class OwnershipCard(
 @Serializable
 data class DeckReport(val summary: DeckOwnership = DeckOwnership(), val cards: List<OwnershipCard> = emptyList())
 
+/** What a deck costs at its printings (the cheapest one where its own has no price). */
+@Serializable
+data class DeckPrice(
+    /** Main deck and sideboard, not the maybeboard. */
+    val total: Double = 0.0,
+    /** By board: "mainboard", "sideboard", "maybeboard". */
+    val boardPrices: Map<String, Double> = emptyMap(),
+    val mostExpensive: PricedCard? = null,
+    /** One copy, by deck card id. */
+    val cardPrices: Map<String, Double> = emptyMap(),
+    /** Copies priced at another printing because theirs has no price. */
+    val estimatedCount: Int = 0,
+    val unpricedCount: Int = 0,
+) {
+    fun priceOf(deckCardId: Int): Double? = cardPrices[deckCardId.toString()]?.takeIf { it > 0 }
+}
+
+@Serializable
+data class PricedCard(val name: String, val price: Double, val imageUrl: String? = null)
+
+/** Whether a deck can be played in one format, and if not, why not. */
+@Serializable
+data class FormatLegality(
+    val format: String,
+    val label: String,
+    val group: String? = null,
+    val isLegal: Boolean = false,
+    val errors: List<String> = emptyList(),
+)
+
+@Serializable
+data class DeckToken(val name: String, val makers: List<String> = emptyList())
+
+@Serializable
+private data class DeckTokens(val tokens: List<DeckToken> = emptyList())
+
+@Serializable
+private data class ShareResponse(val shareToken: String)
+
+@Serializable
+private data class LegalityResponse(val formats: List<FormatLegality> = emptyList())
+
+@Serializable
+private data class DeckFields(val name: String? = null, val format: String? = null, val description: String? = null)
+
+@Serializable
+private data class CreatedDeck(val id: Int, val name: String)
+
+@Serializable
+private data class CreatedDeckResponse(val deck: CreatedDeck)
+
+@Serializable
+private data class ImportRequest(val name: String, val format: String, val deckList: String)
+
+/** A pasted list made into a deck: [notFound] lines matched no card ([missing] names the first ones). */
+@Serializable
+data class ImportResult(val deck: DeckDetail, val imported: Int = 0, val notFound: Int = 0, val missing: List<String> = emptyList())
+
+@Serializable
+private data class AddCardRequest(val printingId: Int, val quantity: Int, val boardType: String, val isCommander: Boolean)
+
+/** Only the fields that aren't null are changed. */
+@Serializable
+private data class CardEdit(val quantity: Int? = null, val boardType: String? = null, val isCommander: Boolean? = null, val printingId: Int? = null)
+
+@Serializable
+private data class OwnedRequest(val owned: Int, val takeFrom: List<Int> = emptyList(), val addToCollection: Boolean = false)
+
+@Serializable
+private data class ProxyRequest(val proxied: Int)
+
+@Serializable
+private data class ProxiesRequest(val mode: String)
+
+/** Another deck holding [held] of your copies of a card. */
+@Serializable
+data class HeldElsewhere(@SerialName("deck_id") val deckId: Int, val name: String, val held: Int = 0)
+
+/** Where a deck row's copies are: `GET /api/decks/:id/cards/:deckCardId/owned`. */
+@Serializable
+data class DeckCardCopies(
+    @SerialName("deck_card_id") val deckCardId: Int,
+    val quantity: Int = 0,
+    @SerialName("owned_quantity") val owned: Int = 0,
+    @SerialName("proxy_quantity") val proxied: Int = 0,
+    @SerialName("collection_quantity") val inCollection: Int = 0,
+    @SerialName("free_quantity") val free: Int = 0,
+    val elsewhere: List<HeldElsewhere> = emptyList(),
+    /** After a change: copies that couldn't be found. */
+    val short: Int = 0,
+    /** After a change: new copies added to the collection. */
+    val added: Int = 0,
+)
+
+/** What proxying (or un-proxying) a whole deck did. [skippedFree] copies could come from your collection instead. */
+@Serializable
+data class ProxiesResult(val changed: Int = 0, val proxied: Int = 0, val skippedFree: Int = 0)
+
+@Serializable
+private data class BulkAddBody(val items: List<BulkAddItem>)
+
+@Serializable
+private data class ClaimResult(val claimed: Int = 0)
+
 @Serializable
 private data class LoginRequest(val username: String, val password: String)
 
@@ -239,6 +378,14 @@ private data class RefreshRequest(val refreshToken: String)
 
 @Serializable
 private data class QuantityRequest(val quantity: Int, val finish: String)
+
+/** Only the fields given are changed; explicitNulls = false leaves the rest out. */
+@Serializable
+private data class SettingsPatch(val trackCondition: Boolean? = null, val trackLocations: Boolean? = null)
+
+/** A null parent_id is left out: new locations go top-level, edited ones keep their parent. */
+@Serializable
+private data class LocationBody(val name: String, val kind: String, @SerialName("parent_id") val parentId: Int? = null)
 
 @Serializable
 private data class ErrorBody(val error: String? = null)
@@ -353,6 +500,11 @@ class Api(private val auth: AuthStore) {
     private fun get(path: String) = Request.Builder().url(url(server(), path)).get().build()
     private inline fun <reified B> post(path: String, body: B) =
         Request.Builder().url(url(server(), path)).post(json.encodeToString(body).toRequestBody(jsonType)).build()
+    private inline fun <reified B> put(path: String, body: B) =
+        Request.Builder().url(url(server(), path)).put(json.encodeToString(body).toRequestBody(jsonType)).build()
+    private fun delete(path: String) = Request.Builder().url(url(server(), path)).delete().build()
+    private inline fun <reified B> patch(path: String, body: B) =
+        Request.Builder().url(url(server(), path)).patch(json.encodeToString(body).toRequestBody(jsonType)).build()
 
     /** Signs in and stores the account. [serverUrl] is normalised (https:// added if missing). */
     suspend fun login(serverUrl: String, username: String, password: String, allowSelfSigned: Boolean = false): Account {
@@ -426,6 +578,123 @@ class Api(private val auth: AuthStore) {
     suspend fun deck(id: Int): DeckDetail = call<DeckResponse>(get("/api/decks/$id")).deck
 
     suspend fun deckReport(id: Int): DeckReport = call(get("/api/decks/$id/collection"))
+
+    suspend fun deckPrice(id: Int): DeckPrice = call(get("/api/decks/$id/price"))
+
+    /** The deck checked against every format. */
+    /** The tokens a deck's cards make. */
+    suspend fun deckTokens(id: Int): List<DeckToken> = call<DeckTokens>(get("/api/decks/$id/tokens")).tokens
+
+    suspend fun deckLegality(id: Int): List<FormatLegality> = call<LegalityResponse>(get("/api/decks/$id/legality")).formats
+
+    // ---- Deck editing ----
+
+    /** A new, empty deck; its id. */
+    suspend fun createDeck(name: String, format: String, description: String): Int =
+        call<CreatedDeckResponse>(post("/api/decks", DeckFields(name, format, description.ifBlank { null }))).deck.id
+
+    /** A new deck from a pasted list. */
+    suspend fun importDeck(name: String, format: String, list: String): ImportResult =
+        call(post("/api/decks/import", ImportRequest(name, format, list)))
+
+    suspend fun updateDeck(id: Int, name: String, format: String, description: String): DeckDetail =
+        call<DeckResponse>(put("/api/decks/$id", DeckFields(name, format, description))).deck
+
+    /** A public link to the deck (the same one each time, until sharing is stopped on the web). */
+    suspend fun shareDeck(id: Int): String {
+        val r = call<ShareResponse>(post("/api/decks/$id/share", emptyMap<String, String>()))
+        return url(server(), "/share/${r.shareToken}")
+    }
+
+    suspend fun deleteDeck(id: Int) {
+        call<kotlinx.serialization.json.JsonObject>(delete("/api/decks/$id"))
+    }
+
+    /** Adds copies of a printing; joins the row already holding it on that board. */
+    suspend fun addDeckCard(deckId: Int, printingId: Int, quantity: Int, board: String, commander: Boolean = false): DeckDetail =
+        call<DeckResponse>(post("/api/decks/$deckId/cards", AddCardRequest(printingId, quantity, board, commander))).deck
+
+    /** Changes one row. A [quantity] of 0 removes it. */
+    suspend fun editDeckCard(
+        deckId: Int, deckCardId: Int, quantity: Int? = null, board: String? = null, commander: Boolean? = null, printingId: Int? = null,
+    ): DeckDetail = call<DeckResponse>(put("/api/decks/$deckId/cards/$deckCardId", CardEdit(quantity, board, commander, printingId))).deck
+
+    suspend fun removeDeckCard(deckId: Int, deckCardId: Int): DeckDetail =
+        call<DeckResponse>(delete("/api/decks/$deckId/cards/$deckCardId")).deck
+
+    suspend fun deckCardCopies(deckId: Int, deckCardId: Int): DeckCardCopies = call(get("/api/decks/$deckId/cards/$deckCardId/owned"))
+
+    /**
+     * Sets how many of the row's copies are yours: free copies first, then copies taken out of
+     * the decks in [takeFrom], then (with [addToCollection]) new copies added to the collection.
+     */
+    suspend fun setDeckCardOwned(deckId: Int, deckCardId: Int, owned: Int, takeFrom: List<Int> = emptyList(), addToCollection: Boolean = false): DeckCardCopies =
+        call(put("/api/decks/$deckId/cards/$deckCardId/owned", OwnedRequest(owned, takeFrom, addToCollection)))
+
+    suspend fun setDeckCardProxies(deckId: Int, deckCardId: Int, proxied: Int): DeckCardCopies =
+        call(put("/api/decks/$deckId/cards/$deckCardId/proxy", ProxyRequest(proxied)))
+
+    /** "missing" proxies every copy the deck is short; "clear" takes them all off. */
+    suspend fun deckProxies(deckId: Int, mode: String): ProxiesResult = call(post("/api/decks/$deckId/proxies", ProxiesRequest(mode)))
+
+    /** Puts copies no deck is using into this one wherever it's short; how many went in. */
+    suspend fun claimFree(deckId: Int): Int = call<ClaimResult>(post("/api/decks/$deckId/claim-free", emptyMap<String, String>())).claimed
+
+    // ---- Copies ----
+
+    /** Where each copy a deck holds is, to build it; with [putAway], where each goes back. */
+    suspend fun pullList(deckId: Int, putAway: Boolean = false): PullList =
+        call(get("/api/copies/decks/$deckId/${if (putAway) "put-away" else "pull-list"}"))
+
+    /** The whole collection in one go, for exporting and for what's in each location. */
+    suspend fun inventoryIndex(): InventoryIndex = call(get("/api/inventory/index"))
+
+    /** Which copy details (condition and language, locations) this account keeps. */
+    suspend fun copySettings(): CopySettings = call(get("/api/copies/settings"))
+
+    suspend fun setCopySettings(trackCondition: Boolean? = null, trackLocations: Boolean? = null): CopySettings =
+        call(put("/api/copies/settings", SettingsPatch(trackCondition, trackLocations)))
+
+    /** Storage locations with how many copies each holds. */
+    suspend fun locations(): LocationsResponse = call(get("/api/copies/locations"))
+
+    suspend fun createLocation(name: String, kind: String, parentId: Int?): StorageLocation =
+        call(post("/api/copies/locations", LocationBody(name, kind, parentId)))
+
+    suspend fun updateLocation(id: Int, name: String, kind: String, parentId: Int?): StorageLocation =
+        call(put("/api/copies/locations/$id", LocationBody(name, kind, parentId)))
+
+    /** Deletes a location; its copies are no longer put away anywhere. */
+    suspend fun deleteLocation(id: Int) {
+        call<JsonObject>(delete("/api/copies/locations/$id"))
+    }
+
+    /** Every stack of one card's copies. */
+    suspend fun cardStacks(cardId: Int): CardStacks = call(get("/api/copies/cards/$cardId/stacks"))
+
+    /** Changes a stack (see [CopyDetails.stackChange]), or with {"quantity": n} sets its size. */
+    suspend fun updateStack(stackId: Int, change: JsonObject) {
+        call<JsonObject>(patch("/api/copies/stacks/$stackId", change))
+    }
+
+    // ---- Sets ----
+
+    /** How much of every set you own. */
+    suspend fun setsCompletion(options: SetOptions): SetsCompletion = call(get("/api/exchange/sets?${options.query()}"))
+
+    /** One set, card by card. */
+    suspend fun setCompletion(code: String, options: SetOptions): SetCompletion {
+        val u = url(server(), "/api/exchange/sets").toHttpUrlOrNull()!!.newBuilder().addPathSegment(code).encodedQuery(options.query()).build()
+        return call(Request.Builder().url(u).get().build())
+    }
+
+    // ---- Shopping ----
+
+    /** What every deck still needs bought, with the printings and binders it can be found in. */
+    suspend fun shopping(): ShoppingData = call(get("/api/shopping"))
+
+    /** Adds copies to the collection, each in the printing given. */
+    suspend fun bulkAdd(items: List<BulkAddItem>): BulkAddResult = call(post("/api/inventory/bulk-add", BulkAddBody(items)))
 
     companion object {
         private const val USER_AGENT = "DeckLotus-Android"

@@ -21,6 +21,7 @@ import {
   getDeckVersions,
   createDeckVersion,
   deleteDeckVersion,
+  getDeckTokens,
 } from '../services/deckService.js';
 import { getDeckPrice } from '../services/pricingService.js';
 import {
@@ -649,6 +650,20 @@ router.get('/:id/history', authenticate, (req, res, next) => {
 router.get('/:id/legality', authenticate, (req, res, next) => {
   try {
     res.json({ formats: checkAllFormats(parseInt(req.params.id), req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /api/decks/:id/tokens
+ * The tokens the deck's cards make, each with the cards that make it
+ */
+router.get('/:id/tokens', authenticate, (req, res, next) => {
+  try {
+    const tokens = getDeckTokens(parseInt(req.params.id), req.user.id);
+    if (!tokens) return res.status(404).json({ error: 'Deck not found' });
+    res.json({ tokens });
   } catch (error) {
     next(error);
   }

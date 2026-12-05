@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { mergeCardRows } from '../src/utils/cardFaces.js';
+import { relatedRows } from '../src/utils/relatedCards.js';
 import { releaseExcessForAll } from '../src/db/ownership.js';
 import { fetchSealedPriceList, importSealed } from './import-sealed.js';
 import { createHistoryRecorder, recordMtgjsonEntry } from '../src/db/priceHistory.js';
@@ -467,8 +468,17 @@ async function importCards(sourceDb, targetDb) {
     VALUES (?, ?, ?)
   `);
 
+  // relatedCards.tokens holds token uuids: name them from MTGJSON's tokens table
+  const tokenNames = new Map();
+  try {
+    for (const t of srcDb.prepare(`SELECT uuid, name FROM tokens`).all()) tokenNames.set(t.uuid, t.name);
+  } catch (e) {
+    console.warn(`  No tokens table in the source (${e.message}); token links are skipped`);
+  }
+
   const insertRelatedMany = targetDb.transaction((relations) => {
     let count = 0;
+    const seen = new Set();
     for (const card of relations) {
       if (!card.relatedCards) continue;
 
@@ -477,14 +487,10 @@ async function importCards(sourceDb, targetDb) {
           ? JSON.parse(card.relatedCards)
           : card.relatedCards;
 
-        // Handle all relation types in the relatedCards object
-        for (const [relationType, relatedNames] of Object.entries(relatedObj)) {
-          if (Array.isArray(relatedNames)) {
-            for (const relatedName of relatedNames) {
-              insertRelated.run(card.name, relatedName, relationType);
-              count++;
-            }
-          }
+        // Every relation type, once per card (a card comes up once per printing)
+        for (const row of relatedRows(card.name, relatedObj, tokenNames, seen)) {
+          insertRelated.run(...row);
+          count++;
         }
       } catch (e) {
         console.error(`Failed to parse relatedCards for ${card.name}:`, e.message);

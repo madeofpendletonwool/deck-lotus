@@ -2,6 +2,7 @@ import db from '../db/connection.js';
 import { releaseExcessCopies } from './ownershipService.js';
 import { setPrintingTotal } from '../db/stacks.js';
 import { NORMAL_PRICE_SQL, FOIL_PRICE_SQL, ETCHED_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { isUuid } from '../utils/relatedCards.js';
 
 /**
  * Generate Scryfall CDN image URLs (no rate limits on *.scryfall.io domains)
@@ -143,13 +144,14 @@ export function getCardById(cardId) {
   ) : [];
 
   // Get related cards
+  // Data imported before tokens were named holds token uuids, repeated: leave those out
   const relatedCards = db.all(
-    `SELECT related_name, relation_type
+    `SELECT DISTINCT related_name, relation_type
      FROM related_cards
      WHERE card_name = ?
      ORDER BY relation_type, related_name`,
     [card.name]
-  );
+  ).filter((r) => !isUuid(r.related_name));
 
   // Get foreign data
   const foreignData = db.all(

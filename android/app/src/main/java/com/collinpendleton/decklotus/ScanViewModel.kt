@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus
 
+import com.collinpendleton.decklotus.data.userMessage
 import android.app.Application
 import android.content.ContentValues
 import android.graphics.Canvas
@@ -137,14 +138,28 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private fun deliver(target: DeckTarget?) {
         val cards = _session.value
         if (cards.isEmpty() || _upload.value == UploadState.Sending) return
+        // Cards that only go in a deck aren't new copies, so they don't go anywhere
+        val location = _scanLocation.value.takeIf { target == null || target.collection }
         viewModelScope.launch(Dispatchers.IO) {
-            uploads.enqueue(cards.reversed(), target) // oldest scan first
+            uploads.enqueue(cards.reversed(), target, location) // oldest scan first
             mutate { list -> list.filterNot { c -> cards.any { it.key == c.key } } }
             send()
         }
     }
 
     private val prefs = app.getSharedPreferences("scan", android.content.Context.MODE_PRIVATE)
+
+    /**
+     * The storage location scanned copies go in (null: not put away), when the account keeps
+     * track of locations. Kept between scans; the server ignores one that's gone.
+     */
+    private val _scanLocation = MutableStateFlow(prefs.getInt(KEY_LOCATION, -1).takeIf { it >= 0 })
+    val scanLocation: StateFlow<Int?> = _scanLocation.asStateFlow()
+
+    fun setScanLocation(id: Int?) {
+        _scanLocation.value = id
+        prefs.edit().putInt(KEY_LOCATION, id ?: -1).apply()
+    }
 
     /** What the deck picker starts with: the last deck, board and collection choice used. */
     val lastDeckChoice get() = Triple(
@@ -167,7 +182,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _decksError.value = e.message ?: "Couldn't load your decks"
+                _decksError.value = e.userMessage("Couldn't load your decks")
             }
         }
     }
@@ -400,5 +415,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_LAST_DECK = "last_deck"
         const val KEY_LAST_BOARD = "last_board"
         const val KEY_ALSO_COLLECTION = "also_collection"
+        const val KEY_LOCATION = "location"
     }
 }

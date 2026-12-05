@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.collinpendleton.decklotus.data.CardDeckUse
+import com.collinpendleton.decklotus.data.CardStack
+import com.collinpendleton.decklotus.data.CopyDetails
 import com.collinpendleton.decklotus.data.CardInfo
 import com.collinpendleton.decklotus.data.CardOwnership
 import com.collinpendleton.decklotus.data.CardStore
@@ -101,7 +104,7 @@ fun CardScreen(route: Route.Card) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                lookupError = e.message ?: "Couldn't find that card"
+                lookupError = e.userMessage("Couldn't find that card")
             }
         }
         Column(Modifier.fillMaxSize().background(Lotus.bg)) {
@@ -123,11 +126,20 @@ private fun CardPage(id: Int, route: Route.Card, store: CardStore) {
 
     Column(Modifier.fillMaxSize().background(Lotus.bg)) {
         TopBar(card?.name ?: route.name.ifEmpty { "Card" }, subtitle = card?.typeLine, onBack = nav::back)
+        // As a snackbar: the copies may be scrolled well away from the top
+        val snacks = LocalSnacks.current
+        s.saveError?.let { err ->
+            LaunchedEffect(err) {
+                snacks.show(err)
+                store.clearSaveError(id)
+            }
+        }
+        s.savedAt?.let { OfflineNote(it, onRetry = { store.load(id) }) }
         when {
             card == null && s.loading -> Loading()
             card == null -> ErrorRetry(s.error ?: "Couldn't load that card", onRetry = { store.load(id) })
             else -> PullToRefreshBox(isRefreshing = s.loading, onRefresh = { store.load(id) }, modifier = Modifier.fillMaxSize()) {
-                CardBody(card, own, route.printingId, s.saveError, store)
+                CardBody(card, own, route.printingId, store)
             }
         }
     }
@@ -135,7 +147,7 @@ private fun CardPage(id: Int, route: Route.Card, store: CardStore) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, saveError: String?, store: CardStore) {
+private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, store: CardStore) {
     val nav = nav
     val groups = remember(card) { groupPrintings(card) }
     val groupOf = remember(groups) { groups.flatMap { g -> g.ids.map { it to g } }.toMap() }
@@ -162,6 +174,48 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
         scope.launch { listState.animateScrollToItem(0) }
     }
     val setQty = { printingId: Int, finish: String, q: Int -> store.setQuantity(card.id, printingId, finish, q) }
+    // Copy details: each stack's condition, language and location
+    val deps = appDeps()
+    val settings by deps.copies.settings.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (settings == null) deps.copies.loadSettings() }
+    var stacks by remember(card.id) { mutableStateOf<List<CardStack>?>(null) }
+    var stacksError by remember(card.id) { mutableStateOf<String?>(null) }
+    var stacksTry by remember(card.id) { mutableIntStateOf(0) }
+    LaunchedEffect(card.id, own, stacksTry) {
+        if (own == null) return@LaunchedEffect
+        if (own.ownedPrintings.isEmpty()) { stacks = emptyList(); return@LaunchedEffect }
+        stacksError = null
+        try {
+            stacks = deps.api.cardStacks(card.id).stacks
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            stacksError = e.userMessage("Couldn't load your copies")
+        }
+    }
+    // The copy (printing:finish) whose sheet is open
+    var editing by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
+    editing?.let { key ->
+        val c = own?.ownedPrintings?.firstOrNull { "${it.printingId}:${it.finish}" == key }
+        if (c == null) {
+            LaunchedEffect(key) { editing = null }
+        } else {
+            val g = groupOf[c.printingId]
+            CopiesSheet(
+                card.id, card.name, c, g?.ids ?: setOf(c.printingId), stacks, stacksError,
+                otherFinish = otherFinish(c, g?.main),
+                onChanged = { stacksTry++ },
+                onFinish = { to -> editing = null; store.changeFinish(card.id, c.printingId, c.finish, to) },
+                onShowPrinting = { g?.let(select) },
+                onDismiss = { editing = null },
+            )
+        }
+    }
+    var addingToDeck by rememberSaveable(card.id) { mutableStateOf(false) }
+    if (addingToDeck && selected != null) {
+        val p = selected.main
+        AddToDeckSheet(card.id, card.name, p.id, "${p.setCode.uppercase()} #${p.collectorNumber ?: "?"}", onDismiss = { addingToDeck = false })
+    }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         // ---- Image and the printing on show ----
@@ -185,10 +239,7 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
                 // Add to whichever face row already holds that finish, so copies stay in one place
                 val row = own?.ownedPrintings?.firstOrNull { it.printingId in selected.ids && it.finish == finish }
                 setQty(row?.printingId ?: selected.main.id, finish, (row?.quantity ?: 0) + 1)
-            })
-        }
-        saveError?.let { err ->
-            item(key = "save-error") { Text(err, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+            }, onAddToDeck = { addingToDeck = true })
         }
 
         // ---- Rules ----
@@ -210,11 +261,12 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
         }
         items(copies, key = { "own-${it.printingId}-${it.finish}" }) { c ->
             val g = groupOf[c.printingId]
+            val ids = g?.ids ?: setOf(c.printingId)
             CopyRow(
                 c, g?.main,
-                onSelect = { g?.let(select) },
+                details = settings?.let { st -> stacks?.filter { it.printingId in ids && it.finish == c.finish }?.let { CopyDetails.stacksLine(it, st) } },
+                onOpen = { editing = "${c.printingId}:${c.finish}" },
                 onQuantity = { q -> setQty(c.printingId, c.finish, q) },
-                onFinish = { to -> store.changeFinish(card.id, c.printingId, c.finish, to) },
             )
         }
 
@@ -230,9 +282,10 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
         if (related.isNotEmpty()) {
             item(key = "related-h") { SectionHeader("Related cards", Modifier.padding(horizontal = 16.dp)) }
             items(related, key = { "rel-${it.name}-${it.relation}" }) { r ->
-                Row(Modifier.fillMaxWidth().clickable { nav.openCardNamed(r.name) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(r.name, color = Lotus.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    r.relation?.let { Text(it.replace('_', ' ').replaceFirstChar { c -> c.uppercase() }, color = Lotus.muted, fontSize = 12.sp) }
+                // Tokens aren't cards on the server, so only the others open
+                Row(Modifier.fillMaxWidth().clickable(enabled = !r.isToken) { nav.openCardNamed(r.name) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(r.name, color = if (r.isToken) Lotus.text2 else Lotus.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    r.relationLabel?.let { Text(it, color = Lotus.muted, fontSize = 12.sp) }
                 }
             }
         }
@@ -285,7 +338,7 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
 /** The printing on show: where it's from, what it costs, and buttons to add a copy. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, onAdd: (String) -> Unit) {
+private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, onAdd: (String) -> Unit, onAddToDeck: () -> Unit) {
     val p = g.main
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(p.setName ?: p.setCode.uppercase(), color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -302,6 +355,10 @@ private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, 
                     Text(" ${finishLabel(f)}", fontSize = 13.sp)
                     Text(if (price != null) "  ${money.format(price)}" else "  —", color = Lotus.muted, fontSize = 12.sp)
                 }
+            }
+            OutlinedButton(onClick = onAddToDeck, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                Icon(LotusIcons.Decks, null, Modifier.size(16.dp))
+                Text(" Add to deck", fontSize = 13.sp)
             }
         }
         if (owned > 0) Text("You own $owned of this printing", color = Lotus.success, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
@@ -346,11 +403,13 @@ private fun Rules(card: CardInfo, printing: Printing?) {
     }
 }
 
+/** Switching finish only offers what the printing was actually made in. */
+private fun otherFinish(c: OwnedCopy, printing: Printing?): String? =
+    printing?.finishList?.firstOrNull { it != c.finish && (c.finish == "nonfoil") == (it != "nonfoil") }
+
 @Composable
-private fun CopyRow(c: OwnedCopy, printing: Printing?, onSelect: () -> Unit, onQuantity: (Int) -> Unit, onFinish: (String) -> Unit) {
-    // Switching finish only offers what the printing was actually made in
-    val other = printing?.finishList?.firstOrNull { it != c.finish && (c.finish == "nonfoil") == (it != "nonfoil") }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onSelect).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun CopyRow(c: OwnedCopy, printing: Printing?, details: String?, onOpen: () -> Unit, onQuantity: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         CardImage(c.imageUrl, "", Modifier.width(36.dp).aspectRatio(CARD_ASPECT), corner = 4)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -361,9 +420,9 @@ private fun CopyRow(c: OwnedCopy, printing: Printing?, onSelect: () -> Unit, onQ
                 listOfNotNull(c.setName, printing?.price(c.finish)?.let(money::format)).joinToString(" · "),
                 color = Lotus.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (other != null) Text(
-                "Mark ${finishLabel(other).lowercase()}", color = Lotus.gold, fontSize = 12.sp,
-                modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onFinish(other) }.padding(vertical = 4.dp),
+            Text(
+                details?.takeIf { it.isNotEmpty() } ?: "Edit", color = if (details.isNullOrEmpty()) Lotus.gold else Lotus.text2, fontSize = 12.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp),
             )
         }
         Stepper(c.quantity, onChange = onQuantity)

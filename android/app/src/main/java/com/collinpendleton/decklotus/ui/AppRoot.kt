@@ -14,6 +14,9 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -50,6 +54,7 @@ private enum class Tab(val label: String, val icon: ImageVector, val root: Route
     SCAN("Scan", LotusIcons.Scan, Route.Scan),
     COLLECTION("Collection", LotusIcons.Collection, Route.Collection),
     DECKS("Decks", LotusIcons.Decks, Route.Decks),
+    SHOP("Shop", LotusIcons.Shop, Route.Shop),
     ACCOUNT("Account", LotusIcons.Account, Route.Account),
 }
 
@@ -92,19 +97,43 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
     val decksList = rememberLazyListState()
     val collectionGrid = rememberLazyGridState()
     val collectionList = rememberLazyListState()
+    val shopList = rememberLazyListState()
 
     // One back stack per tab, so leaving a tab and coming back finds you where you were.
     val stacks: Map<Tab, NavBackStack<NavKey>> = Tab.entries.associateWith { rememberNavBackStack(it.root) }
     val navs: Map<Tab, Nav> = Tab.entries.associateWith { t -> remember(t) { Nav(stacks.getValue(t)) } }
 
+    // Screens can send you to another tab ("Shop for this deck")
+    val tabs = remember {
+        Tabs { root ->
+            Tab.entries.firstOrNull { it.root == root }?.let { t ->
+                stacks.getValue(t).let { s -> while (s.size > 1) s.removeAt(s.lastIndex) }
+                tab = t.ordinal
+            }
+        }
+    }
+
+    val snackHost = remember { SnackbarHostState() }
+    val snackScope = rememberCoroutineScope()
+    val snacks = remember { Snacks(snackHost, snackScope) }
+
     val provider: (NavKey) -> NavEntry<NavKey> = entryProvider {
         entry<Route.Scan> { ScanScreen(scan) }
         entry<Route.Collection> { CollectionScreen(collection, collectionGrid, collectionList) }
         entry<Route.Decks> { DecksScreen(decksList) }
+        entry<Route.Shop> { ShopScreen(shopList) }
         entry<Route.Account> { AccountScreen(account, index, pending, onSignOut) }
         entry<Route.Card> { CardScreen(it) }
         entry<Route.Deck> { DeckScreen(it) }
         entry<Route.CardSearch> { CardSearchScreen() }
+        entry<Route.DeckForm> { DeckFormScreen(it) }
+        entry<Route.AddCards> { AddCardsScreen(it) }
+        entry<Route.PullList> { PullListScreen(it) }
+        entry<Route.Sets> { SetsScreen() }
+        entry<Route.SetDetail> { SetDetailScreen(it) }
+        entry<Route.SampleHand> { SampleHandScreen(it) }
+        entry<Route.Locations> { LocationsScreen() }
+        entry<Route.Location> { LocationScreen(it) }
     }
     // Every tab's entries stay remembered, so their saved state (scroll, text typed) outlives
     // switching to another tab.
@@ -124,6 +153,11 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
     Scaffold(
         containerColor = Lotus.bg,
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = {
+            SnackbarHost(snackHost) { data ->
+                Snackbar(data, containerColor = Lotus.surface2, contentColor = Lotus.text, actionColor = Lotus.gold)
+            }
+        },
         bottomBar = {
             NavigationBar(containerColor = Lotus.surface) {
                 Tab.entries.forEach { t ->
@@ -153,7 +187,7 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             // Keyed by tab: switching tabs swaps screens outright instead of animating like a push
             key(current) {
-                CompositionLocalProvider(LocalNav provides navs.getValue(current)) {
+                CompositionLocalProvider(LocalNav provides navs.getValue(current), LocalSnacks provides snacks, LocalTabs provides tabs) {
                     NavDisplay(
                         entries = entries.getValue(current),
                         onBack = { navs.getValue(current).back() },

@@ -83,6 +83,8 @@ private enum class DeckView(val label: String) {
 @Composable
 fun DeckScreen(route: Route.Deck) {
     val store = appDeps().decks
+    val shopping = appDeps().shopping
+    val tabs = LocalTabs.current
     val nav = nav
     val snacks = LocalSnacks.current
     val context = LocalContext.current
@@ -191,6 +193,11 @@ fun DeckScreen(route: Route.Deck) {
                             if (n > 0) "Put ${copies(n)} in the $noun" else "No free copies to put in"
                         }
                     },
+                    // The Shop tab, with only this deck picked
+                    onShop = {
+                        shopping.only(route.id)
+                        tabs.show(Route.Shop)
+                    },
                 )
             }
         }
@@ -201,7 +208,9 @@ fun DeckScreen(route: Route.Deck) {
 }
 
 @Composable
-private fun DeckBody(deck: DeckState, view: DeckView, onView: (DeckView) -> Unit, onEdit: (DeckCard) -> Unit, onAdd: () -> Unit, onClaim: () -> Unit) {
+private fun DeckBody(
+    deck: DeckState, view: DeckView, onView: (DeckView) -> Unit, onEdit: (DeckCard) -> Unit, onAdd: () -> Unit, onClaim: () -> Unit, onShop: () -> Unit,
+) {
     val nav = nav
     val detail = deck.detail ?: return
     val report = deck.report
@@ -249,7 +258,7 @@ private fun DeckBody(deck: DeckState, view: DeckView, onView: (DeckView) -> Unit
             }
             DeckView.PICTURES -> Pictures(sections, byCard, onEdit)
             DeckView.STATS -> DeckStatsView(deck, onOpen = { nav.openCard(it.cardId, it.printingId) })
-            DeckView.MISSING -> MissingView(detail.name, notIn, report?.summary, open, onClaim)
+            DeckView.MISSING -> MissingView(detail.name, notIn, report?.summary, open, onClaim, onShop)
             DeckView.SHARED -> SharedView(shared, open)
         }
     }
@@ -379,7 +388,7 @@ private fun CardTile(line: DeckLine, own: OwnershipCard?, onClick: () -> Unit) {
 
 /** What isn't in the deck yet: copies to buy, then copies of yours to pull from the collection. */
 @Composable
-private fun MissingView(deckName: String, cards: List<OwnershipCard>, summary: DeckOwnership?, onOpen: (Int) -> Unit, onClaim: () -> Unit) {
+private fun MissingView(deckName: String, cards: List<OwnershipCard>, summary: DeckOwnership?, onOpen: (Int) -> Unit, onClaim: () -> Unit, onShop: () -> Unit) {
     val context = LocalContext.current
     if (cards.isEmpty()) {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -407,6 +416,10 @@ private fun MissingView(deckName: String, cards: List<OwnershipCard>, summary: D
                             color = Lotus.text2, fontSize = 13.sp,
                         )
                     }
+                    TextButton(onClick = onShop) {
+                        Icon(LotusIcons.Shop, null, Modifier.padding(end = 6.dp).width(18.dp))
+                        Text("Shop")
+                    }
                     TextButton(onClick = {
                         val text = buy.joinToString("\n") { "${it.missing} ${it.name}" }
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -415,7 +428,7 @@ private fun MissingView(deckName: String, cards: List<OwnershipCard>, summary: D
                         context.startActivity(Intent.createChooser(send, "Share the cards to buy"))
                     }) {
                         Icon(Icons.Default.Share, null, Modifier.padding(end = 6.dp).width(18.dp))
-                        Text("Share list")
+                        Text("Share")
                     }
                 }
             }

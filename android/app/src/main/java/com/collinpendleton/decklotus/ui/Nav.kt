@@ -12,6 +12,7 @@ sealed interface Route : NavKey {
     @Serializable data object Scan : Route
     @Serializable data object Collection : Route
     @Serializable data object Decks : Route
+    @Serializable data object Shop : Route
     @Serializable data object Account : Route
 
     /**
@@ -68,3 +69,10 @@ val LocalNav = staticCompositionLocalOf<Nav> { error("No Nav provided") }
 /** The [Nav] of the tab this screen is in. */
 val nav: Nav
     @Composable get() = LocalNav.current
+
+/** Switches to the tab whose first screen is [root], at that screen. */
+fun interface Tabs {
+    fun show(root: Route)
+}
+
+val LocalTabs = staticCompositionLocalOf<Tabs> { error("No Tabs provided") }

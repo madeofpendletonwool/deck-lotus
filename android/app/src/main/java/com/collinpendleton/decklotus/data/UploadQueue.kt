@@ -23,6 +23,8 @@ data class PendingBatch(
     val createdAt: Long,
     /** Null: the collection only. Batches saved before decks existed have none. */
     val target: DeckTarget? = null,
+    /** The storage location the collection's copies go in; null for none. */
+    val locationId: Int? = null,
 )
 
 /** Copies that went into one deck's board during a flush. */
@@ -61,8 +63,8 @@ class UploadQueue(private val file: File, private val api: Api) {
         tmp.renameTo(file)
     }
 
-    suspend fun enqueue(cards: List<ScannedCard>, target: DeckTarget? = null) = lock.withLock {
-        write(pending() + PendingBatch(UUID.randomUUID().toString(), cards, System.currentTimeMillis(), target))
+    suspend fun enqueue(cards: List<ScannedCard>, target: DeckTarget? = null, locationId: Int? = null) = lock.withLock {
+        write(pending() + PendingBatch(UUID.randomUUID().toString(), cards, System.currentTimeMillis(), target, locationId))
     }
 
     /** Sends every waiting batch, oldest first. Stops at the first network failure. */
@@ -77,8 +79,8 @@ class UploadQueue(private val file: File, private val api: Api) {
             val result = try {
                 val t = b.target
                 api.uploadScans(
-                    if (t == null) ScanBatchRequest(b.batchId, items)
-                    else ScanBatchRequest(b.batchId, items, deckId = t.deckId, board = t.board, collection = t.collection),
+                    if (t == null) ScanBatchRequest(b.batchId, items, locationId = b.locationId)
+                    else ScanBatchRequest(b.batchId, items, deckId = t.deckId, board = t.board, collection = t.collection, locationId = b.locationId),
                 )
             } catch (e: ApiException) {
                 if (e.code == 401) return UploadOutcome.SignedOut

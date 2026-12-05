@@ -25,7 +25,18 @@ are in the app too, with a page for every card.
   catch up. Add a copy on a card page and the collection grid, the deck pages and the deck list's
   ownership numbers all update.
 - **Card page** (`ui/CardScreen.kt`): opened from anywhere with `nav.openCard(id, printingId)`.
-  It merges double-faced cards' two printing rows into one.
+  It merges double-faced cards' two printing rows into one. Related cards list spellbook cards
+  (which open) and the tokens a card makes (which don't: tokens aren't cards on the server).
+- **Your copies** (`ui/CopiesSheet.kt`, `data/Copies.kt`, `data/CopyStore.kt`): tap a copy on a card
+  page to change how many there are, remove them, or switch finish. With condition and language,
+  or storage locations, turned on (Account, or the sheet offers it) each stack of identical copies
+  gets its condition, language and location, and "Changes apply to n of m" splits some copies off
+  into their own stack (`PATCH /api/copies/stacks/:id`). A new location can be made from the
+  picker. The copy rows on the card page say where each stack is.
+- **Storage locations** (`ui/LocationsScreen.kt`): from the Collection menu. Binders, boxes and
+  deck boxes (one level of nesting) with their copies and value, and "Not put away"; each opens to
+  the copies in it (read from `GET /api/inventory/index`), with rename and delete. With locations
+  on, the Scan tab has "Put them in", the location scanned copies go in.
 - **Decks** (`ui/DecksScreen.kt`, `ui/DeckScreen.kt`, `ui/DeckStatsView.kt`): the list searches,
   sorts and filters by format, with cubes kept apart. A deck shows as a list, as pictures, as stats
   (curve, colours, types, price, legality), and as what's missing: copies to buy and copies of
@@ -46,6 +57,12 @@ are in the app too, with a page for every card.
   copies in the collection (`POST /api/inventory/bulk-add`) and, if asked, into the decks that
   wanted them. The list shares as text. A deck's Missing view has "Shop", which opens this tab
   for that deck alone (`LocalTabs` in `ui/Nav.kt` switches tabs).
+- **Deck extras**: the Stats view lists the tokens the deck's cards make (`GET /api/decks/:id/tokens`).
+  The deck menu has "Share link" (the web page's public link, `POST /api/decks/:id/share`) and
+  "Sample hand" (`ui/SampleHandScreen.kt`, `data/SampleHand.kt`): seven cards from the main deck,
+  London mulligans (tap cards to put on the bottom), and drawing on.
+- **Account**: switches for condition and language and for storage locations (`/api/copies/settings`),
+  and a link to the web app for what the phone doesn't do.
 - **Collection** (`ui/CollectionScreen.kt`, `CollectionViewModel.kt`, `data/CollectionTools.kt`):
   search, sort (including Recent, newest copies first) and filter your cards. The menu has Sets and
   "Share collection as text", one line per printing and finish (`GET /api/inventory/index`).

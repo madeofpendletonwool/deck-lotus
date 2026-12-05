@@ -6,6 +6,7 @@ import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL, DEFAULT_PRINTING_ORDER_SQL }
 import { claimFreeCopies, claimFreeCopiesForDeck } from './ownershipService.js';
 import { HOLDS_COPIES_SQL } from '../db/ownership.js';
 import { annotateLoans } from './loanService.js';
+import { groupDeckTokens } from '../utils/relatedCards.js';
 
 const BOARD_TYPE_SQL = `COALESCE(board_type, CASE WHEN is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
 const RARITY_RANK_SQL = `CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END`;
@@ -1119,4 +1120,23 @@ export function checkAllFormats(deckId, userId) {
         errors: result.issues.filter((i) => i.severity === 'error').map((i) => i.message),
       };
     });
+}
+
+/**
+ * The tokens a deck's cards make (MTGJSON related cards), maybeboard left out:
+ * [{ name, makers: [card names] }]. Null when the deck isn't this user's.
+ */
+export function getDeckTokens(deckId, userId) {
+  if (!db.get(`SELECT 1 FROM decks WHERE id = ? AND user_id = ?`, [deckId, userId])) return null;
+  const rows = db.all(
+    `SELECT DISTINCT rc.related_name AS token, c.name AS maker
+     FROM deck_cards dc
+     JOIN printings p ON p.id = dc.printing_id
+     JOIN cards c ON c.id = p.card_id
+     JOIN related_cards rc ON rc.card_name = c.name AND rc.relation_type = 'tokens'
+     WHERE dc.deck_id = ?
+       AND COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) != 'maybeboard'`,
+    [deckId]
+  );
+  return groupDeckTokens(rows);
 }

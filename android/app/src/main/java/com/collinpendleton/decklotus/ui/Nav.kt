@@ -53,6 +53,18 @@ sealed interface Route : NavKey {
     /** One set, card by card. */
     @Serializable
     data class SetDetail(val code: String, val name: String, val nonce: Long = System.nanoTime()) : Route
+
+    /** Opening hands drawn from a deck. */
+    @Serializable
+    data class SampleHand(val deckId: Int, val deckName: String, val nonce: Long = System.nanoTime()) : Route
+
+    /** Binders, boxes and deck boxes. */
+    @Serializable
+    data class Locations(val nonce: Long = System.nanoTime()) : Route
+
+    /** What's in one location; [id] 0 for copies not put away anywhere. */
+    @Serializable
+    data class Location(val id: Int, val name: String, val nonce: Long = System.nanoTime()) : Route
 }
 
 /** Moves around within the current tab. */

@@ -106,6 +106,9 @@ class CardStore(private val api: Api, private val changes: Changes, private val 
         }
     }
 
+    /** Refetches your copies of a card, after something changed them behind this store's back. */
+    fun refresh(id: Int) = refreshOwnership(id)
+
     private fun refreshOwnership(id: Int) {
         val f = flow(id)
         scope.launch {

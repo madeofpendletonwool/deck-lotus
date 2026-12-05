@@ -85,6 +85,7 @@ private enum class DeckView(val label: String) {
 fun DeckScreen(route: Route.Deck) {
     val store = appDeps().decks
     val shopping = appDeps().shopping
+    val api = appDeps().api
     val tabs = LocalTabs.current
     val nav = nav
     val snacks = LocalSnacks.current
@@ -140,6 +141,10 @@ fun DeckScreen(route: Route.Deck) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
                             DropdownMenuItem(text = { Text("Pull list") }, enabled = detail.cards.isNotEmpty(), onClick = { menu = false; nav.push(Route.PullList(route.id, name)) })
+                            if (noun == "deck") DropdownMenuItem(text = { Text("Sample hand") }, enabled = detail.cards.any { it.board == "mainboard" }, onClick = {
+                                menu = false
+                                nav.push(Route.SampleHand(route.id, name))
+                            })
                             DropdownMenuItem(text = { Text("Edit name and format") }, onClick = { menu = false; nav.push(Route.DeckForm(route.id)) })
                             DropdownMenuItem(text = { Text("Share as text") }, enabled = detail.cards.isNotEmpty(), onClick = {
                                 menu = false
@@ -147,6 +152,23 @@ fun DeckScreen(route: Route.Deck) {
                                     .putExtra(Intent.EXTRA_SUBJECT, detail.name)
                                     .putExtra(Intent.EXTRA_TEXT, deckListText(detail))
                                 context.startActivity(Intent.createChooser(send, "Share ${detail.name}"))
+                            })
+                            // A link anyone can open in a browser, without an account
+                            DropdownMenuItem(text = { Text("Share link") }, onClick = {
+                                menu = false
+                                scope.launch {
+                                    try {
+                                        val url = api.shareDeck(route.id)
+                                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                            .putExtra(Intent.EXTRA_SUBJECT, detail.name)
+                                            .putExtra(Intent.EXTRA_TEXT, url)
+                                        context.startActivity(Intent.createChooser(send, "Share a link to ${detail.name}"))
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        snacks.show(e.userMessage("Couldn't make a link"))
+                                    }
+                                }
                             })
                             // Offered while something is left to buy (or before the numbers arrive)
                             if ((deck.report?.summary?.missingCopies ?: 1) > 0) DropdownMenuItem(text = { Text("Proxy every missing card") }, onClick = {
@@ -274,7 +296,7 @@ private fun OwnershipHeader(s: DeckOwnership) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(10.dp)).background(Lotus.surface).padding(14.dp)) {
         val done = s.missingCards == 0
         Text(
-            if (done) "Every card is in the deck" else "${s.ownedCards} of ${s.cards} cards are in the deck",
+            if (done) "Every card is in the deck" else "${s.ownedCards} of ${s.cards} cards have all their copies",
             color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
         )
         val progress = if (s.copies > 0) s.ownedCopies.toFloat() / s.copies else s.ownedCards.toFloat() / s.cards

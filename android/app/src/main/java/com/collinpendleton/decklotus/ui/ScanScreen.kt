@@ -79,6 +79,7 @@ import com.collinpendleton.decklotus.IndexStatus
 import com.collinpendleton.decklotus.ScanViewModel
 import com.collinpendleton.decklotus.UploadState
 import com.collinpendleton.decklotus.core.IndexEntry
+import com.collinpendleton.decklotus.data.CopyDetails
 import com.collinpendleton.decklotus.data.ScannedCard
 import com.collinpendleton.decklotus.scan.FrameState
 import com.collinpendleton.decklotus.scan.Phase
@@ -109,6 +110,26 @@ fun ScanScreen(vm: ScanViewModel = viewModel()) {
     var confirmClear by remember { mutableStateOf(false) }
     var pickingDeck by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+
+    // With storage locations on, scanned copies can go straight into one
+    val copies = appDeps().copies
+    val copySettings by copies.settings.collectAsStateWithLifecycle()
+    val locState by copies.locations.collectAsStateWithLifecycle()
+    val scanLocation by vm.scanLocation.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { copies.loadSettings() }
+    LaunchedEffect(copySettings?.trackLocations) { if (copySettings?.trackLocations == true && locState.response == null) copies.loadLocations() }
+    val locations = remember(locState.response) { CopyDetails.pickerOrder(locState.response?.locations.orEmpty()) }
+    val locationPicker: (@Composable () -> Unit)? = if (copySettings?.trackLocations == true && locations.isNotEmpty()) {
+        {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Put them in", color = Lotus.text2, fontSize = 13.sp, modifier = Modifier.padding(end = 10.dp))
+                Picker(
+                    locations.firstOrNull { it.id == scanLocation }?.shownLabel ?: "Not put away", upload != UploadState.Sending,
+                    listOf("Not put away" to { vm.setScanLocation(null) }) + locations.map { l -> l.shownLabel to { vm.setScanLocation(l.id) } },
+                )
+            }
+        }
+    } else null
 
     Column(Modifier.fillMaxSize().background(Lotus.bg)) {
         Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
@@ -178,7 +199,7 @@ fun ScanScreen(vm: ScanViewModel = viewModel()) {
                 }
             }
 
-            PhaseBanner(frame.phase, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+            PhaseBanner(frame.phase, index is IndexStatus.Ready, Modifier.align(Alignment.BottomCenter).padding(12.dp))
         }
 
         SessionPanel(
@@ -197,6 +218,7 @@ fun ScanScreen(vm: ScanViewModel = viewModel()) {
             onAddToDeck = { vm.loadDecks(); pickingDeck = true },
             onRetry = vm::retryUploads,
             onDismissUpload = vm::dismissUploadMessage,
+            locationPicker = locationPicker,
         )
     }
 
@@ -274,7 +296,10 @@ private fun CameraPreview(vm: ScanViewModel, onCamera: (Camera) -> Unit) {
 
 /** "Add 12 to collection", or how the last upload went. */
 @Composable
-private fun UploadBar(count: Int, upload: UploadState, onAdd: () -> Unit, onAddToDeck: () -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit) {
+private fun UploadBar(
+    count: Int, upload: UploadState, onAdd: () -> Unit, onAddToDeck: () -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit,
+    locationPicker: (@Composable () -> Unit)?,
+) {
     when (upload) {
         is UploadState.Waiting -> Row(
             Modifier.fillMaxWidth().background(Lotus.goldSoft).padding(start = 16.dp, end = 4.dp),
@@ -296,6 +321,7 @@ private fun UploadBar(count: Int, upload: UploadState, onAdd: () -> Unit, onAddT
             }
             OutlinedButton(onClick = onAddToDeck, enabled = !sending) { Text("To deck…", maxLines = 1) }
         }
+        locationPicker?.invoke()
     }
 }
 
@@ -325,9 +351,10 @@ private fun CardOutline(frame: FrameState) {
 }
 
 @Composable
-private fun PhaseBanner(phase: Phase, modifier: Modifier) {
+private fun PhaseBanner(phase: Phase, indexReady: Boolean, modifier: Modifier) {
     val (text, color) = when (phase) {
-        Phase.NO_INDEX -> "Waiting for the card index" to Lotus.text2
+        // No frame has come through yet, or the index is still loading
+        Phase.NO_INDEX -> (if (indexReady) "Starting the camera" else "Waiting for the card index") to Lotus.text2
         Phase.SEARCHING -> "Looking for a card" to Lotus.text2
         Phase.STEADYING -> "Hold still…" to Lotus.text
         Phase.BLURRY -> "Too blurry. Hold steady or add light" to Lotus.text
@@ -374,11 +401,12 @@ private fun SessionPanel(
     onAddToDeck: () -> Unit,
     onRetry: () -> Unit,
     onDismissUpload: () -> Unit,
+    locationPicker: (@Composable () -> Unit)? = null,
 ) {
     Column(
         Modifier.fillMaxWidth().fillMaxHeight(0.42f).background(Lotus.surface),
     ) {
-        UploadBar(session.size, upload, onAdd, onAddToDeck, onRetry, onDismissUpload)
+        UploadBar(session.size, upload, onAdd, onAddToDeck, onRetry, onDismissUpload, locationPicker)
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             val review = session.count { it.needsReview }
             Text("${session.size} scanned", color = Lotus.text, fontWeight = FontWeight.SemiBold)

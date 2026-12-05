@@ -26,6 +26,10 @@ are in the app too, with a page for every card.
   ownership numbers all update.
 - **Card page** (`ui/CardScreen.kt`): opened from anywhere with `nav.openCard(id, printingId)`.
   It merges double-faced cards' two printing rows into one.
+- **Decks** (`ui/DecksScreen.kt`, `ui/DeckScreen.kt`, `ui/DeckStatsView.kt`): the list searches,
+  sorts and filters by format, with cubes kept apart. A deck shows as a list, as pictures, as stats
+  (curve, colours, types, price, legality), and as what's missing: copies to buy and copies of
+  yours to pull from the collection. The stats are worked out on the phone (`data/DeckMath.kt`).
 
 Unit tests for the app's model code: `./gradlew :app:testDebugUnitTest`.
 

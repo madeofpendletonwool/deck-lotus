@@ -150,6 +150,9 @@ data class DeckListItem(
     @SerialName("maybeboard_count") val maybeboardCount: Int = 0,
     @SerialName("preview_image") val previewImage: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    /** The main deck and sideboard at the deck's printings. */
+    @SerialName("total_price") val totalPrice: Double? = null,
 ) {
     val isCube get() = format?.contains("cube", ignoreCase = true) == true
 }
@@ -161,7 +164,12 @@ private data class DeckList(val decks: List<DeckListItem> = emptyList())
 @Serializable
 data class DeckOwnership(
     val cards: Int = 0,
+    /** Copies the deck wants (newer servers). */
+    val copies: Int = 0,
+    /** Cards the deck holds enough of your copies of. */
     val ownedCards: Int = 0,
+    val ownedCopies: Int = 0,
+    /** Cards the deck doesn't hold enough of, whether you'd buy them or have them elsewhere. */
     val missingCards: Int = 0,
     val missingCopies: Int = 0,
     /** Owned, but other decks want the same copies. */
@@ -194,6 +202,13 @@ data class DeckCard(
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("set_code") val setCode: String? = null,
     @SerialName("collector_number") val collectorNumber: String? = null,
+    @SerialName("set_name") val setName: String? = null,
+    val rarity: String? = null,
+    /** "U, R" or null for colourless. */
+    val colors: String? = null,
+    @SerialName("color_identity") val colorIdentity: String? = null,
+    val power: String? = null,
+    val toughness: String? = null,
 )
 
 @Serializable
@@ -216,8 +231,16 @@ data class OtherDeck(@SerialName("deck_id") val deckId: Int, val name: String, v
 data class OwnershipCard(
     @SerialName("card_id") val cardId: Int,
     val name: String,
+    @SerialName("image_url") val imageUrl: String? = null,
     val need: Int = 0,
+    /** Copies you own anywhere. */
     val owned: Int = 0,
+    /** Your copies this deck holds. */
+    @SerialName("in_deck") val inDeck: Int = 0,
+    /** Copies of yours no deck is using that this deck could take. */
+    val spare: Int = 0,
+    val proxied: Int = 0,
+    /** Copies to buy. */
     val missing: Int = 0,
     /**
      * "owned" (the deck holds enough of your copies), "spare" (it doesn't, but you have free
@@ -230,6 +253,39 @@ data class OwnershipCard(
 
 @Serializable
 data class DeckReport(val summary: DeckOwnership = DeckOwnership(), val cards: List<OwnershipCard> = emptyList())
+
+/** What a deck costs at its printings (the cheapest one where its own has no price). */
+@Serializable
+data class DeckPrice(
+    /** Main deck and sideboard, not the maybeboard. */
+    val total: Double = 0.0,
+    /** By board: "mainboard", "sideboard", "maybeboard". */
+    val boardPrices: Map<String, Double> = emptyMap(),
+    val mostExpensive: PricedCard? = null,
+    /** One copy, by deck card id. */
+    val cardPrices: Map<String, Double> = emptyMap(),
+    /** Copies priced at another printing because theirs has no price. */
+    val estimatedCount: Int = 0,
+    val unpricedCount: Int = 0,
+) {
+    fun priceOf(deckCardId: Int): Double? = cardPrices[deckCardId.toString()]?.takeIf { it > 0 }
+}
+
+@Serializable
+data class PricedCard(val name: String, val price: Double, val imageUrl: String? = null)
+
+/** Whether a deck can be played in one format, and if not, why not. */
+@Serializable
+data class FormatLegality(
+    val format: String,
+    val label: String,
+    val group: String? = null,
+    val isLegal: Boolean = false,
+    val errors: List<String> = emptyList(),
+)
+
+@Serializable
+private data class LegalityResponse(val formats: List<FormatLegality> = emptyList())
 
 @Serializable
 private data class LoginRequest(val username: String, val password: String)
@@ -426,6 +482,11 @@ class Api(private val auth: AuthStore) {
     suspend fun deck(id: Int): DeckDetail = call<DeckResponse>(get("/api/decks/$id")).deck
 
     suspend fun deckReport(id: Int): DeckReport = call(get("/api/decks/$id/collection"))
+
+    suspend fun deckPrice(id: Int): DeckPrice = call(get("/api/decks/$id/price"))
+
+    /** The deck checked against every format. */
+    suspend fun deckLegality(id: Int): List<FormatLegality> = call<LegalityResponse>(get("/api/decks/$id/legality")).formats
 
     companion object {
         private const val USER_AGENT = "DeckLotus-Android"

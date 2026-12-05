@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.collinpendleton.decklotus.data.Account
 import com.collinpendleton.decklotus.data.ApiException
+import com.collinpendleton.decklotus.data.Change
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +33,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // A refresh token that stopped working (expired, server secret changed).
         viewModelScope.launch {
             deps.api.signedOut.collect {
+                deps.changes.emit(Change.Session)
                 _account.value = null
                 _login.value = LoginState(error = "Your session ended. Sign in again.")
             }
@@ -46,7 +48,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _login.value = LoginState(busy = true)
         viewModelScope.launch {
             try {
-                _account.value = deps.api.login(server, username, password, allowSelfSigned)
+                val account = deps.api.login(server, username, password, allowSelfSigned)
+                deps.changes.emit(Change.Session)
+                _account.value = account
                 _login.value = LoginState()
             } catch (e: ApiException) {
                 _login.value = LoginState(
@@ -71,6 +75,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         deps.api.logout()
+        deps.changes.emit(Change.Session)
         _account.value = null
     }
 }

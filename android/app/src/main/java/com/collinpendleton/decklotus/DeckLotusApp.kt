@@ -7,7 +7,13 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.collinpendleton.decklotus.data.Api
 import com.collinpendleton.decklotus.data.AuthStore
+import com.collinpendleton.decklotus.data.CardStore
+import com.collinpendleton.decklotus.data.Changes
+import com.collinpendleton.decklotus.data.DeckStore
 import com.collinpendleton.decklotus.data.UploadQueue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import java.io.File
 
@@ -15,6 +21,12 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     val auth by lazy { AuthStore(this) }
     val api by lazy { Api(auth) }
     val uploads by lazy { UploadQueue(File(filesDir, "pending-uploads.json"), api) }
+
+    /** Lives as long as the app. The stores' state is only touched on the main thread. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val changes = Changes()
+    val cards by lazy { CardStore(api, changes, appScope) }
+    val decks by lazy { DeckStore(api, changes, appScope) }
 
     /**
      * Scryfall's image CDN answers OkHttp's default User-Agent with HTTP 400,

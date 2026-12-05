@@ -1,8 +1,8 @@
 # Deck Lotus for Android
 
-Native Kotlin + Jetpack Compose. Right now it's just the scanner: lay cards
-under the camera and they're identified as soon as they're still, with no
-button. Inventory sync and the rest of the app come later.
+Native Kotlin + Jetpack Compose. Lay cards under the camera and they're
+identified as soon as they're still, with no button. Your collection and decks
+are in the app too, with a page for every card.
 
 ## Modules
 
@@ -11,6 +11,23 @@ button. Inventory sync and the rest of the app come later.
 | `core`    | Plain Kotlin, shared by the phone and the indexer: the card fingerprint (`CardHasher`), the index file (`CardIndex`), OCR helpers and the identification logic (`Identifier`). |
 | `indexer` | Desktop tool. Downloads Scryfall's card list and images, fingerprints every paper printing, and writes `card-index.bin`. Also evaluates accuracy. |
 | `app`     | The Android app: CameraX frames, then OpenCV card detection and straightening, then fingerprint plus ML Kit OCR, then the session list. |
+
+## How the app is put together
+
+- **Navigation** (`ui/Nav.kt`, `ui/AppRoot.kt`): Navigation 3, with one back stack per bottom
+  tab, so leaving a tab and coming back finds you where you were. Screens are `Route` keys; a
+  screen moves around with `nav.push(...)`, `nav.openCard(id)` and `nav.back()`. Tapping the tab
+  you're on goes back to its first screen. Stacks survive the app being killed in the background.
+- **Stores** (`data/CardStore.kt`, `data/DeckStore.kt`): one copy of each card and deck, shared by
+  every screen. A screen calls `observe(id)` and collects the flow.
+- **Changes** (`data/Changes.kt`): whatever changes data on the server announces it there
+  (`Change.Collection`, `Change.Deck`, `Change.Session`), and the stores and the collection list
+  catch up. Add a copy on a card page and the collection grid, the deck pages and the deck list's
+  ownership numbers all update.
+- **Card page** (`ui/CardScreen.kt`): opened from anywhere with `nav.openCard(id, printingId)`.
+  It merges double-faced cards' two printing rows into one.
+
+Unit tests for the app's model code: `./gradlew :app:testDebugUnitTest`.
 
 ## How a scan works
 

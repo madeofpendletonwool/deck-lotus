@@ -10,6 +10,7 @@ import com.collinpendleton.decklotus.data.AuthStore
 import com.collinpendleton.decklotus.data.CardStore
 import com.collinpendleton.decklotus.data.Changes
 import com.collinpendleton.decklotus.data.DeckStore
+import com.collinpendleton.decklotus.data.ShoppingStore
 import com.collinpendleton.decklotus.data.UploadQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     val changes = Changes()
     val cards by lazy { CardStore(api, changes, appScope) }
     val decks by lazy { DeckStore(api, changes, appScope) }
+    val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, appScope) }
 
     /**
      * Scryfall's image CDN answers OkHttp's default User-Agent with HTTP 400,

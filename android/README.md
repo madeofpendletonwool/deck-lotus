@@ -37,6 +37,15 @@ are in the app too, with a page for every card.
   Card edits show at once and are saved in order per deck (`DeckStore`, `data/DeckEdits.kt`);
   removing one offers Undo. Every edit sends `Change.Deck` with the cards whose copies moved, so
   the deck list, the collection and card pages catch up.
+- **Shop** (`ui/ShopScreen.kt`, `data/ShoppingStore.kt`, `data/Shopping.kt`): the fifth tab.
+  Pick decks and cubes to shop for and see every card they still need, merged (one row per card,
+  with how many each deck wants), priced, and sorted by price, name, set, or the fewest store
+  binders that hold everything. Cards over a price cap can be left off. Tick cards off as you find
+  them (hold the tick to count copies); ticks, decks picked and sort are kept on the phone per
+  server and account, and drop off once no deck needs the card. "Add found cards" puts the ticked
+  copies in the collection (`POST /api/inventory/bulk-add`) and, if asked, into the decks that
+  wanted them. The list shares as text. A deck's Missing view has "Shop", which opens this tab
+  for that deck alone (`LocalTabs` in `ui/Nav.kt` switches tabs).
 
 Unit tests for the app's model code: `./gradlew :app:testDebugUnitTest`.
 

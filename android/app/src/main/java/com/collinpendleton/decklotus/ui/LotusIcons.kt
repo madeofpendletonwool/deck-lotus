@@ -93,6 +93,15 @@ object LotusIcons {
         stroke { moveTo(8f, 9f); lineTo(8f, 4.5f); arcTo(1.2f, 1.2f, 0f, false, true, 9.2f, 3.3f); lineTo(14.8f, 3.3f); arcTo(1.2f, 1.2f, 0f, false, true, 16f, 4.5f); lineTo(16f, 9f) }
     }
 
+    val Shop = icon("Shop") {
+        // A shopping bag.
+        stroke {
+            moveTo(5f, 8f); lineTo(19f, 8f); lineTo(18.2f, 19.3f); arcTo(1.8f, 1.8f, 0f, false, true, 16.4f, 21f)
+            lineTo(7.6f, 21f); arcTo(1.8f, 1.8f, 0f, false, true, 5.8f, 19.3f); close()
+        }
+        stroke { moveTo(9f, 11f); lineTo(9f, 6.5f); arcTo(3f, 3f, 0f, false, true, 15f, 6.5f); lineTo(15f, 11f) }
+    }
+
     val Account = icon("Account") {
         stroke { circle(12f, 8.5f, 4f) }
         stroke {

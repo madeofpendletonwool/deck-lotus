@@ -351,6 +351,9 @@ data class DeckCardCopies(
 data class ProxiesResult(val changed: Int = 0, val proxied: Int = 0, val skippedFree: Int = 0)
 
 @Serializable
+private data class BulkAddBody(val items: List<BulkAddItem>)
+
+@Serializable
 private data class ClaimResult(val claimed: Int = 0)
 
 @Serializable
@@ -603,6 +606,14 @@ class Api(private val auth: AuthStore) {
 
     /** Puts copies no deck is using into this one wherever it's short; how many went in. */
     suspend fun claimFree(deckId: Int): Int = call<ClaimResult>(post("/api/decks/$deckId/claim-free", emptyMap<String, String>())).claimed
+
+    // ---- Shopping ----
+
+    /** What every deck still needs bought, with the printings and binders it can be found in. */
+    suspend fun shopping(): ShoppingData = call(get("/api/shopping"))
+
+    /** Adds copies to the collection, each in the printing given. */
+    suspend fun bulkAdd(items: List<BulkAddItem>): BulkAddResult = call(post("/api/inventory/bulk-add", BulkAddBody(items)))
 
     companion object {
         private const val USER_AGENT = "DeckLotus-Android"

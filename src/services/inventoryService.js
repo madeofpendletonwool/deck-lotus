@@ -13,6 +13,8 @@ const INVENTORY_SORTS = {
   quantity: 'pc.total_owned DESC, c.name ASC',
   type: 'c.type_line ASC, c.name ASC',
   value: 'pc.total_value DESC, c.name ASC',
+  // Copies added or changed most recently first
+  recent: 'pc.last_changed DESC, c.name ASC',
 };
 
 const FINISH_FILTERS = {
@@ -52,14 +54,15 @@ export function getInventory(userId, filters = {}) {
   const ctes = `
     WITH owned AS (
       SELECT p.card_id, p.id AS printing_id, p.set_code, p.image_url, SUM(op.quantity) AS quantity, op.finish,
-             ${OWNED_PRICE_SQL} AS price
+             MAX(op.updated_at) AS updated_at, ${OWNED_PRICE_SQL} AS price
       FROM owned_printings op
       JOIN printings p ON op.printing_id = p.id
       WHERE op.user_id = ?
       GROUP BY op.printing_id, op.finish
     ),
     per_card AS (
-      SELECT card_id, SUM(quantity) AS total_owned, SUM(quantity * COALESCE(price, 0)) AS total_value
+      SELECT card_id, SUM(quantity) AS total_owned, SUM(quantity * COALESCE(price, 0)) AS total_value,
+             MAX(updated_at) AS last_changed
       FROM owned
       GROUP BY card_id
     ),

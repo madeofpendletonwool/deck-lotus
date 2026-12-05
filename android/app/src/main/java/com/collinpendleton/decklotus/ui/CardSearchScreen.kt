@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -90,7 +91,7 @@ fun CardSearch(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Search failed"
+            error = e.userMessage("Search failed")
         }
         searching = false
     }

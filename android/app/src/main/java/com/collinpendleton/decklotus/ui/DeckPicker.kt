@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -228,7 +229,7 @@ fun AddToDeckSheet(cardId: Int, cardName: String, printingId: Int, printingLabel
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                error = e.message ?: "Couldn't add it"
+                                error = e.userMessage("Couldn't add it")
                                 saving = false
                             }
                         }

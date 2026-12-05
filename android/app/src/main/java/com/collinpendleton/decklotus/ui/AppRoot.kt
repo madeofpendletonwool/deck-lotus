@@ -128,6 +128,9 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
         entry<Route.CardSearch> { CardSearchScreen() }
         entry<Route.DeckForm> { DeckFormScreen(it) }
         entry<Route.AddCards> { AddCardsScreen(it) }
+        entry<Route.PullList> { PullListScreen(it) }
+        entry<Route.Sets> { SetsScreen() }
+        entry<Route.SetDetail> { SetDetailScreen(it) }
     }
     // Every tab's entries stay remembered, so their saved state (scroll, text typed) outlives
     // switching to another tab.

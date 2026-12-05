@@ -30,6 +30,8 @@ data class ShopState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Offline: this is the list saved then (ms), not the server's. */
+    val savedAt: Long? = null,
 ) {
     /** The decks shopped for, leaving out any that are gone. */
     val selected: Set<Int>
@@ -53,6 +55,7 @@ class ShoppingStore(
     private val storage: SharedPreferences,
     private val changes: Changes,
     private val decks: DeckStore,
+    private val cache: OfflineCache,
     private val scope: CoroutineScope,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -115,13 +118,20 @@ class ShoppingStore(
         job = scope.launch {
             try {
                 val data = api.shopping()
-                _state.update { it.copy(data = data, loading = false, refreshing = false) }
+                _state.update { it.copy(data = data, loading = false, refreshing = false, savedAt = null) }
                 val needs = allNeeds(data)
                 editPrefs { it.copy(ticks = reconcileTicks(it.ticks, needs)) }
+                cache.save(OfflineCache.SHOPPING, ShoppingData.serializer(), data)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, refreshing = false, error = e.message ?: "Couldn't load your shopping list") }
+                // Offline in a shop: the list saved last time, ticks and all
+                val s = _state.value
+                val saved = if (e.isOffline && (s.data == null || s.savedAt != null)) cache.load(OfflineCache.SHOPPING, ShoppingData.serializer()) else null
+                _state.update {
+                    if (saved != null) it.copy(data = saved.value, loading = false, refreshing = false, savedAt = saved.at)
+                    else it.copy(loading = false, refreshing = false, error = e.userMessage("Couldn't load your shopping list"))
+                }
             }
         }
     }

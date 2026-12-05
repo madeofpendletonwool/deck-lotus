@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -192,6 +193,7 @@ fun ShopScreen(listState: LazyListState = rememberLazyListState()) {
                 }
             }
         }
+        s.savedAt?.let { OfflineNote(it, onRetry = { store.refresh() }, modifier = Modifier.padding(top = 6.dp), extra = "Ticks still work. Adding cards needs a connection.") }
         s.error?.takeIf { data != null }?.let {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -277,7 +279,7 @@ fun ShopScreen(listState: LazyListState = rememberLazyListState()) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    "Couldn't add them: ${e.message ?: "that didn't work"}"
+                    "Couldn't add them: ${e.userMessage("that didn't work")}"
                 }
                 busy = false
                 snacks.show(text, long = true)

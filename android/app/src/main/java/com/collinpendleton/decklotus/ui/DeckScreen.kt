@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -97,7 +98,8 @@ fun DeckScreen(route: Route.Deck) {
     var editRow by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
 
-    deck.saveError?.let { err ->
+    // With a card's sheet open, the sheet shows it (a snackbar would be behind the sheet)
+    deck.saveError?.takeIf { editCard == 0 }?.let { err ->
         LaunchedEffect(err) {
             snacks.show(err)
             store.clearSaveError(route.id)
@@ -113,7 +115,7 @@ fun DeckScreen(route: Route.Deck) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                e.message ?: "That didn't work"
+                e.userMessage("That didn't work")
             }
             snacks.show(text)
         }
@@ -137,6 +139,7 @@ fun DeckScreen(route: Route.Deck) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
+                            DropdownMenuItem(text = { Text("Pull list") }, enabled = detail.cards.isNotEmpty(), onClick = { menu = false; nav.push(Route.PullList(route.id, name)) })
                             DropdownMenuItem(text = { Text("Edit name and format") }, onClick = { menu = false; nav.push(Route.DeckForm(route.id)) })
                             DropdownMenuItem(text = { Text("Share as text") }, enabled = detail.cards.isNotEmpty(), onClick = {
                                 menu = false
@@ -179,6 +182,7 @@ fun DeckScreen(route: Route.Deck) {
                 }
             },
         )
+        deck.savedAt?.let { OfflineNote(it, onRetry = { store.load(route.id) }) }
         when {
             detail == null && deck.loading -> Loading()
             detail == null -> ErrorRetry(deck.error ?: "Couldn't load that deck", onRetry = { store.load(route.id) })

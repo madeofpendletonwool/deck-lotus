@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus
 
+import com.collinpendleton.decklotus.data.userMessage
 import android.app.Application
 import android.content.ContentValues
 import android.graphics.Canvas
@@ -167,7 +168,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _decksError.value = e.message ?: "Couldn't load your decks"
+                _decksError.value = e.userMessage("Couldn't load your decks")
             }
         }
     }

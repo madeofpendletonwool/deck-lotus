@@ -28,6 +28,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import com.collinpendleton.decklotus.data.deckFormat
+import com.collinpendleton.decklotus.data.savedLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -195,4 +196,23 @@ fun RulesText(text: String, modifier: Modifier = Modifier, color: Color = Lotus.
         }
     }
     Text(annotated, inlineContent = inline, color = color, fontSize = fontSize, lineHeight = fontSize * 1.4, modifier = modifier)
+}
+
+/** Shown over a saved copy: when it was saved, and a way to try the server again. */
+@Composable
+fun OfflineNote(savedAt: Long, onRetry: () -> Unit, modifier: Modifier = Modifier, extra: String? = null) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(8.dp))
+            .background(Lotus.surface2).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(
+                "Offline. Showing the copy saved ${savedLabel(savedAt, System.currentTimeMillis())}.",
+                color = Lotus.text2, fontSize = 13.sp,
+            )
+            extra?.let { Text(it, color = Lotus.muted, fontSize = 12.sp) }
+        }
+        TextButton(onClick = onRetry) { Text("Retry") }
+    }
 }

@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -100,9 +101,16 @@ fun DeckCardSheet(deckId: Int, cardId: Int, startRowId: Int, onDismiss: () -> Un
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = e.message ?: "Couldn't save that"
+                message = e.userMessage("Couldn't save that")
             }
             busy = false
+        }
+    }
+
+    deck.saveError?.let { err ->
+        LaunchedEffect(err) {
+            message = err
+            store.clearSaveError(deckId)
         }
     }
 
@@ -129,6 +137,8 @@ fun DeckCardSheet(deckId: Int, cardId: Int, startRowId: Int, onDismiss: () -> Un
                     }
                 }
             }
+            // Near the top, where it's seen with the sheet half open
+            message?.let { m -> item(key = "message") { Text(m, color = Lotus.gold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) } }
             if (rows.size > 1) item(key = "rows") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                     rows.forEach { r ->
@@ -202,7 +212,6 @@ fun DeckCardSheet(deckId: Int, cardId: Int, startRowId: Int, onDismiss: () -> Un
                         onProxies = { n -> run { store.setProxies(deckId, row, n); null } },
                     )
                 }
-                message?.let { Text(it, color = Lotus.gold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
             }
             item(key = "remove") {
                 TextButton(onClick = { removeRow(row) }, modifier = Modifier.padding(top = 10.dp)) {

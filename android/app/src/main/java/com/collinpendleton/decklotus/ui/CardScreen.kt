@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -101,7 +102,7 @@ fun CardScreen(route: Route.Card) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                lookupError = e.message ?: "Couldn't find that card"
+                lookupError = e.userMessage("Couldn't find that card")
             }
         }
         Column(Modifier.fillMaxSize().background(Lotus.bg)) {
@@ -123,11 +124,20 @@ private fun CardPage(id: Int, route: Route.Card, store: CardStore) {
 
     Column(Modifier.fillMaxSize().background(Lotus.bg)) {
         TopBar(card?.name ?: route.name.ifEmpty { "Card" }, subtitle = card?.typeLine, onBack = nav::back)
+        // As a snackbar: the copies may be scrolled well away from the top
+        val snacks = LocalSnacks.current
+        s.saveError?.let { err ->
+            LaunchedEffect(err) {
+                snacks.show(err)
+                store.clearSaveError(id)
+            }
+        }
+        s.savedAt?.let { OfflineNote(it, onRetry = { store.load(id) }) }
         when {
             card == null && s.loading -> Loading()
             card == null -> ErrorRetry(s.error ?: "Couldn't load that card", onRetry = { store.load(id) })
             else -> PullToRefreshBox(isRefreshing = s.loading, onRefresh = { store.load(id) }, modifier = Modifier.fillMaxSize()) {
-                CardBody(card, own, route.printingId, s.saveError, store)
+                CardBody(card, own, route.printingId, store)
             }
         }
     }
@@ -135,7 +145,7 @@ private fun CardPage(id: Int, route: Route.Card, store: CardStore) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, saveError: String?, store: CardStore) {
+private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, store: CardStore) {
     val nav = nav
     val groups = remember(card) { groupPrintings(card) }
     val groupOf = remember(groups) { groups.flatMap { g -> g.ids.map { it to g } }.toMap() }
@@ -191,9 +201,6 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, sa
                 val row = own?.ownedPrintings?.firstOrNull { it.printingId in selected.ids && it.finish == finish }
                 setQty(row?.printingId ?: selected.main.id, finish, (row?.quantity ?: 0) + 1)
             }, onAddToDeck = { addingToDeck = true })
-        }
-        saveError?.let { err ->
-            item(key = "save-error") { Text(err, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
         }
 
         // ---- Rules ----

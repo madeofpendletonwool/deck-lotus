@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -111,7 +112,7 @@ private fun AddCardSheet(hit: CardSearchHit, deckId: Int, detail: DeckDetail?, b
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            error = e.message ?: "Couldn't add it"
+                            error = e.userMessage("Couldn't add it")
                             saving = false
                         }
                     }

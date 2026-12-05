@@ -14,6 +14,9 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -97,6 +101,10 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
     val stacks: Map<Tab, NavBackStack<NavKey>> = Tab.entries.associateWith { rememberNavBackStack(it.root) }
     val navs: Map<Tab, Nav> = Tab.entries.associateWith { t -> remember(t) { Nav(stacks.getValue(t)) } }
 
+    val snackHost = remember { SnackbarHostState() }
+    val snackScope = rememberCoroutineScope()
+    val snacks = remember { Snacks(snackHost, snackScope) }
+
     val provider: (NavKey) -> NavEntry<NavKey> = entryProvider {
         entry<Route.Scan> { ScanScreen(scan) }
         entry<Route.Collection> { CollectionScreen(collection, collectionGrid, collectionList) }
@@ -105,6 +113,8 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
         entry<Route.Card> { CardScreen(it) }
         entry<Route.Deck> { DeckScreen(it) }
         entry<Route.CardSearch> { CardSearchScreen() }
+        entry<Route.DeckForm> { DeckFormScreen(it) }
+        entry<Route.AddCards> { AddCardsScreen(it) }
     }
     // Every tab's entries stay remembered, so their saved state (scroll, text typed) outlives
     // switching to another tab.
@@ -124,6 +134,11 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
     Scaffold(
         containerColor = Lotus.bg,
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = {
+            SnackbarHost(snackHost) { data ->
+                Snackbar(data, containerColor = Lotus.surface2, contentColor = Lotus.text, actionColor = Lotus.gold)
+            }
+        },
         bottomBar = {
             NavigationBar(containerColor = Lotus.surface) {
                 Tab.entries.forEach { t ->
@@ -153,7 +168,7 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             // Keyed by tab: switching tabs swaps screens outright instead of animating like a push
             key(current) {
-                CompositionLocalProvider(LocalNav provides navs.getValue(current)) {
+                CompositionLocalProvider(LocalNav provides navs.getValue(current), LocalSnacks provides snacks) {
                     NavDisplay(
                         entries = entries.getValue(current),
                         onBack = { navs.getValue(current).back() },

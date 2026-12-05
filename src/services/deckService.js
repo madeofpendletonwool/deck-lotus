@@ -2,11 +2,12 @@ import db from '../db/connection.js';
 import crypto from 'crypto';
 import { validateDeck, FORMATS, isCubeFormat, DEFAULT_CUBE_SETTINGS, parsePointsList } from '../../shared/formats.js';
 import { getSettings } from './settingsService.js';
-import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL } from './pricingService.js';
+import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { claimFreeCopies, claimFreeCopiesForDeck } from './ownershipService.js';
 import { HOLDS_COPIES_SQL } from '../db/ownership.js';
 import { annotateLoans } from './loanService.js';
 
+const BOARD_TYPE_SQL = `COALESCE(board_type, CASE WHEN is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
 const RARITY_RANK_SQL = `CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END`;
 
 /** Deck settings are stored as JSON text; hand back an object either way. */
@@ -325,6 +326,26 @@ export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSidebo
   // Determine board type
   const finalBoardType = boardType || (isSideboard ? 'sideboard' : 'mainboard');
 
+  // The mainboard and maybeboard share is_sideboard = 0, so they can't hold the same printing.
+  // Adding one the other board already has uses another printing of the card instead.
+  const isSide = finalBoardType === 'sideboard' ? 1 : 0;
+  const taken = db.get(
+    `SELECT ${BOARD_TYPE_SQL} AS board_type FROM deck_cards WHERE deck_id = ? AND printing_id = ? AND is_sideboard = ?`,
+    [deckId, printingId, isSide]
+  );
+  if (taken && taken.board_type !== finalBoardType) {
+    const alt = db.get(
+      `SELECT p.id FROM printings p
+       WHERE p.card_id = (SELECT card_id FROM printings WHERE id = ?)
+         AND p.id NOT IN (SELECT printing_id FROM deck_cards WHERE deck_id = ? AND is_sideboard = ?)
+       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+       LIMIT 1`,
+      [printingId, deckId, isSide]
+    );
+    if (!alt) throw Object.assign(new Error(`That card is already in your ${taken.board_type}`), { statusCode: 409 });
+    printingId = alt.id;
+  }
+
   // Check if card already exists in deck
   const existing = db.get(
     `SELECT id, quantity FROM deck_cards
@@ -336,7 +357,7 @@ export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSidebo
   if (existing) {
     // Update quantity
     db.run(
-      `UPDATE deck_cards SET quantity = quantity + ?, is_commander = ?
+      `UPDATE deck_cards SET quantity = quantity + ?, is_commander = MAX(is_commander, ?)
        WHERE id = ?`,
       [quantity, isCommander ? 1 : 0, existing.id]
     );
@@ -346,7 +367,8 @@ export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSidebo
     rowId = db.run(
       `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [deckId, printingId, quantity, isSideboard ? 1 : 0, isCommander ? 1 : 0, finalBoardType]
+      // is_sideboard follows the board, whichever of the two the caller sent
+      [deckId, printingId, quantity, isSide, isCommander ? 1 : 0, finalBoardType]
     ).lastInsertRowid;
   }
   // New copies take any you own that no deck is using
@@ -440,6 +462,43 @@ function mergeIntoExistingPrinting(deckId, deckCardId, printingId) {
 }
 
 /**
+ * Moving a row to another board where the deck already has its printing would break the
+ * one-printing-per-is_sideboard rule. When that row is on the board asked for, the copies join it.
+ * When it's on the other board sharing is_sideboard (mainboard and maybeboard), refuse.
+ * Returns true if the rows were merged.
+ */
+function mergeIntoBoard(deckId, deckCardId, boardType) {
+  const row = db.get(
+    `SELECT id, printing_id, quantity, owned_quantity, proxy_quantity, is_commander, ${BOARD_TYPE_SQL} AS board_type
+     FROM deck_cards WHERE id = ? AND deck_id = ?`,
+    [deckCardId, deckId]
+  );
+  if (!row || row.board_type === boardType) return false;
+  const other = db.get(
+    `SELECT id, ${BOARD_TYPE_SQL} AS board_type FROM deck_cards
+     WHERE deck_id = ? AND printing_id = ? AND is_sideboard = ? AND id != ?`,
+    [deckId, row.printing_id, boardType === 'sideboard' ? 1 : 0, row.id]
+  );
+  if (!other) return false;
+  if (other.board_type !== boardType) {
+    throw Object.assign(new Error(`That printing is already in your ${other.board_type}`), { statusCode: 409 });
+  }
+  const before = deckCardInfo(deckId, row.id);
+  db.transaction(() => {
+    db.run(
+      `UPDATE deck_cards SET quantity = quantity + ?, owned_quantity = owned_quantity + ?, proxy_quantity = proxy_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`,
+      [row.quantity, row.owned_quantity, row.proxy_quantity, row.is_commander, other.id]
+    );
+    db.run(`DELETE FROM deck_cards WHERE id = ?`, [row.id]);
+    if (before) {
+      logChange(deckId, 'remove', before.name, before.quantity, before.board_type);
+      logChange(deckId, 'add', before.name, before.quantity, boardType);
+    }
+  });
+  return true;
+}
+
+/**
  * Update card quantity in deck
  */
 export function updateDeckCard(deckId, userId, deckCardId, updates) {
@@ -457,6 +516,10 @@ export function updateDeckCard(deckId, userId, deckCardId, updates) {
     }
     fields.push('quantity = ?');
     params.push(quantity);
+  }
+  if (boardType !== undefined && mergeIntoBoard(deckId, deckCardId, boardType)) {
+    db.run(`UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [deckId]);
+    return getDeckById(deckId, userId);
   }
   if (boardType !== undefined) {
     fields.push('board_type = ?');

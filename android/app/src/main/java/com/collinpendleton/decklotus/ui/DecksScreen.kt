@@ -21,8 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -78,9 +80,15 @@ fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
     LaunchedEffect(hasCubes, hasDecks) { if (s.loaded && hasCubes && !hasDecks) cubes = true }
     val formats = remember(s.decks, cubes) { deckFormats(s.decks, cubes) }
     val shown = remember(s.decks, s.ownership, query) { filterDecks(s.decks, s.ownership, query) }
+    // A deck that lands on top (new, or a delete undone) is shown, not left just above the screen
+    val top = shown.firstOrNull()?.id
+    LaunchedEffect(top) { if (listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0) }
 
     Column(Modifier.fillMaxSize().background(Lotus.bg).statusBarsPadding()) {
-        Text("Decks", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Decks", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { nav.push(Route.DeckForm(cube = cubes)) }) { Icon(Icons.Default.Add, if (cubes) "New cube" else "New deck", tint = Lotus.gold) }
+        }
         if (s.loaded) {
             val kind = s.decks.filter { it.isCube == cubes }
             val complete = kind.count { s.ownership[it.id]?.ownsEverything() == true }
@@ -152,13 +160,14 @@ fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
                         Column(Modifier.fillParentMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                             Text(
                                 when {
-                                    s.decks.isEmpty() -> "No decks yet. Build one on the website and it shows up here."
+                                    s.decks.isEmpty() -> "No decks yet."
                                     text.isNotBlank() -> "No ${if (cubes) "cube" else "deck"} is called anything like \"${text.trim()}\"."
                                     else -> "No ${if (cubes) "cubes" else "decks"} in ${formatLabel(format) ?: "that format"}."
                                 },
                                 color = Lotus.muted, fontSize = 15.sp, textAlign = TextAlign.Center,
                             )
                             if (text.isNotBlank() || format != null) TextButton(onClick = { text = ""; format = null }) { Text("Show them all") }
+                            if (s.decks.isEmpty()) Button(onClick = { nav.push(Route.DeckForm()) }, modifier = Modifier.padding(top = 12.dp)) { Text("Make a deck") }
                         }
                     }
                 }

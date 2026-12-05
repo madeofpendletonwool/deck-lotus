@@ -30,6 +30,13 @@ are in the app too, with a page for every card.
   sorts and filters by format, with cubes kept apart. A deck shows as a list, as pictures, as stats
   (curve, colours, types, price, legality), and as what's missing: copies to buy and copies of
   yours to pull from the collection. The stats are worked out on the phone (`data/DeckMath.kt`).
+- **Deck editing** (`ui/DeckFormScreen.kt`, `ui/AddCardsScreen.kt`, `ui/DeckCardSheet.kt`): make a
+  deck (empty or from a pasted list), rename it or change its format, delete it (with Undo).
+  Add cards by search, or from a card page with "Add to deck". Tapping a card in a deck opens a
+  sheet to change its copies, board, commander, printing, proxies and which copies are yours.
+  Card edits show at once and are saved in order per deck (`DeckStore`, `data/DeckEdits.kt`);
+  removing one offers Undo. Every edit sends `Change.Deck` with the cards whose copies moved, so
+  the deck list, the collection and card pages catch up.
 
 Unit tests for the app's model code: `./gradlew :app:testDebugUnitTest`.
 

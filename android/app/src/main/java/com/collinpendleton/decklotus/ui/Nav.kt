@@ -29,6 +29,14 @@ sealed interface Route : NavKey {
     @Serializable
     data class Deck(val id: Int, val name: String, val nonce: Long = System.nanoTime()) : Route
 
+    /** A new deck ([deckId] 0, a cube when [cube]), or an existing one's name, format and description. */
+    @Serializable
+    data class DeckForm(val deckId: Int = 0, val cube: Boolean = false, val nonce: Long = System.nanoTime()) : Route
+
+    /** Find cards and add them to a deck. */
+    @Serializable
+    data class AddCards(val deckId: Int, val deckName: String, val nonce: Long = System.nanoTime()) : Route
+
     /** Find any card, not just ones you own. */
     @Serializable
     data class CardSearch(val nonce: Long = System.nanoTime()) : Route
@@ -42,6 +50,12 @@ class Nav(private val stack: NavBackStack<NavKey>) {
 
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** Swaps the current screen for [route], so back skips it (a finished form, say). */
+    fun replace(route: Route) {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+        stack.add(route)
     }
 
     fun openCard(id: Int, printingId: Int = 0) = push(Route.Card(id = id, printingId = printingId))

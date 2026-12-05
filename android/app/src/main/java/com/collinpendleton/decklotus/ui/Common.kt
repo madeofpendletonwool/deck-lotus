@@ -23,6 +23,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import com.collinpendleton.decklotus.data.deckFormat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,8 +60,25 @@ fun shortMoney(v: Double): String = if (v >= 100) wholeMoney.format(v) else mone
 
 const val CARD_ASPECT = 0.716f
 
-/** "commander" → "Commander"; null for no format. */
-fun formatLabel(f: String?) = f?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
+/** "paupercommander" → "Pauper Commander"; null for no format. */
+fun formatLabel(f: String?) = f?.takeIf { it.isNotBlank() }?.let { deckFormat(it)?.label ?: it.replaceFirstChar { c -> c.uppercase() } }
+
+/**
+ * Short messages along the bottom of the app, above the tabs. They outlive the screen that
+ * showed them, so "Undo" still works after going back.
+ */
+class Snacks(private val host: SnackbarHostState, private val scope: CoroutineScope) {
+    fun show(message: String, action: String? = null, long: Boolean = false, onAction: () -> Unit = {}) {
+        scope.launch {
+            // The newest message replaces the one showing
+            host.currentSnackbarData?.dismiss()
+            val r = host.showSnackbar(message, action, withDismissAction = false, duration = if (long) SnackbarDuration.Long else SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) onAction()
+        }
+    }
+}
+
+val LocalSnacks = staticCompositionLocalOf<Snacks> { error("No Snacks provided") }
 
 /** A card image with its name drawn underneath, so a missing or slow image still says what it is. */
 @Composable
@@ -74,20 +98,24 @@ fun FinishTag(finish: String, modifier: Modifier = Modifier.padding(start = 6.dp
     )
 }
 
-/** − value +, where − at 1 becomes ✕ (remove). */
+/** − value +, where − at 1 becomes ✕ (remove). Without [removable], it stays within [min]..[max]. */
 @Composable
-fun Stepper(value: Int, onChange: (Int) -> Unit, removable: Boolean = true) {
+fun Stepper(value: Int, onChange: (Int) -> Unit, removable: Boolean = true, min: Int = 1, max: Int = Int.MAX_VALUE) {
     Row(
         Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, Lotus.border, RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val removes = removable && value <= 1
+        val canLower = removes || value > min
         Text(
-            if (removes) "✕" else "−", color = if (removes) Lotus.danger else Lotus.text, fontSize = 18.sp,
-            modifier = Modifier.clickable(enabled = removes || value > 1) { onChange(value - 1) }.padding(horizontal = 14.dp, vertical = 6.dp),
+            if (removes) "✕" else "−", color = if (removes) Lotus.danger else if (canLower) Lotus.text else Lotus.muted, fontSize = 18.sp,
+            modifier = Modifier.clickable(enabled = canLower) { onChange(value - 1) }.padding(horizontal = 14.dp, vertical = 6.dp),
         )
         Text("$value", color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
-        Text("+", color = Lotus.text, fontSize = 18.sp, modifier = Modifier.clickable { onChange(value + 1) }.padding(horizontal = 14.dp, vertical = 6.dp))
+        Text(
+            "+", color = if (value < max) Lotus.text else Lotus.muted, fontSize = 18.sp,
+            modifier = Modifier.clickable(enabled = value < max) { onChange(value + 1) }.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
     }
 }
 

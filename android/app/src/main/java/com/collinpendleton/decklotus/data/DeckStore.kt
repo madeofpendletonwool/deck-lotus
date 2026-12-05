@@ -26,6 +26,9 @@ data class DeckState(
     val id: Int,
     val detail: DeckDetail? = null,
     val report: DeckReport? = null,
+    val price: DeckPrice? = null,
+    /** Every format, as the server checks them. */
+    val legality: List<FormatLegality>? = null,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
@@ -108,12 +111,24 @@ class DeckStore(private val api: Api, changes: Changes, private val scope: Corou
         f.update { it.copy(loading = true, refreshing = pullToRefresh, error = null) }
         jobs[id] = scope.launch {
             try {
-                val (detail, report) = coroutineScope {
+                // The deck itself has to arrive; the rest only adds to it, so a failure there keeps
+                // what was shown before.
+                coroutineScope {
                     val d = async { api.deck(id) }
                     val r = async { runCatching { api.deckReport(id) }.getOrNull() }
-                    d.await() to r.await()
+                    val p = async { runCatching { api.deckPrice(id) }.getOrNull() }
+                    val l = async { runCatching { api.deckLegality(id) }.getOrNull() }
+                    val detail = d.await()
+                    val report = r.await()
+                    val price = p.await()
+                    val legality = l.await()
+                    f.update {
+                        it.copy(
+                            detail = detail, report = report ?: it.report, price = price ?: it.price,
+                            legality = legality ?: it.legality, loading = false, refreshing = false,
+                        )
+                    }
                 }
-                f.update { it.copy(detail = detail, report = report ?: it.report, loading = false, refreshing = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -110,7 +110,8 @@ export function getDeckCollection(deckId, userId) {
 
 /**
  * The headline numbers of every deck's report, keyed by deck id, for a deck list:
- * { cards, ownedCards, missingCards, missingCopies, sharedCards, spareCards, cost, unpriced }.
+ * { cards, copies, ownedCards, ownedCopies, missingCards, missingCopies, sharedCards, spareCards,
+ * spareCopies, proxiedCards, proxiedCopies, cost, unpriced }.
  * Same counting rules as the full report, so the list and the deck page agree.
  */
 export function getDeckSummaries(userId) {
@@ -120,11 +121,14 @@ export function getDeckSummaries(userId) {
     const { summary } = buildReport(userId, deckRows(id), id, true);
     out[id] = {
       cards: summary.cards,
+      copies: summary.copies,
       ownedCards: summary.ownedCards,
+      ownedCopies: summary.ownedCopies,
       missingCards: summary.missingCards,
       missingCopies: summary.missingCopies,
       sharedCards: summary.sharedCards,
       spareCards: summary.spareCards,
+      spareCopies: summary.spareCopies,
       proxiedCards: summary.proxiedCards,
       proxiedCopies: summary.proxiedCopies,
       cost: summary.cost,

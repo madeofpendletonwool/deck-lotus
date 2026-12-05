@@ -148,6 +148,7 @@ fun CollectionScreen(
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text2) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
                     DropdownMenuItem(text = { Text("Sets") }, onClick = { menu = false; nav.push(Route.Sets()) })
+                    DropdownMenuItem(text = { Text("Storage locations") }, onClick = { menu = false; nav.push(Route.Locations()) })
                     DropdownMenuItem(text = { Text("Share collection as text") }, enabled = s.cards.isNotEmpty() || s.narrowed, onClick = {
                         menu = false
                         scope.launch {

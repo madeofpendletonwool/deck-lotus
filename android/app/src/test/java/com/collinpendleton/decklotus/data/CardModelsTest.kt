@@ -95,6 +95,16 @@ class CardModelsTest {
     }
 
     @Test
+    fun tokensAreLabelledAndCantBeOpened() {
+        val token = RelatedCard("Treasure", "tokens")
+        assertTrue(token.isToken)
+        assertEquals("Token", token.relationLabel)
+        assertEquals("Spellbook", RelatedCard("Shock", "spellbook").relationLabel)
+        assertEquals("Reverse related", RelatedCard("Shock", "reverseRelated").relationLabel)
+        assertNull(RelatedCard("Shock").relationLabel)
+    }
+
+    @Test
     fun oracleSplitsIntoFaces() {
         val faces = oracleFaces(card().oracleText!!)
         assertEquals(

@@ -9,6 +9,7 @@ import com.collinpendleton.decklotus.data.Api
 import com.collinpendleton.decklotus.data.AuthStore
 import com.collinpendleton.decklotus.data.CardStore
 import com.collinpendleton.decklotus.data.Changes
+import com.collinpendleton.decklotus.data.CopyStore
 import com.collinpendleton.decklotus.data.DeckStore
 import com.collinpendleton.decklotus.data.OfflineCache
 import com.collinpendleton.decklotus.data.PullTicks
@@ -34,6 +35,7 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     val cache by lazy { OfflineCache(File(filesDir, "offline"), auth) }
     val cards by lazy { CardStore(api, changes, cache, appScope) }
     val decks by lazy { DeckStore(api, changes, cache, appScope) }
+    val copies by lazy { CopyStore(api, changes, cards, appScope) }
     val pullTicks by lazy { PullTicks(getSharedPreferences("pull", MODE_PRIVATE), auth) }
     val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, cache, appScope) }
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.collinpendleton.decklotus.data.DeckCard
 import com.collinpendleton.decklotus.data.DeckPrice
 import com.collinpendleton.decklotus.data.DeckState
+import com.collinpendleton.decklotus.data.DeckToken
 import com.collinpendleton.decklotus.data.FormatLegality
 import com.collinpendleton.decklotus.data.deckStats
 import java.util.Locale
@@ -47,6 +49,11 @@ import java.util.Locale
 fun DeckStatsView(deck: DeckState, onOpen: (DeckCard) -> Unit) {
     val detail = deck.detail ?: return
     val stats = remember(detail) { deckStats(detail.cards) }
+    // Tokens the cards make; left off when the server can't say (offline, or an older server)
+    val api = appDeps().api
+    val cardIds = remember(detail) { detail.cards.map { it.cardId }.toSet() }
+    var tokens by remember(detail.id) { mutableStateOf<List<DeckToken>?>(null) }
+    LaunchedEffect(detail.id, cardIds) { runCatching { api.deckTokens(detail.id) }.onSuccess { tokens = it } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         item(key = "summary") {
@@ -91,6 +98,18 @@ fun DeckStatsView(deck: DeckState, onOpen: (DeckCard) -> Unit) {
         }
         deck.price?.let { p -> item(key = "price") { PriceCard(p, detail.cards, onOpen) } }
         deck.legality?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "legal") { LegalityCard(l, detail.format) } }
+        tokens?.takeIf { it.isNotEmpty() }?.let { t ->
+            item(key = "tokens") {
+                Card("Tokens", "made by cards in the deck") {
+                    t.forEach { tok ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(tok.name, color = Lotus.text, fontSize = 14.sp)
+                            Text(tok.makers.joinToString(", "), color = Lotus.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

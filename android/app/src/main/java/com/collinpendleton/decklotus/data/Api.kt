@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Authenticator
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -121,6 +122,8 @@ data class ScanBatchRequest(
     val deckId: Int? = null,
     val board: String? = null,
     val collection: Boolean = true,
+    /** A storage location for the collection's new copies. */
+    val locationId: Int? = null,
 )
 
 @Serializable
@@ -294,6 +297,15 @@ data class FormatLegality(
 )
 
 @Serializable
+data class DeckToken(val name: String, val makers: List<String> = emptyList())
+
+@Serializable
+private data class DeckTokens(val tokens: List<DeckToken> = emptyList())
+
+@Serializable
+private data class ShareResponse(val shareToken: String)
+
+@Serializable
 private data class LegalityResponse(val formats: List<FormatLegality> = emptyList())
 
 @Serializable
@@ -366,6 +378,14 @@ private data class RefreshRequest(val refreshToken: String)
 
 @Serializable
 private data class QuantityRequest(val quantity: Int, val finish: String)
+
+/** Only the fields given are changed; explicitNulls = false leaves the rest out. */
+@Serializable
+private data class SettingsPatch(val trackCondition: Boolean? = null, val trackLocations: Boolean? = null)
+
+/** A null parent_id is left out: new locations go top-level, edited ones keep their parent. */
+@Serializable
+private data class LocationBody(val name: String, val kind: String, @SerialName("parent_id") val parentId: Int? = null)
 
 @Serializable
 private data class ErrorBody(val error: String? = null)
@@ -483,6 +503,8 @@ class Api(private val auth: AuthStore) {
     private inline fun <reified B> put(path: String, body: B) =
         Request.Builder().url(url(server(), path)).put(json.encodeToString(body).toRequestBody(jsonType)).build()
     private fun delete(path: String) = Request.Builder().url(url(server(), path)).delete().build()
+    private inline fun <reified B> patch(path: String, body: B) =
+        Request.Builder().url(url(server(), path)).patch(json.encodeToString(body).toRequestBody(jsonType)).build()
 
     /** Signs in and stores the account. [serverUrl] is normalised (https:// added if missing). */
     suspend fun login(serverUrl: String, username: String, password: String, allowSelfSigned: Boolean = false): Account {
@@ -560,6 +582,9 @@ class Api(private val auth: AuthStore) {
     suspend fun deckPrice(id: Int): DeckPrice = call(get("/api/decks/$id/price"))
 
     /** The deck checked against every format. */
+    /** The tokens a deck's cards make. */
+    suspend fun deckTokens(id: Int): List<DeckToken> = call<DeckTokens>(get("/api/decks/$id/tokens")).tokens
+
     suspend fun deckLegality(id: Int): List<FormatLegality> = call<LegalityResponse>(get("/api/decks/$id/legality")).formats
 
     // ---- Deck editing ----
@@ -574,6 +599,12 @@ class Api(private val auth: AuthStore) {
 
     suspend fun updateDeck(id: Int, name: String, format: String, description: String): DeckDetail =
         call<DeckResponse>(put("/api/decks/$id", DeckFields(name, format, description))).deck
+
+    /** A public link to the deck (the same one each time, until sharing is stopped on the web). */
+    suspend fun shareDeck(id: Int): String {
+        val r = call<ShareResponse>(post("/api/decks/$id/share", emptyMap<String, String>()))
+        return url(server(), "/share/${r.shareToken}")
+    }
 
     suspend fun deleteDeck(id: Int) {
         call<kotlinx.serialization.json.JsonObject>(delete("/api/decks/$id"))
@@ -615,8 +646,36 @@ class Api(private val auth: AuthStore) {
     suspend fun pullList(deckId: Int, putAway: Boolean = false): PullList =
         call(get("/api/copies/decks/$deckId/${if (putAway) "put-away" else "pull-list"}"))
 
-    /** The whole collection in one go, for exporting. */
+    /** The whole collection in one go, for exporting and for what's in each location. */
     suspend fun inventoryIndex(): InventoryIndex = call(get("/api/inventory/index"))
+
+    /** Which copy details (condition and language, locations) this account keeps. */
+    suspend fun copySettings(): CopySettings = call(get("/api/copies/settings"))
+
+    suspend fun setCopySettings(trackCondition: Boolean? = null, trackLocations: Boolean? = null): CopySettings =
+        call(put("/api/copies/settings", SettingsPatch(trackCondition, trackLocations)))
+
+    /** Storage locations with how many copies each holds. */
+    suspend fun locations(): LocationsResponse = call(get("/api/copies/locations"))
+
+    suspend fun createLocation(name: String, kind: String, parentId: Int?): StorageLocation =
+        call(post("/api/copies/locations", LocationBody(name, kind, parentId)))
+
+    suspend fun updateLocation(id: Int, name: String, kind: String, parentId: Int?): StorageLocation =
+        call(put("/api/copies/locations/$id", LocationBody(name, kind, parentId)))
+
+    /** Deletes a location; its copies are no longer put away anywhere. */
+    suspend fun deleteLocation(id: Int) {
+        call<JsonObject>(delete("/api/copies/locations/$id"))
+    }
+
+    /** Every stack of one card's copies. */
+    suspend fun cardStacks(cardId: Int): CardStacks = call(get("/api/copies/cards/$cardId/stacks"))
+
+    /** Changes a stack (see [CopyDetails.stackChange]), or with {"quantity": n} sets its size. */
+    suspend fun updateStack(stackId: Int, change: JsonObject) {
+        call<JsonObject>(patch("/api/copies/stacks/$stackId", change))
+    }
 
     // ---- Sets ----
 

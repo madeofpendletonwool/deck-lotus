@@ -19,8 +19,8 @@
  * average decks (median 39, Focused) and real lists: a precon, casual brews, a bracket-4 list and a
  * cEDH list.
  *
- * Bracket hook: the Commander bracket estimate (shared/brackets.js, being built on
- * feature/deck-bracket) can be passed as `bracket` ({ bracket: 1-5 } or a number). The score is
+ * Bracket: the deck's Commander bracket (picked by hand, else estimated; src/services/bracketService.js)
+ * can be passed as `bracket` ({ bracket: 1-5 } or a number). The score is
  * then kept inside that bracket's band (BRACKET_BANDS), since the bracket reads things this score
  * can't (game changers, mass land denial, extra turns) and the two shouldn't contradict. Without it
  * the score stands alone.

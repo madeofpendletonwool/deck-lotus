@@ -9,6 +9,7 @@ import { watchForBackup, restoreWatch } from './newCardService.js';
 import { sealedForBackup, restoreSealed } from './sealedService.js';
 import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
 import { copiesForBackup, restoreLocations, linkRestoredLocations, restoreStack } from './copiesService.js';
+import { bracketsForBackup, restoreBrackets } from './bracketService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -167,6 +168,8 @@ export function createBackup(userId = null) {
   Object.assign(backup.data, gamesForBackup(deckIds));
   // Per-user feature switches (deck intelligence)
   Object.assign(backup.data, featuresForBackup(userIds));
+  // Commander brackets picked by hand (the estimates are a cache, worked out again)
+  Object.assign(backup.data, bracketsForBackup(deckIds));
 
   // Smart shopping: store costs, new-card watch settings, dismissals and muted decks
   backup.data.vendor_settings = vendorSettingsForBackup(userIds);
@@ -643,6 +646,8 @@ export function restoreBackup(backupData, options = {}) {
 
     // Feature switches, for the users this restore brought back (upserts, never deletes)
     results.user_features = restoreFeatures(backupData.data, restoredUserIds, results.errors);
+    // Hand-picked Commander brackets for the decks that came back (sets picks, never clears them)
+    results.deck_brackets = restoreBrackets(backupData.data, deckIdMap, results.errors);
     // Smart shopping settings (adds and updates, never deletes)
     results.vendor_settings = restoreVendorSettings(backupData.data.vendor_settings, { userId, restoredUserIds }, results.errors);
     results.new_card_watch = restoreWatch(backupData.data, { userId, restoredUserIds, deckIdMap }, results.errors);

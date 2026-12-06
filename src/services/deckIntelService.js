@@ -177,7 +177,11 @@ function reportFor(userId, rows, { ownDeckId = null } = {}) {
 
 // ==== Features ===================================================================================
 
-export const FEATURES = { deck_intel: { default: true } };
+export const FEATURES = {
+  deck_intel: { default: true },
+  // Ask Commander Spellbook for a second bracket opinion (sends the deck's card names), so off unless turned on; see bracketService.js
+  bracket_spellbook: { default: false },
+};
 
 export function getFeatures(userId) {
   const rows = db.all(`SELECT feature, enabled FROM user_features WHERE user_id = ?`, [userId]);

@@ -179,8 +179,8 @@ function reportFor(userId, rows, { ownDeckId = null } = {}) {
 
 export const FEATURES = {
   deck_intel: { default: true },
-  // Ask Commander Spellbook for a second bracket opinion (sends the deck's card names); see bracketService.js
-  bracket_spellbook: { default: true },
+  // Ask Commander Spellbook for a second bracket opinion (sends the deck's card names), so off unless turned on; see bracketService.js
+  bracket_spellbook: { default: false },
 };
 
 export function getFeatures(userId) {

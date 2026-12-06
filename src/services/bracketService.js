@@ -47,7 +47,7 @@
  *     minute should be a safe rate", a named User-Agent, and handling 429. No rate-limit headers
  *     are sent. We call it only when an estimate is stale and someone is looking at the deck, at
  *     most one call a second, and back off for a minute (or Retry-After) after a 429. It sends the
- *     deck's card names and nothing else; a per-user switch (bracket_spellbook) turns it off.
+ *     deck's card names and nothing else; it is off unless the user turns on the per-user switch (bracket_spellbook).
  *     When it's off or unreachable, the local estimate stands on its own.
  *
  * Staleness: triggers on deck_cards (migration 038b) mark a deck's row stale the moment its list
@@ -440,9 +440,9 @@ function compact(row) {
 
 function remoteWanted(userId) {
   try {
-    return getFeatures(userId).bracket_spellbook !== false;
+    return getFeatures(userId).bracket_spellbook === true;
   } catch {
-    return true;
+    return false;
   }
 }
 

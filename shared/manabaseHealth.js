@@ -8,7 +8,7 @@
  *   4  Commander on curve    seeded Monte Carlo: castable by the turn its mana value says (10,000 games)
  *   5  Mana acceleration     ramp costing 2 or less (Commander)
  *   6  Tapped lands          share of lands that always enter tapped
- *   7  Opening hand          a seven with 2-5 lands (exact hypergeometric)
+ *   7  Opening hand          a seven with 2-5 mana sources: lands and 0-1 mana ramp (exact hypergeometric)
  *   8  Land drops            four lands by turn four on the play, London mulligans (exact)
  *   9  Flood risk            seven or more lands in the first twelve cards (exact)
  *  10  Colorless lands       lands that make none of the deck's colors
@@ -447,21 +447,23 @@ export function manabaseHealth(cards, options = {}) {
   }
 
   const canOdds = deckSize >= 20 && landDrops > 0;
-  // 7 Opening hand
+  // 7 Opening hand: lands, plus permanent ramp costing 0-1 (Sol Ring, mana dorks), which keep a hand too
   {
-    const p = canOdds ? hypergeometricAtLeast(deckSize, landDrops, 7, 2) - hypergeometricAtLeast(deckSize, landDrops, 7, 6) : null;
+    const fast = spells.filter((c) => castValue(c) <= 1 && healthRoles(c).has('ramp') && !/\b(?:Instant|Sorcery)\b/.test(cardFaces(c).front.type));
+    const mana = landDrops + sumQty(fast);
+    const p = canOdds ? hypergeometricAtLeast(deckSize, mana, 7, 2) - hypergeometricAtLeast(deckSize, mana, 7, 6) : null;
     checks.push({
       id: 'opening-hand',
       label: 'Opening hand',
       value: p,
-      display: canOdds ? `${pct(p)} of sevens have 2-5 lands` : 'Too few cards',
+      display: canOdds ? `${pct(p)} of sevens have 2-5 mana sources` : 'Too few cards',
       target: '≥ 78%',
       ...(canOdds ? rateAtLeast(p, { strength: 0.84, adequate: 0.78, caution: 0.7 }) : { rating: null, points: null }),
       applies: canOdds,
       weight: 1,
-      note: `Exact chance a seven-card hand from ${deckSize} cards with ${landDrops} land drops has 2 to 5 lands, before any mulligan.`,
+      note: `Exact chance a seven-card hand from ${deckSize} cards has 2 to 5 mana sources, before any mulligan: ${landDrops} land drops${fast.length ? ` and ${sumQty(fast)} ramp permanents costing 0 or 1 (listed)` : ''}.`,
       source: OWN('a 38-land Commander deck keeps 82% of sevens and a 24-land 60-card deck 84%'),
-      cards: [],
+      cards: cardList(fast, (c) => ({ detail: `${castValue(c)} mana` })),
     });
   }
 

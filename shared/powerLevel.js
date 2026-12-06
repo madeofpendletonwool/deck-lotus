@@ -2,18 +2,22 @@
  * Power level for a Commander deck: a 0-100 score from casual to cEDH, built from six parts that
  * each show their value and the cards behind it.
  *
- *   Card quality  30%  how played the cards are: EDHREC rank, 1 at rank 1 down to 0 at rank 25,000
- *                      (log scale), averaged over every card but basics and commanders
+ *   Card quality  20%  how played the cards are: EDHREC rank, 1 at rank 1 down to 0 at rank 25,000
+ *                      (log scale), averaged over every card but basics and commanders; a mean of
+ *                      0.2 scores 0 and 0.5 scores full (EDHREC's average decks sit near 0.42)
  *   Speed         20%  average mana value (1.8 → full, 4.2 → none) 60%, fast mana (ramp costing
  *                      0-1) 40%, eight pieces for full
  *   Tutors        15%  eight for full
- *   Combos        15%  complete Commander Spellbook combos in the deck; one gives half, each more
- *                      a fifth, a two-card combo a quarter extra
- *   Interaction   10%  removal, counterspells and sweepers costing 2 or less; ten for full
+ *   Combos        20%  complete Commander Spellbook combos, by Spellbook's own bracket tag:
+ *                      each combo is a chance to win (Ruthless/Banned 0.9, Spicy 0.7, Powerful 0.5,
+ *                      Core/Oddball 0.1, Exhibition 0.03), combined as 1 − Π(1 − chance)
+ *   Interaction   15%  removal, counterspells and sweepers costing 2 or less; ten for full
  *   Commander     10%  its mana value (cheap is fast), whether it draws, ramps, tutors or removes,
  *                      and whether it's part of a combo
  *
- * Tiers: Casual < 30 ≤ Focused < 50 ≤ Optimized < 70 ≤ High power < 85 ≤ cEDH.
+ * Tiers: Casual < 35 ≤ Focused < 55 ≤ Optimized < 72 ≤ High power < 85 ≤ cEDH. Calibrated on 40 EDHREC
+ * average decks (median 39, Focused) and real lists: a precon, casual brews, a bracket-4 list and a
+ * cEDH list.
  *
  * Bracket hook: the Commander bracket estimate (shared/brackets.js, being built on
  * feature/deck-bracket) can be passed as `bracket` ({ bracket: 1-5 } or a number). The score is
@@ -32,18 +36,22 @@ import { deckPace } from './healthScale.js';
 
 export const POWER_TIERS = [
   { id: 'casual', label: 'Casual', min: 0 },
-  { id: 'focused', label: 'Focused', min: 30 },
-  { id: 'optimized', label: 'Optimized', min: 50 },
-  { id: 'high', label: 'High power', min: 70 },
+  { id: 'focused', label: 'Focused', min: 35 },
+  { id: 'optimized', label: 'Optimized', min: 55 },
+  { id: 'high', label: 'High power', min: 72 },
   { id: 'cedh', label: 'cEDH', min: 85 },
 ];
 
 /** Where each Commander bracket's decks can score. */
-export const BRACKET_BANDS = { 1: [0, 30], 2: [10, 50], 3: [30, 72], 4: [55, 92], 5: [80, 100] };
+export const BRACKET_BANDS = { 1: [0, 35], 2: [10, 55], 3: [30, 75], 4: [50, 92], 5: [80, 100] };
 
-const WEIGHTS = { quality: 0.3, speed: 0.2, tutors: 0.15, combos: 0.15, interaction: 0.1, commander: 0.1 };
+/** How likely a combo is to end games, by Commander Spellbook's bracket tag (see BRACKET_TAGS in src/utils/spellbook.js). */
+export const COMBO_TAG_WEIGHT = { R: 0.9, B: 0.9, S: 0.7, P: 0.5, O: 0.1, C: 0.1, E: 0.03 };
+
+const WEIGHTS = { quality: 0.2, speed: 0.2, tutors: 0.15, combos: 0.2, interaction: 0.15, commander: 0.1 };
 const RANK_FLOOR = 25000;
 
+const TAG_LABEL = { E: 'Exhibition', C: 'Core', O: 'Oddball', P: 'Powerful', S: 'Spicy', R: 'Ruthless', B: 'Banned' };
 const qtyOf = (c) => Math.max(0, Number(c.quantity ?? 1) || 0);
 const sumQty = (cards) => cards.reduce((s, c) => s + qtyOf(c), 0);
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -89,7 +97,7 @@ export function powerLevel(cards, { combos = [], bracket = null, fullSize = 99 }
     const rated = library.filter((c) => !isBasicLand(c));
     const n = sumQty(rated);
     const mean = n ? rated.reduce((s, c) => s + rankQuality(c.edhrec_rank) * qtyOf(c), 0) / n : 0;
-    const points = clamp01((mean - 0.4) / (0.78 - 0.4)) * 100;
+    const points = clamp01((mean - 0.2) / (0.5 - 0.2)) * 100;
     const staples = rated.filter((c) => Number(c.edhrec_rank) > 0 && Number(c.edhrec_rank) <= 300).sort((a, b) => a.edhrec_rank - b.edhrec_rank);
     components.push({
       id: 'quality',
@@ -139,16 +147,17 @@ export function powerLevel(cards, { combos = [], bracket = null, fullSize = 99 }
   // Combos
   {
     const list = combos || [];
-    const twoCard = list.filter((c) => (c.cards || []).length <= 2);
-    const raw = list.length ? 0.5 + 0.2 * (list.length - 1) + (twoCard.length ? 0.25 : 0) : 0;
+    const weightOf = (c) => COMBO_TAG_WEIGHT[c.bracket] ?? 0.3;
+    const miss = list.reduce((p, c) => p * (1 - weightOf(c)), 1);
+    const strong = list.filter((c) => weightOf(c) >= 0.5);
     components.push({
       id: 'combos',
       label: 'Combos',
-      points: clamp01(raw) * 100,
+      points: (1 - miss) * 100,
       weight: WEIGHTS.combos,
-      display: list.length ? `${list.length} ${list.length === 1 ? 'combo' : 'combos'}${twoCard.length ? `, ${twoCard.length} with two cards` : ''}` : 'No combos found',
-      note: 'Complete combos from Commander Spellbook in this list. One gives half, each more a fifth, a two-card combo a quarter extra.',
-      cards: list.map((c) => ({ name: (c.cards || []).join(' + '), quantity: 1, combo: true, detail: c.produces || null })),
+      display: list.length ? `${list.length} ${list.length === 1 ? 'combo' : 'combos'}${strong.length ? `, ${strong.length} powerful or ruthless` : ''}` : 'No combos found',
+      note: 'Complete combos from Commander Spellbook in this list, weighed by Spellbook\'s bracket tag (Ruthless 0.9, Spicy 0.7, Powerful 0.5, Core 0.1, Exhibition 0.03) and combined as 1 − Π(1 − weight).',
+      cards: [...list].sort((a, b) => weightOf(b) - weightOf(a)).map((c) => ({ name: (c.cards || []).join(' + '), quantity: 1, combo: true, detail: [TAG_LABEL[c.bracket], c.produces].filter(Boolean).join(' · ') || null })),
     });
   }
 
@@ -208,6 +217,6 @@ export function powerLevel(cards, { combos = [], bracket = null, fullSize = 99 }
     tiers: POWER_TIERS,
     components,
     bracket: bracketed.bracket ? { bracket: bracketed.bracket, band: bracketed.band, adjusted: score !== raw } : null,
-    note: 'Deck Lotus\'s model: card quality 30%, speed 20%, tutors 15%, combos 15%, cheap interaction 10%, commander 10%.',
+    note: 'Deck Lotus\'s model: card quality 20%, speed 20%, tutors 15%, combos 20%, cheap interaction 15%, commander 10%.',
   };
 }

@@ -116,7 +116,8 @@ export function deckHealth(cards, options = {}) {
     const counted = new Map();
     for (const r of roles) for (const c of byRole.get(r) || []) counted.set(c, c);
     let value = sumQty([...counted.values()]);
-    const comboWins = def.id === 'finisher' ? (options.combos || []).length : 0;
+    // Combos count as ways to win, but a pile of variants of one combo isn't ten win conditions
+    const comboWins = def.id === 'finisher' ? Math.min(3, (options.combos || []).length) : 0;
     value += comboWins;
     const bands = Object.fromEntries(Object.entries(def.bands).map(([k, v]) => [k, v * scale]));
     const applies = !def.needsColor || colors.includes(def.needsColor);
@@ -138,7 +139,7 @@ export function deckHealth(cards, options = {}) {
       source: def.source,
       find: def.role || def.roles[0],
       cards: [...counted.values()].sort((a, b) => castValue(a) - castValue(b) || a.name.localeCompare(b.name)).map((c) => cardRef(c, `${castValue(c)} mana`))
-        .concat(comboWins ? (options.combos || []).map((k) => ({ name: (k.cards || []).join(' + '), quantity: 1, combo: true, detail: 'combo' })) : []),
+        .concat(comboWins ? (options.combos || []).slice(0, comboWins).map((k) => ({ name: (k.cards || []).join(' + '), quantity: 1, combo: true, detail: 'combo' })) : []),
     });
   }
 

@@ -92,7 +92,30 @@ export function healthRoles(card) {
   }
   if (!land && isProtection(card)) out.add('protection');
   if (!land && isFinisher(card)) out.add('finisher');
+  if (!land && !out.has('draw') && isCardAdvantage(card)) out.add('draw');
   return out;
+}
+
+/**
+ * Card advantage the cube detector leaves out but deck templates count: "draw a card for each",
+ * a draw on a repeating trigger written as its own sentence or mode (Black Market Connections),
+ * and permanents that draw when they enter (a two-for-one). Looting and symmetrical draw don't count.
+ */
+export function isCardAdvantage(card) {
+  const text = rulesText(card);
+  if (!text) return false;
+  if (/\bdraws? (?:a|one) card for each\b|\bdraws? cards equal to\b/.test(text)) return true;
+  const own = (c) => /\bdraws? (?:a|an additional|one|two|three) cards?\b/.test(c)
+    && !/\b(?:each player|each opponent|target opponent|target player|that player|its controller|any number of target opponents)\b[^.]*\bdraws?\b/.test(c)
+    && !/\bthen discard\b/.test(c);
+  const lines = text.split('\n');
+  if (/\b(?:whenever|at the beginning of your)\b/.test(text) && lines.some((l) => !/^cycling\b|\bcycling \{/.test(l) && own(l))) {
+    // The trigger and the draw belong together when they're on one line, or the card is modal
+    if (lines.some((l) => /\b(?:whenever|at the beginning of your)\b/.test(l) && own(l)) || /•/.test(text)) return true;
+  }
+  const permanent = !/\b(?:Instant|Sorcery)\b/.test(frontType(card));
+  return permanent && /\bwhen [^.]*\benters\b[^.]*\bdraws? (?:a|one|two|three) cards?\b/.test(text) && !/\bthen discard\b/.test(text)
+    && !/\b(?:each player|each opponent|target opponent)\b[^.]*\bdraws?\b/.test(text);
 }
 
 /** Cards in a list by role: Map role → [{ card, quantity }], and role → copies. */

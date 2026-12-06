@@ -34,7 +34,7 @@ test('rank quality is a log scale from rank 1 to 25,000', () => {
 
 test('a tuned list outscores a pile of vanilla creatures, with a reason for each part', () => {
   const low = powerLevel(casual());
-  const high = powerLevel(tuned(), { combos: [{ cards: ['Small Commander', 'Sol Ring'] }] });
+  const high = powerLevel(tuned(), { combos: [{ cards: ['Small Commander', 'Sol Ring'], bracket: 'R' }] });
   assert.ok(high.score > low.score + 40, `${high.score} vs ${low.score}`);
   assert.equal(low.tier.id, 'casual');
   assert.ok(['high', 'cedh'].includes(high.tier.id), high.tier.id);
@@ -42,6 +42,15 @@ test('a tuned list outscores a pile of vanilla creatures, with a reason for each
   for (const c of high.components) assert.ok(c.label && c.note, c.id);
   assert.equal(high.components.find((c) => c.id === 'tutors').cards[0].quantity, 8);
   assert.match(high.components.find((c) => c.id === 'commander').display, /combo piece/);
+});
+
+test('combos weigh by Spellbook bracket tag', () => {
+  const combos = (list) => powerLevel(casual(), { combos: list }).components.find((c) => c.id === 'combos');
+  const casualCombos = combos([{ cards: ['A', 'B'], bracket: 'E' }, { cards: ['C', 'D'], bracket: 'C' }]);
+  const ruthless = combos([{ cards: ['A', 'B'], bracket: 'R' }]);
+  assert.equal(ruthless.points, 90);
+  assert.ok(casualCombos.points < 15, String(casualCombos.points));
+  assert.equal(ruthless.cards[0].detail, 'Ruthless');
 });
 
 test('the bracket hook keeps the score inside the bracket band', () => {

@@ -50,16 +50,18 @@
  *     deck's card names and nothing else; a per-user switch (bracket_spellbook) turns it off.
  *     When it's off or unreachable, the local estimate stands on its own.
  *
- * Staleness: each stored estimate keeps a fingerprint of the list (names, copies, commanders) and
- * of the data (Game Changers, tag sync, combo sync, rules version). When either no longer
- * matches, the row is marked stale and worked out again the next time the deck or the deck list
- * is viewed. A tag sync marks every estimate stale at once.
+ * Staleness: triggers on deck_cards (migration 038b) mark a deck's row stale the moment its list
+ * changes. Each stored estimate also keeps a fingerprint of the list (names, copies, commanders)
+ * and of the data (Game Changers from the card import, the tag sync, the combo sync, the rules and
+ * estimator versions); when either no longer matches, the row is marked stale too. Stale rows are
+ * worked out again the next time the deck or the deck list is viewed. A tag sync marks every
+ * estimate stale at once.
  */
 import cron from 'node-cron';
 import db from '../db/connection.js';
 import {
   estimateBracket, hasBrackets, deckFingerprint, fingerprint, keySet, cardKey, parseBracket, effectiveBracket,
-  bracketLabel, RULES_VERSION, GAME_CHANGERS, SPELLBOOK_TAGS,
+  bracketLabel, RULES_VERSION, ESTIMATE_VERSION, GAME_CHANGERS, SPELLBOOK_TAGS,
 } from '../../shared/brackets.js';
 import { getComboStatus, ensureComboData, matchCards, loadVariants } from './spellbookService.js';
 import { getFeatures } from './deckIntelService.js';
@@ -239,7 +241,7 @@ function loadTags() {
     tags: { source: tags.massLandDenial ? 'scryfall' : 'built-in', syncedAt: meta.syncedAt || null },
     combos: { count: combos.count, syncedAt: combos.syncedAt || null },
   };
-  const sig = fingerprint([RULES_VERSION, gcNames.join('|'), meta.syncedAt || '', combos.syncedAt || '', combos.count].join('\n'));
+  const sig = fingerprint([RULES_VERSION, ESTIMATE_VERSION, gcNames.join('|'), meta.syncedAt || '', combos.syncedAt || '', combos.count].join('\n'));
   tagCache = { at: Date.now(), tags, sources, sig, gcNames };
   return tagCache;
 }
@@ -294,7 +296,7 @@ function askSpellbook(rows) {
 /** The parts of Spellbook's answer the estimate uses. */
 export function readSpellbook(body) {
   if (!body || !body.bracketTag) return { error: 'Commander Spellbook sent an answer we couldn’t read' };
-  const flagged = { gameChanger: [], massLandDenial: [], extraTurn: [] };
+  const flagged = { gameChanger: [], massLandDenial: [], extraTurn: [], banned: [] };
   for (const c of body.cards || []) {
     for (const flag of Object.keys(flagged)) if (c[flag] && c.card?.name) flagged[flag].push(c.card.name);
   }
@@ -335,7 +337,7 @@ function deckRows(deckIds) {
   const out = new Map(deckIds.map((id) => [id, []]));
   for (const part of chunked(deckIds)) {
     const rows = db.all(
-      `SELECT dc.deck_id, dc.quantity, dc.is_commander, c.name, c.oracle_text, c.type_line, c.cmc
+      `SELECT dc.deck_id, dc.quantity, dc.is_commander, c.name, c.oracle_text, c.type_line, c.cmc, c.legalities
        FROM deck_cards dc JOIN printings p ON p.id = dc.printing_id JOIN cards c ON c.id = p.card_id
        WHERE dc.deck_id IN (${part.map(() => '?').join(',')}) AND (${BOARD_SQL} = 'mainboard' OR dc.is_commander = 1)`,
       part

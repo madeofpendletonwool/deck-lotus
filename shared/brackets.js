@@ -34,13 +34,15 @@
  */
 
 export const RULES_VERSION = '2026-02-09';
+// Bump when the estimate's logic changes, so stored estimates are worked out again
+export const ESTIMATE_VERSION = 1;
 
 export const BRACKETS = [
-  { n: 1, name: 'Exhibition', turns: 'at least nine turns' },
-  { n: 2, name: 'Core', turns: 'at least eight turns' },
-  { n: 3, name: 'Upgraded', turns: 'at least six turns' },
-  { n: 4, name: 'Optimized', turns: 'at least four turns' },
-  { n: 5, name: 'cEDH', turns: 'could end on any turn' },
+  { n: 1, name: 'Exhibition', turns: 'Games are expected to last at least nine turns.' },
+  { n: 2, name: 'Core', turns: 'Games are expected to last at least eight turns.' },
+  { n: 3, name: 'Upgraded', turns: 'Games are expected to last at least six turns.' },
+  { n: 4, name: 'Optimized', turns: 'Games are expected to last at least four turns.' },
+  { n: 5, name: 'cEDH', turns: 'Games could end on any turn.' },
 ];
 
 /** "Bracket 3 · Upgraded". */
@@ -212,7 +214,20 @@ export function classifyCard(card, tags = {}) {
     ? has(tags.tutor, name)
     : cmc <= 3 && !/\bLand\b/.test(typeLine.split('//')[0]) && TUTOR_TEXT.test(text);
   const fastMana = has(FAST_MANA_KEYS, name);
-  return { gameChanger, massLandDenial, extraTurn, tutor, fastMana };
+  return { gameChanger, massLandDenial, extraTurn, tutor, fastMana, banned: bannedInCommander(card.legalities) };
+}
+
+/** Is a card banned in Commander, from its legalities (JSON text or an object)? */
+export function bannedInCommander(legalities) {
+  let l = legalities;
+  if (typeof l === 'string') {
+    try {
+      l = JSON.parse(l);
+    } catch {
+      return false;
+    }
+  }
+  return String(l?.commander || '').toLowerCase() === 'banned';
 }
 
 const GAME_CHANGER_KEYS = keySet(GAME_CHANGERS);
@@ -234,11 +249,12 @@ export function classifyCombo(combo) {
   const produces = (combo.produces || []).join(' · ');
   const remote = combo.remote || null;
   // The commander is always there, so like Spellbook a commander piece doesn't count toward "two cards"
-  const twoCard = remote ? !!remote.definitelyTwoCard : pieces - (Number(combo.commanderPieces) || 0) <= 2;
+  const twoCard = pieces - (Number(combo.commanderPieces) || 0) <= 2 || !!remote?.definitelyTwoCard;
   const infinite = INFINITE.test(produces) || !!(remote && (remote.relevant || remote.borderlineRelevant));
-  // Early: Spellbook calls the combo Ruthless on its own (cheap enough to fire in the first
-  // turns), or its classifier for this deck rates it speed 4+ (four mana or less to win)
-  const early = remote ? remote.speed >= 4 : combo.tag === 'R';
+  // Early: what Spellbook calls Ruthless. For this deck, its classifier says definitely two cards
+  // (no setup like counters to build up first) and speed 4+ (four mana or less to go off); without
+  // that, the variant's own tag R says the same about the combo on its own.
+  const early = remote ? remote.speed >= 4 && !!remote.definitelyTwoCard : combo.tag === 'R';
   const extraTurns = (remote && remote.extraTurn) || TURNS.test(produces);
   return { twoCard, infinite, early, extraTurns, pieces };
 }
@@ -256,19 +272,19 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  *                the main deck and commanders (no sideboard or maybeboard)
  * @param combos  [{ id, cards, templates, produces, tag, remote? }] combos the deck has every card of
  * @param tags    card tag Sets, see classifyCard
- * @param remote  { tag, cards: { gameChanger, massLandDenial, extraTurn } (Sets of keys) } from
+ * @param remote  { tag, cards: { gameChanger, massLandDenial, extraTurn, banned } (Sets of keys) } from
  *                Commander Spellbook's estimate, or null; its flags add to the local ones
  * @returns { suggested, reasons, notes, moveUp, moveDown, counts, cedhHint, spellbook }
  */
 export function estimateBracket({ cards = [], combos = [], tags = {}, remote = null } = {}) {
-  const found = { gameChanger: [], massLandDenial: [], extraTurn: [], tutor: [], fastMana: [] };
+  const found = { gameChanger: [], massLandDenial: [], extraTurn: [], tutor: [], fastMana: [], banned: [] };
   const seen = new Set();
   for (const card of cards) {
     const key = cardKey(card.name);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     const c = classifyCard(card, tags);
-    for (const flag of ['gameChanger', 'massLandDenial', 'extraTurn']) {
+    for (const flag of ['gameChanger', 'massLandDenial', 'extraTurn', 'banned']) {
       if (remote?.cards?.[flag] && has(remote.cards[flag], card.name)) c[flag] = true;
     }
     for (const k of Object.keys(found)) if (c[k]) found[k].push(card.name);
@@ -376,6 +392,14 @@ export function estimateBracket({ cards = [], combos = [], tags = {}, remote = n
       cards: found.fastMana,
     });
   }
+  if (found.banned.length) {
+    notes.push({
+      id: 'banned',
+      title: `Banned in Commander: ${list(found.banned)}`,
+      detail: 'Not part of the bracket estimate. Bracket 1 is the place for stretching card legality, by agreement with the table.',
+      cards: found.banned,
+    });
+  }
   const bigCombos = classified.filter((c) => c.infinite && !c.twoCard);
   if (bigCombos.length) {
     notes.push({
@@ -415,7 +439,7 @@ export function estimateBracket({ cards = [], combos = [], tags = {}, remote = n
 }
 
 function comboRef(combo) {
-  return { id: combo.id, cards: combo.cards, produces: (combo.produces || []).slice(0, 3) };
+  return { id: combo.id, cards: combo.cards, templates: combo.templates || [], produces: (combo.produces || []).slice(0, 3) };
 }
 
 /** What would take the deck down a bracket: every reason that holds it where it is. */

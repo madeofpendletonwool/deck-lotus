@@ -142,6 +142,10 @@ test("Commander Spellbook's per-deck classification wins over the local guess", 
   assert.deepEqual([c.twoCard, c.infinite, c.early], [true, true, true]);
   const slow = classifyCombo({ cards: ['A', 'B'], templates: [], produces: ['Infinite mana'], tag: 'R', remote: { ...remote, speed: 3 } });
   assert.equal(slow.early, false);
+  // Bloodchief Ascension + Mindcrank: two cards, but the Ascension needs counters first, so
+  // Spellbook doesn't call it definitely two-card; still a 2-card combo, just not an early one
+  const setup = classifyCombo({ cards: ['Bloodchief Ascension', 'Mindcrank'], templates: [], produces: ['Infinite mill'], tag: 'S', remote: { ...remote, definitelyTwoCard: false, speed: 4 } });
+  assert.deepEqual([setup.twoCard, setup.infinite, setup.early], [true, true, false]);
 });
 
 test('remote card flags add to the local ones', () => {
@@ -218,4 +222,12 @@ test('sorting by bracket puts decks without one last', () => {
   const asc = [...decks].sort((a, b) => compareBrackets(a.bracket, b.bracket, 'asc')).map((d) => d.id);
   assert.deepEqual(desc, [3, 2, 4, 1]);
   assert.deepEqual(asc, [4, 2, 3, 1]);
+});
+
+test('banned cards are a note, not a bracket', () => {
+  const r = estimateBracket({ cards: [card('Mana Crypt', { legalities: JSON.stringify({ commander: 'Banned', vintage: 'Restricted' }) }), card('Island', { legalities: { commander: 'Legal' } })] });
+  assert.equal(r.suggested, 2);
+  const note = r.notes.find((n) => n.id === 'banned');
+  assert.deepEqual(note.cards, ['Mana Crypt']);
+  assert.equal(r.counts.fastMana, 1);
 });

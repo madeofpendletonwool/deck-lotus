@@ -21,6 +21,7 @@ import { missingRows } from '../../../shared/collection.js';
 import { shuffle } from '../utils/cube.js';
 import { hypergeometricAtLeast } from '../utils/manaMath.js';
 import { showDeckTrend } from './deckTrend.js';
+import { DeckBracket } from './deckBracket.js';
 
 let currentDeck = null;
 let currentDeckId = null;
@@ -39,6 +40,7 @@ let deckHistory = null; // Versions, diffs and the change timeline
 let playLog = null; // Games played with the deck
 let deckCombos = null; // Combos in the deck or cube, and one card away
 let deckUpgrades = null; // Budget upgrades
+let deckBracket = null; // Commander bracket chip, summary and details
 let activeTab = 'mainboard'; // Track which tab is currently active ('mainboard', 'sideboard', or 'maybeboard')
 let pricingMode = false; // Track if pricing mode is enabled
 // How cards are ordered inside each group: '' keeps the deck's order (by price, high to low, in
@@ -270,6 +272,7 @@ export function setupDeckBuilder() {
   document.querySelectorAll('.deck-view-btn').forEach((btn) => {
     btn.addEventListener('click', () => setDeckView(btn.dataset.deckView));
   });
+  deckBracket = new DeckBracket({ getDeck: () => currentDeck, getDeckId: () => currentDeckId });
   document.getElementById('playtest-hand-btn').addEventListener('click', () => setDeckView('playtest'));
 
   // Buy Deck Modal
@@ -605,6 +608,7 @@ async function loadDeck(deckId) {
     setSaveStatus('');
     clearCubeSelection();
     applyFormatMode();
+    deckBracket.load(currentDeck);
 
     // Render deck cards
     renderDeckCards();
@@ -639,6 +643,7 @@ async function saveDeckDetails() {
     currentDeck.name = name;
     document.title = `${name} · Deck Lotus`;
     setSaveStatus('Saved');
+    deckBracket.load(currentDeck); // The format may have changed
   } catch (error) {
     setSaveStatus('');
     showToast('Failed to save deck: ' + error.message, 'error');
@@ -1925,6 +1930,7 @@ function switchTab(tab) {
 }
 
 async function loadDeckStats() {
+  deckBracket.changed(); // The list may have changed
   try {
     const stats = await api.getDeckStats(currentDeckId);
     renderStats(stats);

@@ -3,12 +3,15 @@ import { showLoading, hideLoading, showToast, confirmDialog } from '../utils/ui.
 import { formatOptionsHtml, fillFormatSelect } from '../utils/formatUi.js';
 import { formatLabel, isCubeFormat, CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } from '../../../shared/formats.js';
 import { filterDecks, formatsInUse, DECK_SORTS } from '../utils/deckList.js';
+import { bracketTag } from './deckBracket.js';
+import { BRACKETS } from '../../../shared/brackets.js';
 
 let decks = [];
 let kindFilter = 'all';
 let deckSort = 'updated';
 let formatFilter = '';
 let deckQuery = '';
+let bracketFilter = ''; // Commander bracket: '' any, '1'-'5', 'none'
 try {
   kindFilter = localStorage.getItem('decksKindFilter') || 'all';
   deckSort = localStorage.getItem('decksSort') || 'updated';
@@ -61,6 +64,7 @@ export function setupDecks() {
     formatFilter = e.target.value;
     renderDecks();
   });
+  setupBracketFilter();
   document.getElementById('decks-search').addEventListener('input', (e) => {
     deckQuery = e.target.value;
     renderDecks();
@@ -70,6 +74,29 @@ export function setupDecks() {
 
   // Load decks when page is shown
   window.addEventListener('page:decks', loadDecks);
+}
+
+/** The Commander bracket filter, next to the format filter. Shown when there are Commander decks. */
+function setupBracketFilter() {
+  const select = document.createElement('select');
+  select.id = 'decks-bracket';
+  select.className = 'decks-select hidden';
+  select.setAttribute('aria-label', 'Commander bracket');
+  select.innerHTML = `<option value="">All brackets</option>${BRACKETS.map((b) => `<option value="${b.n}">Bracket ${b.n} · ${b.name}</option>`).join('')}<option value="none">No bracket yet</option>`;
+  select.addEventListener('change', () => {
+    bracketFilter = select.value;
+    renderDecks();
+  });
+  document.getElementById('decks-format').insertAdjacentElement('afterend', select);
+}
+
+function renderBracketFilter() {
+  const select = document.getElementById('decks-bracket');
+  if (!select) return;
+  const any = decks.some((d) => d.bracket != null);
+  if (!any) bracketFilter = '';
+  select.value = bracketFilter;
+  select.classList.toggle('hidden', !any);
 }
 
 function showNewCubeModal() {
@@ -209,15 +236,16 @@ function renderDecks() {
   const decksList = document.getElementById('decks-list');
 
   renderFormatFilter();
-  const shown = filterDecks(decks, { kind: kindFilter, format: formatFilter, query: deckQuery, sort: deckSort, formatLabel });
+  renderBracketFilter();
+  const shown = filterDecks(decks, { kind: kindFilter, format: formatFilter, query: deckQuery, sort: deckSort, formatLabel, bracket: bracketFilter });
   document.getElementById('decks-filter')?.classList.toggle('hidden', !decks.some((d) => isCubeFormat(d.format)) && kindFilter === 'all');
 
-  if (shown.length === 0 && decks.length && (formatFilter || deckQuery.trim())) {
+  if (shown.length === 0 && decks.length && (formatFilter || bracketFilter || deckQuery.trim())) {
     decksList.innerHTML = `
       <div class="grid-message">
         <i class="ph ph-magnifying-glass"></i>
         <h3>No matches</h3>
-        <p>Nothing here matches that search or format.</p>
+        <p>Nothing here matches that search or filter.</p>
       </div>
     `;
     return;
@@ -256,6 +284,7 @@ function renderDecks() {
             <h3>${escapeHtml(deck.name)}</h3>
             <div class="deck-card-stats">
               ${deck.format ? `<span class="deck-format">${cube ? '<i class="ph ph-cube"></i> ' : ''}${escapeHtml(formatLabel(deck.format))}</span>` : ''}
+              ${bracketTag(deck.bracket)}
               <span>${deck.mainboard_count || 0}${target ? ` / ${target}` : ''} cards${sideboard}</span>
               ${deck.total_price > 0 ? `<span class="deck-card-value" title="Estimated value">$${Number(deck.total_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
             </div>

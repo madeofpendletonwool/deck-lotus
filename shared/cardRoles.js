@@ -17,13 +17,25 @@ export function isLand(card) {
 
 /** Front and back of a card. Multi-face text is stored as "front\n\n// Back Name\nback". */
 export function cardFaces(card) {
+  // Read for every card each time a deck is scored, and decks are scored many times when land
+  // packages are compared: remember the split per card object (frozen, so nobody edits the copy)
+  const hit = card && typeof card === 'object' ? FACE_MEMO.get(card) : null;
+  if (hit && hit.oracle === card.oracle_text && hit.type === card.type_line) return hit.faces;
+  const faces = splitFaces(card);
+  if (card && typeof card === 'object') FACE_MEMO.set(card, { oracle: card.oracle_text, type: card.type_line, faces });
+  return faces;
+}
+
+const FACE_MEMO = new WeakMap();
+
+function splitFaces(card) {
   const types = String(card.type_line || '').split(' // ');
   const [frontText, ...rest] = String(card.oracle_text || '').split(/\n+\/\/ /);
   const backText = rest.length ? rest.join('\n').split('\n').slice(1).join('\n') : '';
-  return {
-    front: { type: types[0] || '', text: frontText || '' },
-    back: rest.length || types.length > 1 ? { type: types[1] || '', text: backText } : null,
-  };
+  return Object.freeze({
+    front: Object.freeze({ type: types[0] || '', text: frontText || '' }),
+    back: rest.length || types.length > 1 ? Object.freeze({ type: types[1] || '', text: backText }) : null,
+  });
 }
 
 /** "create a 1/1 white Spirit creature token with flying" → "1/1 white Spirit creature with flying" */

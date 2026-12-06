@@ -24,8 +24,9 @@
  *   Premium     $75         $1,000             $800
  *   No limit    none        none               none
  *
- * Builder (buildPackage). Land count: Karsten's target from the land-count check (or the deck's
- * current count). Then greedily, one land (one copy) at a time: every distinct kind of candidate
+ * Builder (searchPackage). Land count: the deck's current count, or Karsten's target from the
+ * land-count check (a different count changes the deck's size; the panel says how many spells to
+ * cut or add). Then greedily, one land (one copy) at a time: every distinct kind of candidate
  * (same colors for this deck, same tapped behavior, same land types and fetch targets: the scorer
  * can't tell those apart) is tried in place of a basic, the deck rescored, and the best gain kept,
  * until nothing gains. A second pass adds more good untapped lands in place of basics as long as
@@ -42,6 +43,7 @@ import { analyzeManaBase, splitDeck, isLandDrop, landFace, landProduction } from
 import { isLand, rulesText, cardFaces } from './cardRoles.js';
 import { entersTapped } from './healthRoles.js';
 import { colorIdentityOf, isBasicLand } from './formats.js';
+import { rateAtLeast } from './healthScale.js';
 
 export const PACKAGE_TIERS = [
   { id: 'economy', label: 'Economy', perLand: 1, total: { commander: 25, constructed: 20 }, note: 'Bulk lands: guildgates, gain lands, tapped duals' },
@@ -83,11 +85,23 @@ export const LAND_CYCLES = {
   gain: { label: 'Gain land', quality: 50 },
   gate: { label: 'Guildgate', quality: 46 },
   'untapped-dual': { label: 'Untapped dual', quality: 76 },
+  crowd: { label: 'Multiplayer dual', quality: 82 },
+  conditional: { label: 'Conditional dual', quality: 50 },
   'tapped-dual': { label: 'Tapped dual', quality: 48 },
   mono: { label: 'Mono-color', quality: 40 },
   colorless: { label: 'Colorless', quality: 20 },
   utility: { label: 'Utility land', quality: 30 },
 };
+
+/** "Enters tapped unless" conditions that hold most of the time: the land cycles players run. */
+const KNOWN_UNTAPPED = [
+  /you may pay 2 life/,
+  /unless you control an? (?:plains|island|swamp|mountain|forest) or an? (?:plains|island|swamp|mountain|forest)/,
+  /unless you control two or (?:fewer|more) other lands/,
+  /unless you control two or more basic lands/,
+  /you may reveal an? (?:plains|island|swamp|mountain|forest) or (?:an? )?(?:plains|island|swamp|mountain|forest) card/,
+  /unless it's your first, second, or third turn/,
+];
 
 const BASIC_TYPES = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
 const TYPE_COLOR = Object.fromEntries(Object.entries(BASIC_TYPES).map(([c, t]) => [t, c]));
@@ -107,20 +121,29 @@ const FIXING_LINES = [
   /^\{t\}(?:, pay \d+ life)?: add [^.]*\.?$/,
   /^\{[wubrg]\/[wubrg]\}, \{t\}: add [^.]*\.?$/,
   /^~ enters(?: the battlefield)? tapped[^.]*\.?$/,
+  /^\{t\}, remove a charge counter from ~: add one mana of any color\.?$/,
+  /^activate only if you control an? (?:plains|island|swamp|mountain|forest)(?: or an? (?:plains|island|swamp|mountain|forest))?\.?$/,
+  /^when ~ enters(?: the battlefield)?, sacrifice it unless you pay \{1\}\.?$/,
+  /^\{4\}, \{t\}: scry 1\.?$/,
   /^as (?:~|it) enters(?: the battlefield)?, (?:you may pay \d life|you may reveal [^.]*|choose a color[^.]*)\.?$/,
   /^if you don't, (?:~|it) enters(?: the battlefield)? tapped\.?$/,
   /^when ~ enters(?: the battlefield)?, (?:return a land you control to its owner's hand|you gain 1 life|scry 1|surveil 1)\.?$/,
-  /^\{t\}(?:, pay \d life)?, sacrifice ~: search your library for [^.]*\.?$/,
+  /^(?:\{1\}, )?\{t\}(?:, pay \d life)?, sacrifice ~: search your library for [^.]*\.?$/,
   /^then if you control four or more lands, untap that land\.?$/,
   /^\{1\}, \{t\}, sacrifice ~: draw a card\.?$/,
   /^(?:basic land)?cycling \{[^}]+\}(?:\{[^}]+\})*$/,
   /^whenever ~ becomes tapped, it deals 1 damage to you\.?$/,
-  /^~ deals 1 damage to you\.?$/,
+  /^~ deals \d damage to you\.?$/,
 ];
+
+/** rulesText(), with current Oracle wording ("this land enters tapped") read like the old ("~ enters tapped"). */
+function landText(card) {
+  return rulesText(card).replace(/\bthis land\b/g, '~');
+}
 
 /** Is every ability on this land face about making mana? */
 export function isFixingText(text) {
-  const lines = String(text || '').toLowerCase().split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = String(text || '').toLowerCase().replace(/\bthis land\b/g, '~').split('\n').map((l) => l.trim()).filter(Boolean);
   // "{T}: Add {G}. ~ deals 1 damage to you." and multi-sentence lines: judge sentence by sentence
   return lines.every((line) => FIXING_LINES.some((re) => re.test(line))
     || line.split(/(?<=\.)\s+/).every((s) => FIXING_LINES.some((re) => re.test(s.trim()))));
@@ -138,7 +161,7 @@ export function classifyLand(card, { colors = COLORS, commander = false } = {}) 
   const face = landFace(card) || { type: card.type_line || '', text: card.oracle_text || '' };
   const type = face.type || '';
   const prod = landProduction(face);
-  const text = rulesText({ ...card, oracle_text: face.text });
+  const text = landText({ ...card, oracle_text: face.text });
   const basic = isBasicLand({ type_line: type });
   const basicTypes = Object.keys(TYPE_COLOR).filter((t) => new RegExp(`\\b${t}\\b`).test(type));
   const tapped = entersTapped(card) ? 'always' : /\benters(?: the battlefield)? tapped\b/.test(text) ? 'sometimes' : 'never';
@@ -156,9 +179,18 @@ export function classifyLand(card, { colors = COLORS, commander = false } = {}) 
   const produces = COLORS.filter((c) => made.has(c) && deckColors.includes(c));
 
   const { front, back } = cardFaces(card);
-  const pathway = card.layout === 'modal_dfc' && /\bLand\b/.test(front.type) && /\bLand\b/.test(back?.type || '');
-  const special = !basic && !(isFixingText(text) && (!pathway || isFixingText(rulesText({ ...card, oracle_text: back?.text || '' }))))
-    || /\bspend this mana only\b/.test(text);
+  // Pathways: a land on each face (the back's type isn't always stored; its mana ability shows it)
+  const pathway = card.layout === 'modal_dfc' && /\bLand\b/.test(front.type) && !!back
+    && (/\bLand\b/.test(back.type || '') || (!back.type && /\{T\}: Add \{[WUBRG]\}/.test(back.text)));
+  const special = !basic && !(isFixingText(text) && (!pathway || isFixingText(landText({ ...card, oracle_text: back?.text || '' }))))
+    || /\bspend this mana only\b|\bany color among\b/.test(text);
+  // A land that enters tapped "unless ..." is only as good as the condition. The mana base checks
+  // count every such land as untapped, so lands whose condition isn't one of the known cycles
+  // (a player at 13 life, controlling a planeswalker) are marked as often tapped, and the package
+  // search treats them as tapped.
+  const knownCondition = KNOWN_UNTAPPED.some((re) => re.test(text)) || (commander && /two or more opponents/.test(text));
+  // Fetches that put the land in tapped (Evolving Wilds) give their mana a turn late too
+  const hiddenTapped = (tapped === 'sometimes' && !knownCondition) || (fetch && /onto the battlefield tapped|landcycling/.test(text));
 
   let cycle;
   if (basic) cycle = 'basic';
@@ -171,8 +203,9 @@ export function classifyLand(card, { colors = COLORS, commander = false } = {}) 
     else if (/\bsurveil 1\b/.test(text)) cycle = 'surveil';
     else if (/two or more basic lands/.test(text)) cycle = 'battle';
     else if (/\bcycling\b/.test(text)) cycle = 'cycling';
-    else cycle = tapped === 'always' ? 'typed-tapped' : 'untapped-dual';
-  } else if (/\byou may reveal an? [^.]* card from your hand\b/.test(text)) cycle = 'snarl';
+    else cycle = tapped === 'always' ? 'typed-tapped' : hiddenTapped ? 'conditional' : 'untapped-dual';
+  } else if (/\byou may reveal an? (?:plains|island|swamp|mountain|forest) or (?:an? )?(?:plains|island|swamp|mountain|forest) card from your hand\b/.test(text)) cycle = 'snarl';
+  else if (/two or more opponents/.test(text) && produces.length >= 2) cycle = commander ? 'crowd' : 'conditional';
   else if (/unless you control an? (?:plains|island|swamp|mountain|forest) or an? /.test(text)) cycle = 'check';
   else if (/unless you control two or fewer other lands/.test(text)) cycle = 'fast';
   else if (/unless you control two or more other lands/.test(text)) cycle = 'slow';
@@ -188,7 +221,7 @@ export function classifyLand(card, { colors = COLORS, commander = false } = {}) 
   else if (/you gain 1 life/.test(text) && produces.length >= 2) cycle = 'gain';
   else if (/\bscry 1\b/.test(text) && produces.length >= 2) cycle = 'scry';
   else if (/\bcycling\b/.test(text) && prod.colors.length >= 2) cycle = 'cycling';
-  else if (prod.colors.filter((c) => c !== 'C').length >= 2) cycle = tapped === 'always' ? 'tapped-dual' : 'untapped-dual';
+  else if (prod.colors.filter((c) => c !== 'C').length >= 2) cycle = tapped === 'always' ? 'tapped-dual' : hiddenTapped ? 'conditional' : 'untapped-dual';
   else if (special) cycle = 'utility';
   else if (prod.colors.some((c) => c !== 'C')) cycle = 'mono';
   else cycle = 'colorless';
@@ -196,9 +229,10 @@ export function classifyLand(card, { colors = COLORS, commander = false } = {}) 
 
   const info = LAND_CYCLES[cycle] || LAND_CYCLES.utility;
   let quality = info.quality;
-  if (tapped === 'always' && quality > 62 && cycle !== 'triome') quality = 62;
+  if ((tapped === 'always' || hiddenTapped) && quality > 62 && cycle !== 'triome') quality = 62;
   if (cycle === 'rainbow' && commanderOnly) quality = 98; // Command Tower
-  return { cycle, label: info.label, quality, produces, anyColor, fetch, fetchTypes, basicTypes, tapped, special, basic };
+  else if (cycle === 'rainbow' && deckColors.length <= 2) quality = 60; // pain or conditions for what a dual does
+  return { cycle, label: info.label, quality, produces, anyColor, fetch, fetchTypes, basicTypes, tapped, hiddenTapped, special, basic };
 }
 
 /** The deck's colors: the commanders' color identity, or the colors of its nonland cards. */
@@ -220,33 +254,49 @@ export function tierLimits(tierId, { commander = true, overrides = null } = {}) 
   return { perLand: 'perLand' in o ? (o.perLand === null ? null : num(o.perLand, base.perLand)) : base.perLand, total: 'total' in o ? (o.total === null ? null : num(o.total, base.total)) : base.total };
 }
 
-/** Unrounded weighted score, so the search can see small gains. */
-function rawScore(report) {
+/**
+ * What the search maximises: the mana base score, unrounded, with the colored-costs check made
+ * smooth. That check counts the spells that reach Karsten's 90%, so adding one dual often changes
+ * nothing until several have gone in, and a greedy search stalls on the plateau. Here half the
+ * check's points come from a smooth version where each spell earns (chance / 90%)^12 instead of
+ * 0 or 1: the same at 90% and above, and rising towards it.
+ * The bands are the check's own (shared/manabaseHealth.js, check 2).
+ */
+function searchScore(report, cards, freeMulligan) {
   let sum = 0;
   let weight = 0;
   for (const c of report.checks) {
     if (c.applies === false || c.points == null) continue;
     const w = c.weight ?? 1;
-    sum += c.points * w;
+    // Half the check as scored, half smooth: the gradient to climb with, and the real payoff
+    const points = c.id === 'colored-costs' ? (c.points + softColoredCosts(cards, freeMulligan)) / 2 : c.points;
+    sum += points * w;
     weight += w;
   }
   return weight ? sum / weight : 0;
 }
 
-const SMOOTH_WEIGHT = 5;
-
-/** Mean over colored spells of each one's chance to be cast on curve, capped at 90%, scaled 0-1. */
-function castability(cards, freeMulligan) {
-  const mb = analyzeManaBase(cards, { freeMulligan });
-  let sum = 0;
-  let n = 0;
+function softColoredCosts(cards, freeMulligan) {
+  const mb = analyzeManaBase(cards, { onDraw: false, freeMulligan });
+  const worst = new Map();
   for (const req of mb.requirements) {
-    const q = req.cards.reduce((s, c) => s + c.quantity, 0);
-    sum += q * Math.min(req.probability, 0.9) / 0.9;
-    n += q;
+    for (const c of req.cards) {
+      const prev = worst.get(c.name);
+      worst.set(c.name, { quantity: c.quantity, p: Math.min(prev?.p ?? 1, req.probability) });
+    }
   }
-  return n ? sum / n : 1;
+  let total = 0;
+  let credit = 0;
+  for (const { quantity, p } of worst.values()) {
+    total += quantity;
+    credit += quantity * Math.min(1, p / 0.9) ** 12;
+  }
+  return rateAtLeast(total ? credit / total : 1, { strength: 0.95, adequate: 0.85, caution: 0.65 }).points;
 }
+
+// What an often-tapped land costs the search, in score points: about what the tapped-lands check
+// takes off for one land that always enters tapped
+const HIDDEN_TAPPED_PENALTY = 0.35;
 
 /** Colored pips of the deck's spells and commanders, per color. */
 function pipDemand(cards) {
@@ -309,7 +359,7 @@ export function prepareLandPool(pool, { colors, commander }) {
 /** What the scorer sees of a land: lands with the same signature score the same. */
 function signature(c) {
   const i = c.info;
-  return `${i.produces.join('')}|${i.tapped === 'always' ? 'T' : 'U'}|${i.basicTypes.join(',')}|${i.fetch ? `F${i.fetchTypes.join(',') || 'basic'}` : ''}|${i.anyColor ? 'A' : ''}`;
+  return `${i.produces.join('')}|${i.tapped === 'always' ? 'T' : i.hiddenTapped ? 'H' : 'U'}|${i.basicTypes.join(',')}|${i.fetch ? `F${i.fetchTypes.join(',') || 'basic'}` : ''}|${i.anyColor ? 'A' : ''}`;
 }
 
 const landRow = (card, quantity) => ({
@@ -340,8 +390,10 @@ export function splitDeckLands(cards, { colors, commander, swapUtility = false }
       continue;
     }
     const info = classifyLand(c, { colors, commander });
-    const offColor = !info.basic && colorIdentityOf(c).some((k) => !colors.includes(k));
-    if (!swapUtility && !info.basic && (info.special || (info.produces.length === 0 && !offColor))) kept.push({ ...c, info });
+    // Kept: lands that do something besides fixing (Bojuka Bog, creature lands) and nonbasics that
+    // don't fix two of your colors (Ancient Tomb, Gaea's Cradle, a Desert): they're there on purpose
+    const fixer = !info.special && (info.produces.length >= 2 || (colors.length <= 1 && info.produces.length >= 1 && info.cycle !== 'mono'));
+    if (!swapUtility && !info.basic && !fixer && info.cycle !== 'pathway') kept.push({ ...c, info });
     else swappable.push({ ...c, info });
   }
   return { swappable, kept, mdfc };
@@ -358,13 +410,13 @@ export function splitDeckLands(cards, { colors, commander, swapUtility = false }
  * @param ctx.kept     deck lands the package keeps
  * @param ctx.limits   { perLand, total }
  * @param ctx.preferOwned  owned copies cost $0 and ignore the per-land cap
- * @param ctx.searchTrials commander simulation games per candidate while searching (default 300)
+ * @param ctx.searchTrials commander simulation games per candidate while searching (default 200)
  * @param ctx.memo     Map shared between tiers: land set key → raw score
  */
 export function searchPackage(ctx) {
   const { cards, pool, basics, commander, fullSize, colors, landCount, kept, limits, preferOwned, demand } = ctx;
   const copies = ctx.copies || 1;
-  const searchTrials = ctx.searchTrials || 300;
+  const searchTrials = ctx.searchTrials || 200;
   const memo = ctx.memo || new Map();
   const slots = Math.max(0, landCount - kept.reduce((s, c) => s + qtyOf(c), 0));
 
@@ -402,11 +454,9 @@ export function searchPackage(ctx) {
     const rows = landsFor(chosen);
     const key = keyOf(rows);
     if (memo.has(key)) return memo.get(key);
-    // The score, plus a little for how close each colored cost is to Karsten's 90%: the
-    // colored-costs check counts spells that pass, so one more dual often moves nothing until
-    // several have gone in. The nudge lets the search climb those plateaus.
     const report = evaluateManabase(cards, rows, { ...evalOpts, trials: searchTrials });
-    const s = rawScore(report) + SMOOTH_WEIGHT * castability(withLandBase(cards, rows), commander);
+    const hidden = [...chosen.values()].reduce((n, x) => n + (x.card.info.hiddenTapped ? x.n : 0), 0);
+    const s = searchScore(report, withLandBase(cards, rows), commander) - HIDDEN_TAPPED_PENALTY * hidden;
     memo.set(key, s);
     return s;
   };
@@ -452,7 +502,7 @@ export function searchPackage(ctx) {
     const totalDemand = colors.reduce((s, c) => s + (demand[c] || 0), 0) || 1;
     const need = (c) => (demand[c] || 0) / totalDemand / ((src[c] || 0) + 1);
     const surrogate = (x) => x.card.info.quality + 200 * x.card.info.produces.reduce((s, c) => s + need(c), 0) - (x.card.info.tapped === 'always' ? 15 : 0);
-    return reps.sort((a, b) => surrogate(b) - surrogate(a)).slice(0, ctx.shortlist || 10);
+    return reps.sort((a, b) => surrogate(b) - surrogate(a)).slice(0, ctx.shortlist || 8);
   };
 
   const budgetLeft = () => (limits.total == null ? null : limits.total - spentOf(chosen) - basicSpend(chosen));
@@ -540,7 +590,7 @@ export function searchPackage(ctx) {
  *                        color_identity, edhrec_rank, price, usable }], already legal in the format
  * @param input.basics    [{ card_id, name, type_line, oracle_text, price, usable }]: the basics to use
  * @param input.commander, input.fullSize, input.copies (1 singleton, 4 otherwise)
- * @param input.options   { landCount: 'karsten'|'current', preferOwned, swapUtility, limits: { [tier]: { perLand, total } },
+ * @param input.options   { landCount: 'current' (default) | 'karsten', preferOwned, swapUtility, limits: { [tier]: { perLand, total } },
  *                          tiers: [ids], trials (final scoring, default 10000), searchTrials }
  */
 export function buildManaPackages(input) {
@@ -559,7 +609,7 @@ export function buildManaPackages(input) {
   const mdfcCount = mdfc.reduce((s, c) => s + qtyOf(c), 0);
   const currentReal = swappable.reduce((s, c) => s + qtyOf(c), 0) + kept.reduce((s, c) => s + qtyOf(c), 0);
   const karsten = landCheck?.targetValue != null ? Math.max(0, Math.round(landCheck.targetValue - 0.5 * mdfcCount)) : currentReal;
-  const landCount = options.landCount === 'current' ? currentReal : karsten;
+  const landCount = options.landCount === 'karsten' ? karsten : currentReal;
 
   const pool = prepareLandPool(input.pool, { colors, commander });
   // Basics by color: the deck's own basic for a color first (snow stays snow)
@@ -660,7 +710,7 @@ export function buildManaPackages(input) {
     const limits = tierLimits(tierId, { commander, overrides: options.limits });
     const result = searchPackage({
       cards: main, pool: pool.map((c) => c), basics, commander, fullSize, colors, copies, landCount, kept, limits,
-      preferOwned: !!options.preferOwned, demand, memo, searchTrials: options.searchTrials,
+      preferOwned: !!options.preferOwned, demand, memo, searchTrials: options.searchTrials, shortlist: options.shortlistSize,
       fillQuality: tierId === 'nolimit' || tierId === 'premium' ? 80 : tierId === 'optimized' ? 76 : null,
     });
     packages.push({ pkg: describe(tierId, result, limits), result });
@@ -693,8 +743,11 @@ export function buildManaPackages(input) {
       kept: kept.map((c) => ({ card_id: c.card_id ?? null, name: c.name, quantity: qtyOf(c), cycleLabel: c.info.label })),
     },
     landCount,
-    options: { landCount: options.landCount === 'current' ? 'current' : 'karsten', preferOwned: !!options.preferOwned, swapUtility: !!options.swapUtility },
+    // Lands added or cut beyond the current count change the deck's size: cut or add that many spells
+    sizeChange: landCount - currentReal,
+    options: { landCount: options.landCount === 'karsten' ? 'karsten' : 'current', preferOwned: !!options.preferOwned, swapUtility: !!options.swapUtility },
     poolSize: pool.length,
+    evaluated: memo.size,
     packages: packages.map((p) => p.pkg),
   };
 }

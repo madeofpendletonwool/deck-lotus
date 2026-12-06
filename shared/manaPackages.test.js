@@ -195,11 +195,13 @@ test('lands going out and coming in are listed, and add up to the package', () =
 });
 
 test('land count: Karsten target or the current count', () => {
-  const k = build({ tiers: ['economy'] });
-  const c = build({ tiers: ['economy'], landCount: 'current' });
+  const k = build({ tiers: ['economy'], landCount: 'karsten' });
+  const c = build({ tiers: ['economy'] });
   assert.equal(c.landCount, 38);
   assert.equal(k.landCount, k.current.karsten);
   assert.ok(k.landCount >= 30 && k.landCount <= 40, `${k.landCount}`);
+  assert.equal(k.sizeChange, k.landCount - 38);
+  assert.equal(c.sizeChange, 0);
 });
 
 test('60-card decks use up to four copies and deck colors from their spells', () => {
@@ -225,4 +227,27 @@ test('a mono-colored deck stays on basics', () => {
   ];
   const r = buildManaPackages({ cards, pool: pool(), basics, commander: true, fullSize: 99, options: { trials: 1000, searchTrials: 100, tiers: ['nolimit'] } });
   assert.ok(r.packages[0].lands.every((l) => l.basic));
+});
+
+test('current Oracle wording ("this land") and pathways stored with one type line', () => {
+  const grave = L('Watery Grave', '({T}: Add {U} or {B}.)\nAs this land enters, you may pay 2 life. If you don\'t, it enters tapped.', 'Land — Island Swamp', { color_identity: 'B, U' });
+  assert.equal(classifyLand(grave, { colors: UB }).cycle, 'shock');
+  const tarn = L('Scalding Tarn', '{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Mountain card, put it onto the battlefield, then shuffle.');
+  assert.equal(classifyLand(tarn, { colors: ['U', 'R'] }).cycle, 'fetch');
+  const sanctum = L('Arcane Sanctum', 'This land enters tapped.\n{T}: Add {W}, {U}, or {B}.', 'Land', { color_identity: 'B, U, W' });
+  const info = classifyLand(sanctum, { colors: ['W', 'U', 'B'] });
+  assert.equal(info.cycle, 'tri');
+  assert.equal(info.special, false);
+  const verge = L('Gloomlake Verge', '{T}: Add {U}.\n{T}: Add {B}. Activate only if you control an Island or a Swamp.', 'Land', { color_identity: 'B, U' });
+  assert.equal(classifyLand(verge, { colors: UB }).special, false);
+  const path = L('Clearwater Pathway // Murkwater Pathway', '{T}: Add {U}.\n\n// Murkwater Pathway\n{T}: Add {B}.', 'Land', { layout: 'modal_dfc' });
+  assert.equal(classifyLand(path, { colors: UB }).cycle, 'pathway');
+});
+
+test('nonbasics that don\'t fix two colors are kept: Gaea\'s Cradle, Ancient Tomb', () => {
+  const cradle = L('Gaea\'s Cradle', '{T}: Add {G} for each creature you control.', 'Legendary Land', { color_identity: 'G' });
+  const tomb = L('Ancient Tomb', '{T}: Add {C}{C}. This land deals 2 damage to you.');
+  const forest = L('Forest', '({T}: Add {G}.)', 'Basic Land — Forest', { color_identity: 'G' });
+  const split = splitDeckLands([cradle, tomb, forest, LANDS.watery], { colors: ['U', 'B', 'G'], commander: true });
+  assert.deepEqual(split.kept.map((c) => c.name).sort(), ['Ancient Tomb', 'Gaea\'s Cradle']);
 });

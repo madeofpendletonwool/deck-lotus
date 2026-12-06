@@ -128,6 +128,11 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
         listJob?.cancel()
         _list.update { it.copy(loading = true, refreshing = pullToRefresh, error = null) }
         listJob = scope.launch {
+            // The saved copy straight away while the server's comes, so a cold start isn't a spinner
+            val primed = if (!_list.value.loaded) cache.load(OfflineCache.DECKS, SavedDeckList.serializer()) else null
+            primed?.let { sv ->
+                _list.update { if (it.loaded) it else it.copy(decks = sv.value.decks.filterNot { d -> d.id in deleting }, ownership = sv.value.ownership, loaded = true) }
+            }
             try {
                 val list = api.decks().filterNot { it.id in deleting }
                 _list.update { it.copy(decks = list, loaded = true, loading = false, refreshing = false, savedAt = null) }
@@ -137,7 +142,7 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
                 throw e
             } catch (e: Exception) {
                 // Offline: the copy saved last time, unless the server's is already showing
-                val saved = if (e.isOffline && (!_list.value.loaded || _list.value.savedAt != null)) cache.load(OfflineCache.DECKS, SavedDeckList.serializer()) else null
+                val saved = if (e.isOffline && (primed != null || !_list.value.loaded || _list.value.savedAt != null)) primed ?: cache.load(OfflineCache.DECKS, SavedDeckList.serializer()) else null
                 _list.update {
                     if (saved != null) {
                         it.copy(
@@ -167,6 +172,12 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
         jobs[id]?.cancel()
         f.update { it.copy(loading = true, refreshing = pullToRefresh, error = null) }
         jobs[id] = scope.launch {
+            // The saved copy first, if nothing is showing yet; the server's replaces it
+            val primed = if (f.value.detail == null && (pending[id] ?: 0) == 0) cache.load(OfflineCache.deck(id), SavedDeck.serializer()) else null
+            primed?.let { sv ->
+                val d = sv.value
+                f.update { if (it.detail != null) it else it.copy(detail = d.detail, report = d.report, price = d.price, legality = d.legality) }
+            }
             try {
                 // The deck itself has to arrive; the rest only adds to it, so a failure there keeps
                 // what was shown before.
@@ -193,7 +204,7 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
                 throw e
             } catch (e: Exception) {
                 // Offline: the copy saved last time. It also undoes an edit that couldn't be sent.
-                val saved = if (e.isOffline && (pending[id] ?: 0) == 0) cache.load(OfflineCache.deck(id), SavedDeck.serializer()) else null
+                val saved = if (e.isOffline && (pending[id] ?: 0) == 0) primed ?: cache.load(OfflineCache.deck(id), SavedDeck.serializer()) else null
                 f.update {
                     if (saved != null) {
                         val d = saved.value

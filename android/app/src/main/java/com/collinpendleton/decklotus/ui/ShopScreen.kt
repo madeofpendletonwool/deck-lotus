@@ -136,21 +136,27 @@ fun ShopScreen(listState: LazyListState = rememberLazyListState()) {
         context.startActivity(Intent.createChooser(send, "Share the cards to buy"))
     }
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Shop", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+    LotusScaffold(
+        title = "Shop",
+        subtitle = data?.let {
+            buildString {
+                append(decksLabel(it.decks, selected))
+                if (items.isNotEmpty()) append(" · ${count(items.size, "card")} to buy")
+            }
+        },
+        actions = {
             Box {
                 IconButton(onClick = { shareMenu = true }, enabled = progress.foundCopies < progress.copies) {
                     Icon(Icons.Default.Share, "Share the list", tint = if (progress.foundCopies < progress.copies) Lotus.text else Lotus.muted)
                 }
-                DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }, containerColor = Lotus.surface2) {
+                DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }, containerColor = Lotus.surface2, shape = RoundedCornerShape(14.dp)) {
                     DropdownMenuItem(text = { Text("Share as text") }, onClick = { shareMenu = false; share(false) })
                     DropdownMenuItem(text = { Text("Share with sets") }, onClick = { shareMenu = false; share(true) })
                 }
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2, shape = RoundedCornerShape(14.dp)) {
                     CheckItem("Maybeboards", opts.maybe) { store.setOptions { it.copy(maybe = !it.maybe) } }
                     CheckItem("Basic lands", opts.basics) { store.setOptions { it.copy(basics = !it.basics) } }
                     if (prefs.sort == ShopSort.BINDER) {
@@ -162,44 +168,24 @@ fun ShopScreen(listState: LazyListState = rememberLazyListState()) {
                     }
                 }
             }
-        }
+        },
+    ) {
         if (data != null) {
-            Text(
-                buildString {
-                    append(decksLabel(data.decks, selected))
-                    if (items.isNotEmpty()) append(" · ${count(items.size, "card")} to buy")
-                },
-                color = Lotus.text2, fontSize = 14.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp),
-            ) {
+            ChipRow(Modifier.padding(bottom = 6.dp)) {
                 item {
-                    FilterChip(
-                        selected = false, onClick = { pickDecks = true },
-                        label = { Text("Decks") }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+                    LotusChip(
+                        selected = false, label = if (selected.size > 0) "Decks · ${selected.size}" else "Pick decks", onClick = { pickDecks = true },
+                        leading = LotusIcons.Decks,
                     )
                 }
-                item { VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp), color = Lotus.border) }
-                items(ShopSort.entries) { o -> FilterChip(selected = prefs.sort == o, onClick = { store.setSort(o) }, label = { Text(o.label) }) }
-                item { VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp), color = Lotus.border) }
-                item {
-                    FilterChip(
-                        selected = opts.maxPrice != null, onClick = { capDialog = true },
-                        label = { Text(opts.maxPrice?.let { "Under ${shortMoney(it)}" } ?: "Price cap") },
-                    )
-                }
+                item { VerticalDivider(Modifier.height(22.dp).padding(horizontal = 2.dp), color = Lotus.border) }
+                items(ShopSort.entries) { o -> LotusChip(prefs.sort == o, o.label, { store.setSort(o) }, leading = if (prefs.sort == o) LotusIcons.Sort else null) }
+                item { VerticalDivider(Modifier.height(22.dp).padding(horizontal = 2.dp), color = Lotus.border) }
+                item { LotusChip(opts.maxPrice != null, opts.maxPrice?.let { "Under ${shortMoney(it)}" } ?: "Price cap", { capDialog = true }) }
             }
         }
         s.savedAt?.let { OfflineNote(it, onRetry = { store.refresh() }, modifier = Modifier.padding(top = 6.dp), extra = "Ticks still work. Adding cards needs a connection.") }
-        s.error?.takeIf { data != null }?.let {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { store.refresh() }) { Text("Retry") }
-            }
-        }
+        s.error?.takeIf { data != null }?.let { InlineError(it, onRetry = { store.refresh() }) }
 
         PullToRefreshBox(
             isRefreshing = s.refreshing, onRefresh = { store.refresh(pullToRefresh = true) },
@@ -207,7 +193,7 @@ fun ShopScreen(listState: LazyListState = rememberLazyListState()) {
         ) {
             when {
                 data == null && s.error != null -> ErrorRetry(s.error ?: "", onRetry = { store.refresh() })
-                data == null -> Loading()
+                data == null -> SkeletonList()
                 data.decks.isEmpty() -> Empty("No decks yet. Make one in the Decks tab and what it needs shows up here.")
                 selected.isEmpty() -> Empty("Pick the decks to shop for.", "Pick decks") { pickDecks = true }
                 items.isEmpty() && skipped.isNotEmpty() -> Empty(
@@ -315,9 +301,8 @@ private fun Empty(message: String, action: String? = null, onAction: () -> Unit 
     // In a list, so pull-to-refresh still works
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Column(Modifier.fillParentMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                Text(message, color = Lotus.muted, fontSize = 15.sp, textAlign = TextAlign.Center)
-                action?.let { Button(onClick = onAction, modifier = Modifier.padding(top = 12.dp)) { Text(it) } }
+            EmptyState(message, icon = LotusIcons.Shop, modifier = Modifier.fillParentMaxSize()) {
+                action?.let { Button(onClick = onAction) { Text(it) } }
             }
         }
     }
@@ -325,25 +310,25 @@ private fun Empty(message: String, action: String? = null, onAction: () -> Unit 
 
 @Composable
 private fun ProgressCard(found: Int, cards: Int, foundCost: Double, cost: Double, foundCopies: Int, busy: Boolean, onAdd: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(10.dp)).background(Lotus.surface).padding(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("$found of $cards found", color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("${money.format(foundCost)} of ${money.format(cost)}", color = Lotus.text2, fontSize = 13.sp)
+    Panel(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("$found of $cards found", color = Lotus.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (foundCost > 0) "${money.format(foundCost)} found so far" else "Total to spend", color = Lotus.text2, fontSize = 13.sp)
+            }
+            Text(money.format(cost), color = Lotus.gold, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
         LinearProgressIndicator(
-            progress = { if (cards == 0) 0f else found.toFloat() / cards }, color = Lotus.gold, trackColor = Lotus.surface2,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
-            drawStopIndicator = {},
+            progress = { if (cards == 0) 0f else found.toFloat() / cards }, color = Lotus.gold, trackColor = Lotus.surface3,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+            drawStopIndicator = {}, gapSize = 0.dp,
         )
         if (foundCopies > 0) {
             Button(onClick = onAdd, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Text(if (busy) "Adding…" else "Add found cards to my collection")
             }
         } else {
-            Text("Tick cards off as you find them.", color = Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Tick cards off as you find them. Hold a tick to count copies.", color = Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -351,8 +336,8 @@ private fun ProgressCard(found: Int, cards: Int, foundCost: Double, cost: Double
 @Composable
 private fun GroupHeader(g: ShopGroup, ticks: Map<Int, Int>) {
     val done = g.items.count { foundOf(it, ticks) >= it.need }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-        Text(g.label.orEmpty(), color = Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+        Text(g.label.orEmpty(), color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(
             "$done/${g.items.size} · ${money.format(g.cost)}",
             color = if (done == g.items.size) Lotus.success else Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp),
@@ -377,18 +362,18 @@ private fun ShopRow(item: ShopItem, found: Int, onToggle: () -> Unit, onCount: (
                 Alignment.Center,
             ) {
                 when {
-                    done -> Icon(Icons.Default.Check, "Found", tint = Color.Black, modifier = Modifier.size(18.dp))
+                    done -> Icon(Icons.Default.Check, "Found", tint = Lotus.onGold, modifier = Modifier.size(18.dp))
                     found > 0 -> Text("$found", color = Lotus.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
         Row(Modifier.weight(1f).alpha(if (done) 0.45f else 1f).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CardImage(item.imageUrl, "", Modifier.width(34.dp).aspectRatio(CARD_ASPECT), corner = 3)
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            CardImage(item.imageUrl, "", Modifier.width(38.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${item.need}×", color = Lotus.gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 6.dp))
                     Text(
-                        item.name, color = Lotus.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        item.name, color = Lotus.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         textDecoration = if (done) TextDecoration.LineThrough else null,
                     )
                 }
@@ -418,7 +403,6 @@ private fun ShopRow(item: ShopItem, found: Int, onToggle: () -> Unit, onCount: (
             }
         }
     }
-    HorizontalDivider(color = Lotus.border, modifier = Modifier.padding(start = 56.dp, end = 16.dp))
 }
 
 /** Pick decks to shop for: what each still needs, with quick picks. Changes apply at once. */
@@ -434,16 +418,13 @@ private fun DeckChooser(decks: List<ShopDeck>, selected: Set<Int>, onChange: (Se
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Lotus.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Text("Shop for", color = Lotus.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Text("Shop for", color = Lotus.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                item { FilterChip(selected = false, onClick = { onChange(decks.filterNot(isCube).map { it.id }.toSet()) }, label = { Text("All decks") }) }
+                item { LotusChip(false, "All decks", { onChange(decks.filterNot(isCube).map { it.id }.toSet()) }) }
                 if (own.isNotEmpty()) item {
-                    FilterChip(
-                        selected = false, label = { Text("Only incomplete") },
-                        onClick = { onChange(decks.filter { (own[it.id]?.missingCopies ?: 0) > 0 }.map { it.id }.toSet()) },
-                    )
+                    LotusChip(false, "Only incomplete", { onChange(decks.filter { (own[it.id]?.missingCopies ?: 0) > 0 }.map { it.id }.toSet()) })
                 }
-                item { FilterChip(selected = false, onClick = { onChange(emptySet()) }, label = { Text("None") }) }
+                item { LotusChip(false, "None", { onChange(emptySet()) }) }
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp).padding(top = 6.dp, bottom = 16.dp)) {
                 items(ordered, key = { it.id }) { d ->
@@ -455,7 +436,7 @@ private fun DeckChooser(decks: List<ShopDeck>, selected: Set<Int>, onChange: (Se
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onChange(if (on) selected - d.id else selected + d.id) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Color.Black), modifier = Modifier.padding(horizontal = 8.dp))
+                        Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Lotus.onGold), modifier = Modifier.padding(horizontal = 8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(d.name, color = Lotus.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             formatLabel(d.format)?.takeUnless { isCube(d) }?.let { Text(it, color = Lotus.muted, fontSize = 12.sp) }
@@ -494,7 +475,7 @@ private fun PriceCapDialog(current: Double?, onDismiss: () -> Unit, onPick: (Dou
             Column {
                 Text("Cards that cost more than this at their cheapest printing are left off, say to proxy them.", color = Lotus.text2, fontSize = 13.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
-                    items(CAPS) { c -> FilterChip(selected = current == c, onClick = { onPick(c) }, label = { Text(shortMoney(c)) }) }
+                    items(CAPS) { c -> LotusChip(current == c, shortMoney(c), { onPick(c) }) }
                 }
                 OutlinedTextField(
                     value = text, onValueChange = { v -> text = v.filter { it.isDigit() || it == '.' } }, singleLine = true,
@@ -556,7 +537,7 @@ private fun AddFoundDialog(cards: Int, copyCount: Int, binders: Boolean, onDismi
                     }
                     Switch(
                         checked = putIn, onCheckedChange = { putIn = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Lotus.gold, checkedThumbColor = Color.Black),
+                        colors = SwitchDefaults.colors(checkedTrackColor = Lotus.gold, checkedThumbColor = Lotus.onGold),
                     )
                 }
             }

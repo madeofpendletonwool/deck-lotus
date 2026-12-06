@@ -1,5 +1,11 @@
 package com.collinpendleton.decklotus.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.foundation.layout.size
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,17 +80,15 @@ fun LocationsScreen() {
     val tracking = settings?.trackLocations ?: r?.settings?.trackLocations ?: false
     val locations = remember(r) { CopyDetails.pickerOrder(r?.locations.orEmpty()) }
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar(
+    LotusScaffold(
             "Storage locations",
             subtitle = r?.let { resp ->
                 val put = resp.locations.sumOf { it.copies }
                 if (resp.locations.isEmpty()) null else "$put put away · ${resp.unsorted.copies} not"
             },
-            onBack = nav::back,
-        ) {
+            onBack = nav::back, large = true, actions = {
             if (tracking) IconButton(onClick = { adding = true }) { Icon(Icons.Default.Add, "New location", tint = Lotus.text) }
-        }
+        }) {
         // A reload that failed leaves the last list up: say so
         if (r != null && state.error != null) Text(
             "${state.error}. This list may be out of date.", color = Lotus.muted, fontSize = 12.sp,
@@ -119,10 +123,8 @@ fun LocationsScreen() {
             else -> PullToRefreshBox(isRefreshing = state.loading, onRefresh = copies::loadLocations, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                     if (locations.isEmpty()) item(key = "empty") {
-                        Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                            Text("No locations yet", color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Add a binder or box with +, then put copies in it from a card's page.", color = Lotus.text2, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-                            TextButton(onClick = { adding = true }, contentPadding = PaddingValues(0.dp)) { Text("New location") }
+                        EmptyState("No locations yet", message = "Add a binder or box, then put copies in it from a card's page.", icon = LotusIcons.Box) {
+                            Button(onClick = { adding = true }) { Text("New location") }
                         }
                     }
                     items(locations, key = { it.id }) { l ->
@@ -166,16 +168,18 @@ private fun counts(copies: Int, cards: Int, value: Double): String =
 @Composable
 private fun LocationRow(name: String, depth: Int, detail: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp + 20.dp * depth, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp + 24.dp * depth, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (depth == 0) Lotus.goldSoft else Lotus.surface2), Alignment.Center) {
+            Icon(LotusIcons.Box, null, tint = if (depth == 0) Lotus.gold else Lotus.text2, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(name, color = Lotus.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, color = Lotus.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Lotus.muted)
     }
-    HorizontalDivider(color = Lotus.border, modifier = Modifier.padding(horizontal = 16.dp))
 }
 
 /** The copies in one location (id 0: not put away anywhere), with rename and delete. */
@@ -214,8 +218,7 @@ fun LocationScreen(route: Route.Location) {
     val shown: List<LocatedCopy>? = remember(index, known, route.id) { index?.let { copiesIn(it, route.id.takeIf { id -> id != 0 }, known) } }
     val title = location?.shownLabel ?: route.name
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar(
+    LotusScaffold(
             title,
             subtitle = shown?.let { list ->
                 val n = list.sumOf { it.quantity }
@@ -223,26 +226,25 @@ fun LocationScreen(route: Route.Location) {
                 val value = location?.value ?: locState.response?.unsorted?.value?.takeIf { route.id == 0 } ?: list.sumOf { (it.price ?: 0.0) * it.quantity }
                 listOfNotNull(location?.kind?.let(CopyDetails::kindName), if (n == 1) "1 copy" else "$n copies", shortMoney(value)).joinToString(" · ")
             },
-            onBack = nav::back,
-        ) {
+            onBack = nav::back, large = true, actions = {
             if (route.id != 0 && location != null) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2, shape = RoundedCornerShape(14.dp)) {
                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                     DropdownMenuItem(text = { Text("Delete location", color = Lotus.danger) }, onClick = { menu = false; deleting = true })
                 }
             }
-        }
+        }) {
         when {
             shown == null && error != null -> ErrorRetry(error!!, onRetry = { loadTry++ })
-            shown == null -> Loading()
+            shown == null -> SkeletonList()
             else -> PullToRefreshBox(isRefreshing = loading, onRefresh = { loadTry++ }, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                     if (shown.isEmpty()) item(key = "empty") {
-                        Text(
-                            if (route.id == 0) "Every copy is put away somewhere."
-                            else "Nothing here yet. To put copies here, open a card, tap a copy under Your copies and pick this location.",
-                            color = Lotus.text2, fontSize = 14.sp, modifier = Modifier.padding(24.dp),
+                        EmptyState(
+                            if (route.id == 0) "Everything's put away" else "Nothing here yet",
+                            message = if (route.id == 0) "Every copy is in a location." else "To put copies here, open a card, tap a copy under Your copies and pick this location.",
+                            icon = LotusIcons.Box,
                         )
                     }
                     items(shown, key = { "${it.printingId}-${it.finish}-${it.condition}-${it.language}" }) { c -> LocatedRow(c) { nav.openCard(c.cardId, c.printingId, c.name) } }
@@ -295,7 +297,7 @@ fun LocationScreen(route: Route.Location) {
 @Composable
 private fun LocatedRow(c: LocatedCopy, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        CardImage(c.imageUrl, "", Modifier.width(36.dp).aspectRatio(CARD_ASPECT), corner = 4)
+        CardImage(c.imageUrl, "", Modifier.width(36.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.name, color = Lotus.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -339,8 +341,8 @@ fun LocationDialog(
         text = {
             Column {
                 OutlinedTextField(name, { name = it.take(80) }, label = { Text("Name") }, placeholder = { Text("Binder 1") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    CopyDetails.KINDS.forEach { (k, label) -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(label) }) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    CopyDetails.KINDS.forEach { (k, label) -> LotusChip(kind == k, label, { kind = k }) }
                 }
                 if (parents.isNotEmpty()) {
                     Text("Inside", color = Lotus.text2, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))

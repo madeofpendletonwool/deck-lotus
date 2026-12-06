@@ -186,6 +186,13 @@ class CollectionViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun fetch(page: Int, replace: Boolean) {
         val s = _state.value
         _state.update { it.copy(loading = true) }
+        // First load: the saved cards while the server's come
+        if (replace && page == 1 && s.cards.isEmpty() && !s.narrowed) {
+            deps.cache.load(OfflineCache.COLLECTION, SavedCollection.serializer())?.let { sv ->
+                val cards = filterSavedCollection(sv.value.cards, s.toQuery())
+                _state.update { if (it.cards.isNotEmpty()) it else it.copy(cards = cards, stats = it.stats ?: sv.value.stats, totalCards = cards.size) }
+            }
+        }
         try {
             val res = api.inventory(s.toQuery(), page)
             _state.update {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind the app while it starts: the app's own background, so there's no flash. -->
+    <style name="Theme.DeckLotus" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0C0D11</item>
+    </style>
+</resources>

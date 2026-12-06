@@ -20,6 +20,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.collinpendleton.decklotus.ui.ThemeMode
 import okhttp3.OkHttpClient
 import java.io.File
 
@@ -37,6 +39,14 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     val decks by lazy { DeckStore(api, changes, cache, appScope) }
     val copies by lazy { CopyStore(api, changes, cards, appScope) }
     val pullTicks by lazy { PullTicks(getSharedPreferences("pull", MODE_PRIVATE), auth) }
+    /** Dark, light or the phone's setting; kept on the phone. */
+    val themeMode by lazy {
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val saved = prefs.getString("theme", null)?.let { n -> ThemeMode.entries.firstOrNull { it.name == n } } ?: ThemeMode.SYSTEM
+        MutableStateFlow(saved).also { flow ->
+            appScope.launch { flow.collect { prefs.edit().putString("theme", it.name).apply() } }
+        }
+    }
     val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, cache, appScope) }
 
     override fun onCreate() {

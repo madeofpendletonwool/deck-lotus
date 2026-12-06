@@ -116,6 +116,8 @@ class ShoppingStore(
         job?.cancel()
         _state.update { it.copy(loading = true, refreshing = pullToRefresh, error = null) }
         job = scope.launch {
+            val primed = if (_state.value.data == null) cache.load(OfflineCache.SHOPPING, ShoppingData.serializer()) else null
+            primed?.let { sv -> _state.update { if (it.data != null) it else it.copy(data = sv.value) } }
             try {
                 val data = api.shopping()
                 _state.update { it.copy(data = data, loading = false, refreshing = false, savedAt = null) }
@@ -127,7 +129,7 @@ class ShoppingStore(
             } catch (e: Exception) {
                 // Offline in a shop: the list saved last time, ticks and all
                 val s = _state.value
-                val saved = if (e.isOffline && (s.data == null || s.savedAt != null)) cache.load(OfflineCache.SHOPPING, ShoppingData.serializer()) else null
+                val saved = if (e.isOffline && (primed != null || s.data == null || s.savedAt != null)) primed ?: cache.load(OfflineCache.SHOPPING, ShoppingData.serializer()) else null
                 _state.update {
                     if (saved != null) it.copy(data = saved.value, loading = false, refreshing = false, savedAt = saved.at)
                     else it.copy(loading = false, refreshing = false, error = e.userMessage("Couldn't load your shopping list"))

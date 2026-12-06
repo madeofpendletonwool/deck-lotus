@@ -1,5 +1,11 @@
 package com.collinpendleton.decklotus.ui
 
+import androidx.compose.foundation.layout.height
+
+import androidx.compose.material3.Icon
+
+import androidx.compose.material3.IconButton
+
 import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -50,8 +56,11 @@ fun AddCardsScreen(route: Route.AddCards) {
     var board by rememberSaveable { mutableStateOf("mainboard") }
     val inDeck = remember(detail) { detail?.cards.orEmpty().groupBy { it.cardId }.mapValues { (_, rows) -> rows.sumOf { it.quantity } } }
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar("Add cards", subtitle = detail?.name ?: route.deckName, onBack = nav::back)
+    val scanner = LocalScanner.current
+    LotusScaffold(
+        "Add cards", subtitle = detail?.name ?: route.deckName, onBack = nav::back,
+        actions = { IconButton(onClick = { scanner.open() }) { Icon(LotusIcons.Camera, "Scan cards", tint = Lotus.text) } },
+    ) {
         CardSearch(
             onPick = { picked = it },
             placeholder = "Card to add",
@@ -79,7 +88,7 @@ private fun AddCardSheet(hit: CardSearchHit, deckId: Int, detail: DeckDetail?, b
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Lotus.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CardImage(hit.imageUrl, hit.name, Modifier.width(64.dp).aspectRatio(CARD_ASPECT), corner = 5)
+                CardImage(hit.imageUrl, hit.name, Modifier.width(64.dp).aspectRatio(CARD_ASPECT), corner = 5, small = true)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(hit.name, color = Lotus.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     hit.typeLine?.let { Text(it, color = Lotus.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -90,9 +99,7 @@ private fun AddCardSheet(hit: CardSearchHit, deckId: Int, detail: DeckDetail?, b
                     )
                 }
             }
-            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BOARD_CHOICES.forEach { (value, label) -> FilterChip(selected = board == value, onClick = { onBoard(value) }, label = { Text(label) }) }
-            }
+            Segmented(BOARD_CHOICES, board, onBoard, Modifier.padding(top = 16.dp))
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Copies", color = Lotus.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                 Stepper(quantity, onChange = { quantity = it.coerceAtLeast(1) }, removable = false)
@@ -118,7 +125,7 @@ private fun AddCardSheet(hit: CardSearchHit, deckId: Int, detail: DeckDetail?, b
                     }
                 },
                 enabled = !saving && hit.printingId != null,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).height(52.dp),
             ) {
                 Text(if (board == "mainboard") "Add $quantity" else "Add $quantity to ${boardLabel(board).lowercase()}")
             }

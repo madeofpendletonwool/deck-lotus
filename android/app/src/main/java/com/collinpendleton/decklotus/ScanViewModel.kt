@@ -36,8 +36,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import android.util.Log
+import org.opencv.android.OpenCVLoader
 
 sealed interface IndexStatus {
+    /** The scanner hasn't been opened yet, so nothing's loaded. */
+    data object NotLoaded : IndexStatus
     data object Loading : IndexStatus
     data class Ready(val size: Int, val builtAt: Long, val source: String, val loadMillis: Long) : IndexStatus
     data class Missing(val message: String) : IndexStatus
@@ -62,7 +66,7 @@ data class DebugInfo(
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SessionStore(File(app.filesDir, "session.json"))
 
-    private val _index = MutableStateFlow<IndexStatus>(IndexStatus.Loading)
+    private val _index = MutableStateFlow<IndexStatus>(IndexStatus.NotLoaded)
     val indexStatus: StateFlow<IndexStatus> = _index.asStateFlow()
     private var index: CardIndex? = null
 
@@ -86,7 +90,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     val pendingCount: StateFlow<Int> = _pending.asStateFlow()
 
     private val ocr = CardOcr()
-    private val tones = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70) }.getOrNull()
+    private val tones by lazy { runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70) }.getOrNull() }
+    private var tonesMade = false
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
         app.getSystemService(VibratorManager::class.java)?.defaultVibrator
     } else {
@@ -95,7 +100,10 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastFrameEmit = 0L
 
-    val pipeline = ScanPipeline(
+    /** Made once OpenCV has loaded (its frames hold native memory); see [awaitReady]. */
+    val pipeline by lazy { makePipeline() }
+
+    private fun makePipeline() = ScanPipeline(
         ocr = ocr,
         onState = { s ->
             // The overlay doesn't need more than ~30 updates a second.
@@ -109,12 +117,35 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         onPrinting = ::onPrinting,
         onUnknown = { thumb, name ->
             _debug.value = DebugInfo(thumb, "Couldn't identify", name, emptyList())
+            tonesMade = true
             tones?.startTone(ToneGenerator.TONE_PROP_NACK, 120)
         },
     )
 
+    private var started = false
+    private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /** Waits until the camera can be handed [pipeline]. */
+    suspend fun awaitReady() = ready.await()
+
+    /**
+     * Gets the scanner ready: OpenCV's native library, the OCR model and the card index (about
+     * 40 MB in memory). Called when the scanner opens, so the rest of the app never pays for it.
+     */
+    fun start() {
+        if (started) return
+        started = true
+        _index.value = IndexStatus.Loading
+        ocr.warmUp()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!OpenCVLoader.initLocal()) Log.e("DeckLotus", "OpenCV failed to load")
+            pipeline
+            ready.complete(Unit)
+            loadIndex()
+        }
+    }
+
     init {
-        viewModelScope.launch(Dispatchers.IO) { loadIndex() }
         // Anything left from last time (offline, app killed mid-send) goes now.
         if (uploads.pending().isNotEmpty()) retryUploads()
     }
@@ -307,6 +338,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun feedback(review: Boolean) {
+        tonesMade = true
         tones?.startTone(if (review) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP, 80)
         vibrator?.vibrate(VibrationEffect.createOneShot(if (review) 70 else 25, VibrationEffect.DEFAULT_AMPLITUDE))
     }
@@ -408,7 +440,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         ocr.close()
-        tones?.release()
+        if (tonesMade) tones?.release()
     }
 
     private companion object {

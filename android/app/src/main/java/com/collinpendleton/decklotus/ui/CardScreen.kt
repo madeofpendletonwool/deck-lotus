@@ -1,5 +1,19 @@
 package com.collinpendleton.decklotus.ui
 
+import coil3.compose.AsyncImage
+
+import androidx.compose.ui.layout.ContentScale
+
+import androidx.compose.ui.graphics.graphicsLayer
+
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.ui.draw.shadow
+
+import androidx.compose.ui.draw.blur
+
+import androidx.compose.material3.FilledTonalButton
+
 import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -107,9 +121,8 @@ fun CardScreen(route: Route.Card) {
                 lookupError = e.userMessage("Couldn't find that card")
             }
         }
-        Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-            TopBar(route.name, onBack = nav::back)
-            lookupError?.let { ErrorRetry(it, onRetry = { lookupTry++ }) } ?: Loading()
+        LotusScaffold(route.name, onBack = nav::back) {
+            lookupError?.let { ErrorRetry(it, onRetry = { lookupTry++ }) } ?: SkeletonPage()
         }
         return
     }
@@ -124,8 +137,7 @@ private fun CardPage(id: Int, route: Route.Card, store: CardStore) {
     val card = s.card
     val own = s.ownership
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar(card?.name ?: route.name.ifEmpty { "Card" }, subtitle = card?.typeLine, onBack = nav::back)
+    LotusScaffold(card?.name ?: route.name.ifEmpty { "Card" }, subtitle = card?.typeLine, onBack = nav::back) {
         // As a snackbar: the copies may be scrolled well away from the top
         val snacks = LocalSnacks.current
         s.saveError?.let { err ->
@@ -136,7 +148,7 @@ private fun CardPage(id: Int, route: Route.Card, store: CardStore) {
         }
         s.savedAt?.let { OfflineNote(it, onRetry = { store.load(id) }) }
         when {
-            card == null && s.loading -> Loading()
+            card == null && s.loading -> SkeletonPage()
             card == null -> ErrorRetry(s.error ?: "Couldn't load that card", onRetry = { store.load(id) })
             else -> PullToRefreshBox(isRefreshing = s.loading, onRefresh = { store.load(id) }, modifier = Modifier.fillMaxSize()) {
                 CardBody(card, own, route.printingId, store)
@@ -220,14 +232,22 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, st
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         // ---- Image and the printing on show ----
         item(key = "image") {
-            Box(Modifier.fillMaxWidth().padding(top = 4.dp), Alignment.Center) {
-                Box(Modifier.fillMaxWidth(0.72f).aspectRatio(CARD_ASPECT)) {
-                    val url = selected?.main?.imageUrl?.let { if (flipped) it.replace("/front/", "/back/") else it }
-                    CardImage(url, card.name, Modifier.fillMaxSize().let { if (card.flippable) it.clickable { flipped = !flipped } else it }, nameSize = 15, corner = 12)
+            val url = selected?.main?.imageUrl?.let { if (flipped) it.replace("/front/", "/back/") else it }
+            Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), Alignment.Center) {
+                // The art, blurred, behind the card
+                Box(Modifier.matchParentSize()) {
+                    AsyncImage(
+                        model = artCrop(url), contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(36.dp).graphicsLayer { alpha = 0.55f },
+                    )
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Lotus.bg.copy(alpha = 0.2f), 1f to Lotus.bg)))
+                }
+                Box(Modifier.padding(vertical = 16.dp).fillMaxWidth(0.68f).aspectRatio(CARD_ASPECT).shadow(18.dp, RoundedCornerShape(14.dp))) {
+                    CardImage(url, card.name, Modifier.fillMaxSize().let { if (card.flippable) it.clickable { flipped = !flipped } else it }, nameSize = 15, corner = 14)
                     if (card.flippable) {
                         IconButton(
                             onClick = { flipped = !flipped },
-                            colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0xCC0C0D11), contentColor = Lotus.text),
+                            colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0xCC0C0D11), contentColor = Color.White),
                             modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp),
                         ) { Icon(Icons.Default.Refresh, "Turn the card over") }
                     }
@@ -341,24 +361,24 @@ private fun CardBody(card: CardInfo, own: CardOwnership?, startPrinting: Int, st
 private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, onAdd: (String) -> Unit, onAddToDeck: () -> Unit) {
     val p = g.main
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(p.setName ?: p.setCode.uppercase(), color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Text(p.setName ?: p.setCode.uppercase(), color = Lotus.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text(
             listOfNotNull("${p.setCode.uppercase()} #${p.collectorNumber ?: "?"}", rarityLabel(p.rarity), p.releaseDate?.take(4), p.artist?.let { "Illus. $it" }).joinToString(" · "),
-            color = Lotus.muted, fontSize = 12.sp,
+            color = Lotus.muted, fontSize = 13.sp,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
             p.finishList.forEach { f ->
                 val price = p.price(f)
                 // Only finishes this printing was made in can be added
-                OutlinedButton(onClick = { onAdd(f) }, enabled = own != null, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                    Icon(Icons.Default.Add, null, Modifier.size(16.dp))
-                    Text(" ${finishLabel(f)}", fontSize = 13.sp)
-                    Text(if (price != null) "  ${money.format(price)}" else "  —", color = Lotus.muted, fontSize = 12.sp)
+                FilledTonalButton(onClick = { onAdd(f) }, enabled = own != null, contentPadding = PaddingValues(start = 12.dp, end = 14.dp)) {
+                    Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                    Text(" ${finishLabel(f)}", fontSize = 14.sp)
+                    Text(if (price != null) "  ${money.format(price)}" else "  —", fontSize = 13.sp, fontWeight = FontWeight.Normal)
                 }
             }
-            OutlinedButton(onClick = onAddToDeck, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                Icon(LotusIcons.Decks, null, Modifier.size(16.dp))
-                Text(" Add to deck", fontSize = 13.sp)
+            OutlinedButton(onClick = onAddToDeck, contentPadding = PaddingValues(start = 12.dp, end = 14.dp), border = hairline()) {
+                Icon(LotusIcons.Decks, null, Modifier.size(18.dp))
+                Text(" Add to deck", fontSize = 14.sp)
             }
         }
         if (owned > 0) Text("You own $owned of this printing", color = Lotus.success, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
@@ -368,7 +388,7 @@ private fun SelectedPrinting(g: PrintingGroup, owned: Int, own: CardOwnership?, 
 @Composable
 private fun Rules(card: CardInfo, printing: Printing?) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(10.dp)).background(Lotus.surface).padding(14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Lotus.surface).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(card.name, color = Lotus.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
@@ -409,8 +429,8 @@ private fun otherFinish(c: OwnedCopy, printing: Printing?): String? =
 
 @Composable
 private fun CopyRow(c: OwnedCopy, printing: Printing?, details: String?, onOpen: () -> Unit, onQuantity: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        CardImage(c.imageUrl, "", Modifier.width(36.dp).aspectRatio(CARD_ASPECT), corner = 4)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        CardImage(c.imageUrl, "", Modifier.width(36.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${c.setCode.uppercase()} #${c.collectorNumber ?: "?"}", color = Lotus.text, fontSize = 14.sp)
@@ -427,7 +447,6 @@ private fun CopyRow(c: OwnedCopy, printing: Printing?, details: String?, onOpen:
         }
         Stepper(c.quantity, onChange = onQuantity)
     }
-    HorizontalDivider(color = Lotus.border, modifier = Modifier.padding(horizontal = 16.dp))
 }
 
 @Composable
@@ -456,7 +475,7 @@ private fun LegalityCell(label: String, status: String, modifier: Modifier) {
         "Restricted" -> Lotus.gold
         else -> Lotus.muted
     }
-    Row(modifier.clip(RoundedCornerShape(6.dp)).background(Lotus.surface).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.clip(RoundedCornerShape(12.dp)).background(Lotus.surface).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Text(label, color = Lotus.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
         Text(if (status == "Not legal") "—" else status, color = color, fontSize = 12.sp)
@@ -467,13 +486,13 @@ private fun LegalityCell(label: String, status: String, modifier: Modifier) {
 private fun PrintingRow(g: PrintingGroup, selected: Boolean, owned: Int, onClick: () -> Unit) {
     val p = g.main
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clip(RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp))
             .background(if (selected) Lotus.goldSoft else Color.Transparent)
-            .let { if (selected) it.border(1.dp, Lotus.gold.copy(alpha = 0.5f), RoundedCornerShape(8.dp)) else it }
+            .let { if (selected) it.border(1.dp, Lotus.gold.copy(alpha = 0.5f), RoundedCornerShape(14.dp)) else it }
             .clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CardImage(p.imageUrl, "", Modifier.width(34.dp).aspectRatio(CARD_ASPECT), corner = 3)
+        CardImage(p.imageUrl, "", Modifier.width(34.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(p.setName ?: p.setCode.uppercase(), color = Lotus.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -487,7 +506,7 @@ private fun PrintingRow(g: PrintingGroup, selected: Boolean, owned: Int, onClick
         }
         Box(Modifier.width(34.dp), Alignment.CenterEnd) {
             if (owned > 0) Text(
-                "$owned", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                "$owned", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Lotus.success).padding(horizontal = 7.dp, vertical = 1.dp),
             )
         }

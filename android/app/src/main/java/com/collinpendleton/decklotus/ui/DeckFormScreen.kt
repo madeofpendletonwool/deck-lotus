@@ -1,5 +1,7 @@
 package com.collinpendleton.decklotus.ui
 
+import androidx.compose.foundation.layout.height
+
 import com.collinpendleton.decklotus.data.userMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -106,11 +108,10 @@ fun DeckFormScreen(route: Route.DeckForm) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg).imePadding()) {
-        TopBar(if (editing) "Edit $noun" else "New $noun", onBack = nav::back)
+    LotusScaffold(if (editing) "Edit $noun" else "New $noun", onBack = nav::back) {
         if (editing && !filled) {
-            Loading()
-            return@Column
+            SkeletonPage()
+            return@LotusScaffold
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             OutlinedTextField(
@@ -137,8 +138,7 @@ fun DeckFormScreen(route: Route.DeckForm) {
             }
             error?.let { Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
         }
-        HorizontalDivider(color = Lotus.border)
-        Button(onClick = ::save, enabled = name.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Button(onClick = ::save, enabled = name.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp)) {
             if (saving) CircularProgressIndicator(Modifier.padding(end = 10.dp).heightIn(max = 18.dp), strokeWidth = 2.dp)
             Text(
                 when {

@@ -125,14 +125,14 @@ fun PullListScreen(route: Route.PullList) {
     }
 
     val l = list
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar(if (putAway) "Put away" else "Pull list", subtitle = route.deckName, onBack = nav::back)
+    LotusScaffold(if (putAway) "Put away" else "Pull list", subtitle = route.deckName, onBack = nav::back, large = true) {
         // Put away only means something once copies have places to go back to
         if (l != null && (!l.unsorted || putAway)) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-                item { FilterChip(selected = !putAway, onClick = { if (putAway) { putAway = false; list = null } }, label = { Text("Pull") }) }
-                item { FilterChip(selected = putAway, onClick = { if (!putAway) { putAway = true; list = null } }, label = { Text("Put away") }) }
-            }
+            Segmented(
+                listOf(false to "Pull", true to "Put away"), putAway,
+                { want -> if (want != putAway) { putAway = want; list = null } },
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
         }
         savedAt?.let { OfflineNote(it, onRetry = { attempt++ }) }
         when {
@@ -171,18 +171,13 @@ private fun PullBody(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "summary") { Summary(list, ticks, putAway, onClear) }
         if (list.groups.isEmpty()) item(key = "empty") {
-            Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "This deck doesn't hold any of your copies yet.",
-                    color = Lotus.muted, fontSize = 15.sp, textAlign = TextAlign.Center,
-                )
-                if (!putAway && list.missing.any { it.short > 0 }) {
-                    Text(
-                        "Copies of yours that no deck is using can go in first.",
-                        color = Lotus.muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
-                    )
-                    Button(onClick = onPutIn, modifier = Modifier.padding(top = 12.dp)) { Text("Put in free copies") }
-                }
+            val canPutIn = !putAway && list.missing.any { it.short > 0 }
+            EmptyState(
+                "None of your copies are in this deck yet",
+                message = if (canPutIn) "Copies of yours that no deck is using can go in first." else null,
+                icon = LotusIcons.Pull,
+            ) {
+                if (canPutIn) Button(onClick = onPutIn) { Text("Put in free copies") }
             }
         }
         list.groups.forEachIndexed { i, g ->
@@ -206,7 +201,7 @@ private fun PullBody(
 @Composable
 private fun Summary(list: PullList, ticks: Set<String>, putAway: Boolean, onClear: () -> Unit) {
     val (done, all) = pullProgress(list, ticks)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(10.dp)).background(Lotus.surface).padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(Lotus.surface).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp)) {
         // Fixed height, so "Clear ticks" appearing doesn't move the rows under your finger
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             val verb = if (putAway) "put away" else "pulled"
@@ -216,14 +211,14 @@ private fun Summary(list: PullList, ticks: Set<String>, putAway: Boolean, onClea
                     done == all -> "All $all $verb"
                     else -> "$done of $all $verb"
                 },
-                color = if (all > 0 && done == all) Lotus.success else Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                color = if (all > 0 && done == all) Lotus.success else Lotus.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             if (ticks.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear ticks") }
         }
         if (all > 0) LinearProgressIndicator(
             progress = { done.toFloat() / all },
-            color = if (done == all) Lotus.success else Lotus.gold, trackColor = Lotus.surface2, drawStopIndicator = {},
+            color = if (done == all) Lotus.success else Lotus.gold, trackColor = Lotus.surface3, drawStopIndicator = {}, gapSize = 0.dp,
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
         )
         val t = list.totals
@@ -261,9 +256,9 @@ private fun GroupHeader(g: PullGroup, list: PullList, putAway: Boolean) {
         putAway && g.lines.any { it.suggested } -> loc.label to "includes suggestions"
         else -> loc.label to kindLabel(loc.kind)
     }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Lotus.gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             hint?.let { Text(it, color = Lotus.muted, fontSize = 12.sp) }
         }
         Text("${g.copies}", color = Lotus.muted, fontSize = 13.sp)
@@ -288,11 +283,11 @@ private fun PullRow(line: PullLine, done: Boolean, putAway: Boolean, onToggle: (
                     .border(2.dp, if (done) Lotus.gold else Lotus.muted, CircleShape),
                 Alignment.Center,
             ) {
-                if (done) Icon(Icons.Default.Check, "Done", tint = Color.Black, modifier = Modifier.size(18.dp))
+                if (done) Icon(Icons.Default.Check, "Done", tint = Lotus.onGold, modifier = Modifier.size(18.dp))
             }
         }
         Row(Modifier.weight(1f).alpha(if (done) 0.45f else 1f).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            CardImage(line.imageUrl, "", Modifier.width(34.dp).aspectRatio(CARD_ASPECT), corner = 3)
+            CardImage(line.imageUrl, "", Modifier.width(34.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${line.quantity}×", color = Lotus.gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 6.dp))
@@ -314,7 +309,6 @@ private fun PullRow(line: PullLine, done: Boolean, putAway: Boolean, onToggle: (
             }
         }
     }
-    HorizontalDivider(color = Lotus.border, modifier = Modifier.padding(start = 56.dp, end = 16.dp))
 }
 
 @Composable

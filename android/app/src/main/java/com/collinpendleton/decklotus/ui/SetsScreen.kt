@@ -97,12 +97,12 @@ private fun SetMenu(options: SetOptions, onOptions: (SetOptions) -> Unit, extra:
             extra { open = false }
             DropdownMenuItem(
                 text = { Text("Any printing counts") },
-                leadingIcon = { Checkbox(options.anyPrinting, null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Color.Black)) },
+                leadingIcon = { Checkbox(options.anyPrinting, null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Lotus.onGold)) },
                 onClick = { onOptions(options.copy(anyPrinting = !options.anyPrinting)) },
             )
             DropdownMenuItem(
                 text = { Text("Count variants and promos") },
-                leadingIcon = { Checkbox(options.variants, null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Color.Black)) },
+                leadingIcon = { Checkbox(options.variants, null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Lotus.onGold)) },
                 onClick = { onOptions(options.copy(variants = !options.variants)) },
             )
         }
@@ -139,39 +139,31 @@ fun SetsScreen() {
     LaunchedEffect(Unit) { deps.changes.events.collect { if (it is Change.Collection) attempt++ } }
 
     val shown = remember(data, query, sort, all) { filterSets(data?.sets.orEmpty(), query, sort, all) }
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar(
+    LotusScaffold(
             "Sets",
             subtitle = data?.let { d -> val owned = filterSets(d.sets, "", sort, false).size; if (owned == 1) "1 set with your cards" else "$owned sets with your cards" },
             onBack = nav::back,
-            actions = { SetMenu(options, setOptions) },
-        )
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            placeholder = { Text("Find a set") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Clear search") } },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-            items(SetSort.entries) { o -> FilterChip(selected = sort == o, onClick = { sort = o }, label = { Text(o.label) }) }
-            item { FilterChip(selected = all, onClick = { all = !all }, label = { Text("Every set") }) }
+            actions = { SetMenu(options, setOptions) }, large = true) {
+        SearchField(query, { query = it }, "Find a set", Modifier.padding(horizontal = 16.dp))
+        ChipRow(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
+            items(SetSort.entries) { o -> LotusChip(sort == o, o.label, { sort = o }, leading = if (sort == o) LotusIcons.Sort else null) }
+            item { LotusChip(all, "Every set", { all = !all }) }
         }
         val d = data
         when {
-            d == null && loading -> Loading()
+            d == null && loading -> SkeletonList(thumb = 28.dp)
             d == null -> ErrorRetry(error ?: "Couldn't load your sets", onRetry = { attempt++ })
             else -> PullToRefreshBox(isRefreshing = loading, onRefresh = { attempt++ }, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
                     error?.let { item { Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) } }
                     if (shown.isEmpty()) item {
-                        Text(
+                        EmptyState(
                             when {
-                                query.isNotBlank() -> "No set matches \"${query.trim()}\"."
-                                else -> "No sets yet. Cards you add show up here by set."
+                                query.isNotBlank() -> "No set matches \"${query.trim()}\""
+                                else -> "No sets yet"
                             },
-                            color = Lotus.muted, fontSize = 15.sp, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            message = if (query.isBlank()) "Cards you add show up here by set." else null,
+                            icon = LotusIcons.Sets,
                         )
                     }
                     items(shown, key = { it.code }) { s -> SetRow(s, showValue = sort == SetSort.VALUE) { nav.push(Route.SetDetail(s.code, s.name)) } }
@@ -193,7 +185,7 @@ private fun SetRow(s: SetProgress, showValue: Boolean, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 s.code.uppercase(), color = Lotus.text2, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.width(52.dp).clip(RoundedCornerShape(4.dp)).background(Lotus.surface2).padding(vertical = 3.dp),
+                modifier = Modifier.width(52.dp).clip(RoundedCornerShape(8.dp)).background(Lotus.surface2).padding(vertical = 5.dp),
                 textAlign = TextAlign.Center, maxLines = 1,
             )
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -210,8 +202,8 @@ private fun SetRow(s: SetProgress, showValue: Boolean, onClick: () -> Unit) {
         }
         val p = if (s.total > 0) s.owned.toFloat() / s.total else 0f
         LinearProgressIndicator(
-            progress = { p }, color = if (p >= 1f) Lotus.success else Lotus.gold, trackColor = Lotus.surface2, drawStopIndicator = {},
-            modifier = Modifier.fillMaxWidth().padding(start = 64.dp, top = 6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
+            progress = { p }, color = if (p >= 1f) Lotus.success else Lotus.gold, trackColor = Lotus.surface2, drawStopIndicator = {}, gapSize = 0.dp,
+            modifier = Modifier.fillMaxWidth().padding(start = 64.dp, top = 8.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
         )
     }
 }
@@ -245,8 +237,7 @@ fun SetDetailScreen(route: Route.SetDetail) {
     LaunchedEffect(Unit) { deps.changes.events.collect { if (it is Change.Collection) attempt++ } }
 
     val d = data
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar(
+    LotusScaffold(
             d?.set?.name ?: route.name,
             subtitle = listOfNotNull(route.code.uppercase(), d?.set?.releaseDate?.take(4)).joinToString(" · "),
             onBack = nav::back,
@@ -265,10 +256,9 @@ fun SetDetailScreen(route: Route.SetDetail) {
                     )
                     if (d != null && d.summary.missing > 0) HorizontalDivider(color = Lotus.border)
                 }
-            },
-        )
+            }, large = true) {
         when {
-            d == null && loading -> Loading()
+            d == null && loading -> SkeletonGrid()
             d == null -> ErrorRetry(error ?: "Couldn't load that set", onRetry = { attempt++ })
             else -> {
                 val slots = remember(d, filter) {
@@ -281,19 +271,20 @@ fun SetDetailScreen(route: Route.SetDetail) {
                 PullToRefreshBox(isRefreshing = loading, onRefresh = { attempt++ }, modifier = Modifier.fillMaxSize()) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 104.dp),
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         item(key = "summary", span = { GridItemSpan(maxLineSpan) }) { SetSummaryCard(d) }
                         item(key = "filters", span = { GridItemSpan(maxLineSpan) }) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
-                                SlotFilter.entries.forEach { f ->
+                            Segmented(
+                                SlotFilter.entries.map { f ->
                                     val n = when (f) { SlotFilter.ALL -> d.summary.total; SlotFilter.OWNED -> d.summary.owned; SlotFilter.MISSING -> d.summary.missing }
-                                    FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text("${f.label} $n") })
-                                }
-                            }
+                                    f to "${f.label} $n"
+                                },
+                                filter, { filter = it }, Modifier.padding(horizontal = 4.dp),
+                            )
                         }
                         if (slots.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
                             Text(
@@ -312,10 +303,10 @@ fun SetDetailScreen(route: Route.SetDetail) {
 @Composable
 private fun SetSummaryCard(d: SetCompletion) {
     val s = d.summary
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).clip(RoundedCornerShape(10.dp)).background(Lotus.surface).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Lotus.surface).padding(16.dp)) {
         Text(
             if (s.total > 0 && s.owned == s.total) "You have every card" else "${s.owned} of ${s.total} cards",
-            color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
         )
         val p = if (s.total > 0) s.owned.toFloat() / s.total else 0f
         LinearProgressIndicator(
@@ -332,11 +323,11 @@ private fun SetSummaryCard(d: SetCompletion) {
 
 @Composable
 private fun SlotTile(s: SetSlot, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
+    Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(CARD_ASPECT)) {
-            CardImage(s.imageUrl, s.name.orEmpty(), Modifier.fillMaxSize().alpha(if (s.owned) 1f else 0.35f))
+            CardImage(s.imageUrl, s.name.orEmpty(), Modifier.fillMaxSize().alpha(if (s.owned) 1f else 0.35f), corner = 10)
             if (s.copies > 0) Text(
-                "×${s.copies}", color = Lotus.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                "×${s.copies}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).clip(RoundedCornerShape(6.dp))
                     .background(Color(0xD90C0D11)).padding(horizontal = 6.dp, vertical = 2.dp),
             )

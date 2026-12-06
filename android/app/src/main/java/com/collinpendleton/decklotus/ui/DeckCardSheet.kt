@@ -123,7 +123,7 @@ fun DeckCardSheet(deckId: Int, cardId: Int, startRowId: Int, onDismiss: () -> Un
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             item(key = "head") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CardImage(row.imageUrl, row.name, Modifier.width(64.dp).aspectRatio(CARD_ASPECT), corner = 5)
+                    CardImage(row.imageUrl, row.name, Modifier.width(64.dp).aspectRatio(CARD_ASPECT), corner = 5, small = true)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(row.name, color = Lotus.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -156,11 +156,7 @@ fun DeckCardSheet(deckId: Int, cardId: Int, startRowId: Int, onDismiss: () -> Un
                 }
             }
             item(key = "board") {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BOARD_CHOICES.forEach { (value, label) ->
-                        FilterChip(selected = row.board == value, onClick = { if (row.board != value) store.moveBoard(deckId, row, value) }, label = { Text(label) })
-                    }
-                }
+                Segmented(BOARD_CHOICES, row.board, { value -> if (row.board != value) store.moveBoard(deckId, row, value) }, Modifier.padding(top = 12.dp))
             }
             if (hasCommander(detail.format) && row.board == "mainboard") item(key = "cmdr") {
                 SwitchRow("Commander", row.commander) { store.setCommander(deckId, row, it) }
@@ -287,7 +283,7 @@ private fun PrintingChoice(p: Printing, on: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CardImage(p.imageUrl, "", Modifier.width(32.dp).aspectRatio(CARD_ASPECT), corner = 3)
+        CardImage(p.imageUrl, "", Modifier.width(32.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(p.setName ?: p.setCode.uppercase(), color = Lotus.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull("${p.setCode.uppercase()} #${p.collectorNumber ?: "?"}", p.releaseDate?.take(4)).joinToString(" · "), color = Lotus.muted, fontSize = 12.sp)

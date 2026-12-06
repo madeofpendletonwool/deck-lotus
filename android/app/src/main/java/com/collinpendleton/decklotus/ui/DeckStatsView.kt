@@ -195,7 +195,7 @@ private fun PriceCard(p: DeckPrice, cards: List<DeckCard>, onOpen: (DeckCard) ->
             Text("Most expensive", color = Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
             (if (all) priced else priced.take(5)).forEach { (card, qty, total) ->
                 Row(Modifier.fillMaxWidth().clickable { onOpen(card) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CardImage(card.imageUrl, "", Modifier.width(28.dp).aspectRatio(CARD_ASPECT), corner = 3)
+                    CardImage(card.imageUrl, "", Modifier.width(28.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
                     Text(
                         if (qty > 1) "$qty × ${card.name}" else card.name, color = Lotus.text, fontSize = 14.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp),

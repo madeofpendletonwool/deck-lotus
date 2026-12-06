@@ -1,5 +1,21 @@
 package com.collinpendleton.decklotus.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+
+import androidx.compose.ui.text.style.TextAlign
+
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.material3.HorizontalDivider
+
+import androidx.compose.material3.Icon
+
+import androidx.compose.foundation.layout.Box
+
+import androidx.compose.foundation.shape.CircleShape
+
+import androidx.compose.foundation.clickable
+
 import androidx.compose.foundation.background
 import android.content.Intent
 import android.net.Uri
@@ -50,6 +66,7 @@ fun AccountScreen(account: Account, index: IndexStatus, pendingUploads: Int, onS
     val context = LocalContext.current
     val snacks = LocalSnacks.current
     val settings by deps.copies.settings.collectAsStateWithLifecycle()
+    val theme by deps.themeMode.collectAsStateWithLifecycle()
     var settingsTry by remember { mutableIntStateOf(0) }
     LaunchedEffect(settingsTry) { deps.copies.loadSettings() }
     val scope = rememberCoroutineScope()
@@ -64,46 +81,80 @@ fun AccountScreen(account: Account, index: IndexStatus, pendingUploads: Int, onS
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(Lotus.bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Account", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.size(16.dp))
-        Section {
-            Line("Signed in as", account.username)
-            Line("Server", account.serverUrl.removePrefix("https://"))
-        }
-        Section {
-            Text("Collection", color = Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-            val st = settings
-            if (st == null) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Couldn't load these settings", color = Lotus.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { settingsTry++ }) { Text("Retry") }
+    LotusScaffold(title = "Account") {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            // Who's signed in, where
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lotus.surface).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(Lotus.goldSoft), Alignment.Center) {
+                    Text(account.username.take(1).uppercase(), color = Lotus.gold, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 }
-            } else {
-                Toggle("Condition and language", "Each copy's condition (NM to Damaged) and language", st.trackCondition) { track(condition = it) }
-                Toggle("Storage locations", "Which binder or box each copy is in, for pull lists", st.trackLocations) { track(locations = it) }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(account.username, color = Lotus.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(account.serverUrl.removePrefix("https://").removePrefix("http://"), color = Lotus.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            GroupLabel("Appearance")
+            Section {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(LotusIcons.Theme, null, tint = Lotus.text2, modifier = Modifier.size(20.dp))
+                    Text("Theme", color = Lotus.text, fontSize = 15.sp, modifier = Modifier.padding(start = 12.dp))
+                }
+                Segmented(
+                    listOf(ThemeMode.SYSTEM to "Phone", ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light"),
+                    theme, { deps.themeMode.value = it }, Modifier.padding(top = 8.dp, bottom = 6.dp),
+                )
+            }
+
+            GroupLabel("Collection")
+            Section {
+                val st = settings
+                if (st == null) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Couldn't load these settings", color = Lotus.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { settingsTry++ }) { Text("Retry") }
+                    }
+                } else {
+                    Toggle("Condition and language", "Each copy's condition (NM to Damaged) and language", st.trackCondition) { track(condition = it) }
+                    HorizontalDivider(color = Lotus.border)
+                    Toggle("Storage locations", "Which binder or box each copy is in, for pull lists", st.trackLocations) { track(locations = it) }
+                }
+            }
+
+            GroupLabel("About")
+            Section {
+                val idx = when (index) {
+                    is IndexStatus.Ready -> "%,d printings · %s".format(index.size, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(index.builtAt)))
+                    IndexStatus.Loading -> "Loading…"
+                    IndexStatus.NotLoaded -> "Loads when you scan"
+                    is IndexStatus.Missing -> "Missing"
+                }
+                Line("Card scanner data", idx)
+                if (pendingUploads > 0) Line("Waiting to upload", "$pendingUploads cards")
+                Line("App version", BuildConfig.VERSION_NAME)
+            }
+
+            Section(Modifier.padding(top = 16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(account.serverUrl))) } }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(LotusIcons.Open, null, tint = Lotus.gold, modifier = Modifier.size(20.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Open Deck Lotus in the browser", color = Lotus.text, fontSize = 15.sp)
+                        Text("Price history, trades, cube events, importing files", color = Lotus.muted, fontSize = 12.sp)
+                    }
+                }
+            }
+            TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Text("Sign out", color = Lotus.danger, fontSize = 15.sp)
             }
         }
-        Section {
-            val idx = when (index) {
-                is IndexStatus.Ready -> "%,d printings, built %s".format(index.size, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(index.builtAt)))
-                IndexStatus.Loading -> "Loading…"
-                is IndexStatus.Missing -> "Missing"
-            }
-            Line("Card scanner data", idx)
-            if (pendingUploads > 0) Line("Waiting to upload", "$pendingUploads cards")
-            Line("App version", BuildConfig.VERSION_NAME)
-        }
-        Spacer(Modifier.size(8.dp))
-        OutlinedButton(
-            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(account.serverUrl))) } },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Open Deck Lotus in the browser") }
-        Text(
-            "For what the app doesn't do: price history, trades, cube events, importing files.",
-            color = Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp, start = 4.dp),
-        )
-        OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign out", color = Lotus.danger) }
     }
     if (confirm) {
         AlertDialog(
@@ -122,18 +173,23 @@ fun AccountScreen(account: Account, index: IndexStatus, pendingUploads: Int, onS
 }
 
 @Composable
-private fun Section(content: @Composable () -> Unit) {
+private fun GroupLabel(text: String) {
+    Text(text, color = Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun Section(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).background(Lotus.surface, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lotus.surface).padding(horizontal = 16.dp, vertical = 6.dp),
     ) { content() }
 }
 
 @Composable
 private fun Toggle(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(label, color = Lotus.text, fontSize = 14.sp)
-            Text(hint, color = Lotus.muted, fontSize = 12.sp)
+            Text(label, color = Lotus.text, fontSize = 15.sp)
+            Text(hint, color = Lotus.muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
@@ -141,8 +197,8 @@ private fun Toggle(label: String, hint: String, checked: Boolean, onChange: (Boo
 
 @Composable
 private fun Line(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(label, color = Lotus.text2, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(value, color = Lotus.text, fontSize = 14.sp)
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Lotus.text2, fontSize = 14.sp, modifier = Modifier.padding(end = 12.dp))
+        Text(value, color = Lotus.text, fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -242,6 +242,19 @@ function bottomCards(s, o, n, count, keepSize) {
  *   landDrops: chance of seeing `turn` lands at all
  */
 export function castProbability({ deckSize, lands, sources, need, turn, onDraw = false, freeMulligan = false }) {
+  // Pure in its arguments and called thousands of times when land packages are compared: remember answers
+  const key = `${deckSize}|${lands}|${sources}|${need}|${turn}|${onDraw ? 1 : 0}|${freeMulligan ? 1 : 0}`;
+  const hit = CAST_MEMO.get(key);
+  if (hit) return { ...hit };
+  const result = castProbabilityExact({ deckSize, lands, sources, need, turn, onDraw, freeMulligan });
+  if (CAST_MEMO.size >= 50000) CAST_MEMO.clear();
+  CAST_MEMO.set(key, result);
+  return { ...result };
+}
+
+const CAST_MEMO = new Map();
+
+function castProbabilityExact({ deckSize, lands, sources, need, turn, onDraw, freeMulligan }) {
   const S = Math.min(sources, lands);
   const O = lands - S;
   const M = deckSize - lands;

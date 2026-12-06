@@ -198,7 +198,7 @@ export class DeckHealth {
         <span class="hl-check-label">${escapeHtml(c.label)}</span>
         <span class="hl-check-value">${escapeHtml(c.display)}</span>
         <span class="hl-check-target" title="${escapeHtml(`Target: ${c.target}. ${c.source?.label || ''}`)}">target ${escapeHtml(c.target)}</span>
-        ${canFind ? `<button type="button" class="btn btn-ghost btn-xs hl-find-btn" data-hl-find="${escapeHtml(c.id)}" data-role="${escapeHtml(c.find)}" title="Cards that add ${escapeHtml(c.label.toLowerCase())}, legal here and in your colors"><i class="ph ph-magnifying-glass"></i> Find cards</button>` : ''}
+        ${canFind ? `<button type="button" class="btn btn-ghost btn-xs hl-find-btn" data-hl-find="${escapeHtml(c.id)}" data-role="${escapeHtml(c.find)}" title="Cards that add ${escapeHtml(c.label.toLowerCase())}, legal here and in your colors"><i class="ph ph-magnifying-glass"></i> Find cards</button>` : '<span class="hl-find-slot"></span>'}
       </summary>
       <div class="hl-check-body">
         <p class="hl-note">${escapeHtml(c.note || '')}${c.hint ? ` <strong>${escapeHtml(c.hint)}</strong>` : ''}</p>
@@ -241,14 +241,14 @@ export class DeckHealth {
   }
 
   candidateHtml(x, { showLift = false } = {}) {
-    const signal = x.inclusion != null
-      ? `${pct(x.inclusion)} of decks${x.synergy ? ` · ${x.synergy > 0 ? '+' : ''}${pct(x.synergy)} synergy` : ''}`
-      : x.commander_inclusion != null ? `${pct(x.commander_inclusion)} of this commander's decks`
-        : showLift && x.lift ? `${x.lift.toFixed(2)}× lift`
-          : x.edhrec_rank ? `rank #${x.edhrec_rank}` : '';
+    const signal = showLift
+      ? [x.lift ? `${x.lift.toFixed(2)}× lift` : null, x.commander_inclusion != null ? `${pct(x.commander_inclusion)} with your commander` : x.inclusion != null ? `${pct(x.inclusion)} of decks` : null].filter(Boolean).join(' · ')
+      : x.inclusion != null
+        ? `${pct(x.inclusion)} of decks${x.synergy ? ` · ${x.synergy > 0 ? '+' : ''}${pct(x.synergy)} syn.` : ''}`
+        : x.edhrec_rank ? `rank #${x.edhrec_rank}` : '';
     const own = x.in_deck ? '<span class="hl-own is-in">In deck</span>'
       : x.free > 0 ? `<span class="hl-own is-free" title="Copies no deck is using">${x.free} free</span>`
-        : x.owned > 0 ? `<span class="hl-own" title="You own copies, all in other decks">Own ${x.owned}</span>` : '';
+        : x.owned > 0 ? `<span class="hl-own" title="You own copies, all in other decks">Own ${x.owned}</span>` : '<span></span>';
     return `<li class="hl-cand">
       <span class="hl-cand-name" data-preview="${escapeHtml(x.image_url || '')}">${escapeHtml(x.name)}</span>
       <span class="hl-cand-cost">${x.mana_cost ? formatMana(x.mana_cost) : ''}</span>

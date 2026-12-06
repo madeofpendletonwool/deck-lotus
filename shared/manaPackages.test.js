@@ -165,8 +165,8 @@ test('scores never fall as the budget rises, and beat the all-basics deck', () =
   const scores = r.packages.map((p) => p.score);
   for (let i = 1; i < scores.length; i++) assert.ok(scores[i] >= scores[i - 1], `${r.packages[i].id} ${scores[i]} < ${scores[i - 1]}`);
   assert.ok(scores.at(-1) >= r.current.score, `${scores.at(-1)} vs current ${r.current.score}`);
-  // No limit buys the original dual
-  assert.ok(r.packages.at(-1).lands.some((l) => l.name === 'Underground Sea'));
+  // No limit on its own buys the original dual (with the other tiers it may reuse a cheaper one that scores the same)
+  assert.ok(build({ tiers: ['nolimit'] }).packages[0].lands.some((l) => l.name === 'Underground Sea'));
   // Economy can't
   assert.ok(!r.packages[0].lands.some((l) => l.name === 'Underground Sea' || l.name === 'Watery Grave'));
 });

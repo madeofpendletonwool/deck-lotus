@@ -852,14 +852,18 @@ export function buildManaPackages(input) {
     packages.push({ pkg: describe(tierId, result, limits), result });
   }
 
-  // A pricier tier never comes out worse than a cheaper one it could afford
+  // A pricier tier never comes out worse than a cheaper one it could afford, nor busier for the same score
   for (let i = 1; i < packages.length; i++) {
     for (let j = 0; j < i; j++) {
       const hi = packages[i].pkg;
       const lo = packages[j].pkg;
       const fits = (hi.limits.total == null || lo.totals.budget <= hi.limits.total + 1e-9)
         && (hi.limits.perLand == null || lo.lands.every((l) => l.status === 'kept' || l.basic || (keepDeckLands && l.inDeck >= l.quantity) || (options.preferOwned && l.owned >= l.quantity) || (l.price ?? 0) <= hi.limits.perLand + 1e-9));
-      if (fits && (lo.score ?? -1) > (hi.score ?? -1)) {
+      const swaps = (p) => p.totals.added + p.totals.removed;
+      const better = (lo.score ?? -1) > (hi.score ?? -1)
+        // Same score: the one with fewer swaps, then the cheaper
+        || (lo.score === hi.score && (swaps(lo) < swaps(hi) || (swaps(lo) === swaps(hi) && lo.totals.value < hi.totals.value - 0.005)));
+      if (fits && better) {
         packages[i].pkg = { ...lo, id: hi.id, label: hi.label, limits: hi.limits, sameAs: lo.sameAs || lo.id };
       }
     }

@@ -25,7 +25,7 @@ import { healthRoles, HEALTH_ROLES } from '../../shared/healthRoles.js';
 import { resolveRules, isCubeFormat, isBasicLand } from '../../shared/formats.js';
 import { deckIdentity, allowedIn, fitsIdentity } from '../../shared/collection.js';
 
-const REPORT_VERSION = 2; // Bump when the report changes shape or scoring, so cached reports are redone
+const REPORT_VERSION = 3; // Bump when the report changes shape or scoring, so cached reports are redone
 const POOL_LIMIT = 8000;
 const badRequest = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 

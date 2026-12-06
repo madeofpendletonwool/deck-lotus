@@ -15,6 +15,7 @@ import { DeckHistory, promptSaveVersion } from './deckHistory.js';
 import { PlayLog } from './playLog.js';
 import { DeckCombos } from './combos.js';
 import { DeckUpgrades } from './deckUpgrades.js';
+import { DeckHealth } from './deckHealth.js';
 import { intelEnabled } from './intelSettings.js';
 import { renderOwnershipToggle, toggleDeckOwnership } from './deckOwnership.js';
 import { missingRows } from '../../../shared/collection.js';
@@ -40,6 +41,7 @@ let deckHistory = null; // Versions, diffs and the change timeline
 let playLog = null; // Games played with the deck
 let deckCombos = null; // Combos in the deck or cube, and one card away
 let deckUpgrades = null; // Budget upgrades
+let deckHealth = null; // Power level, mana base and deck health scores
 let deckBracket = null; // Commander bracket chip, summary and details
 let activeTab = 'mainboard'; // Track which tab is currently active ('mainboard', 'sideboard', or 'maybeboard')
 let pricingMode = false; // Track if pricing mode is enabled
@@ -265,6 +267,15 @@ export function setupDeckBuilder() {
     getDeck: () => currentDeck,
     getDeckId: () => currentDeckId,
     apply: (rows, board, cut) => applyUpgrades(rows, board, cut),
+    showCard: (card) => card.card_id && showCardDetail(card.card_id),
+    preview: (src, e) => showCardPreview(src, e),
+    hidePreview: () => hideCardPreview(),
+  });
+  deckHealth = new DeckHealth({
+    container: document.getElementById('deck-health-view'),
+    getDeck: () => currentDeck,
+    getDeckId: () => currentDeckId,
+    addCard: addIntelCard,
     showCard: (card) => card.card_id && showCardDetail(card.card_id),
     preview: (src, e) => showCardPreview(src, e),
     hidePreview: () => hideCardPreview(),
@@ -594,6 +605,7 @@ async function loadDeck(deckId) {
     playLog.reset();
     deckCombos.reset();
     deckUpgrades.reset();
+    deckHealth.reset();
 
     // Populate deck info
     document.getElementById('deck-name').value = currentDeck.name;
@@ -975,6 +987,7 @@ function renderDeckCards() {
   else if (deckView === 'games') playLog.refresh();
   else if (deckView === 'combos') deckCombos.refresh();
   else if (deckView === 'upgrades') deckUpgrades.refresh();
+  else if (deckView === 'health') deckHealth.refresh();
   else if (deckView !== 'build') deckTools.refresh();
   scheduleFormatStatus();
 
@@ -1010,7 +1023,7 @@ function applyFormatMode() {
   applyDeckView();
 }
 
-const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'history', 'games', 'combos', 'upgrades'];
+const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'history', 'games', 'combos', 'upgrades', 'health'];
 
 /** Switch between Build, Analysis, Playtest and Collection, keeping the URL in step. */
 function setDeckView(view, { push = true } = {}) {
@@ -1051,6 +1064,8 @@ function applyDeckView() {
   }
   document.getElementById('deck-upgrades-view').classList.toggle('hidden', view !== 'upgrades');
   deckUpgrades.show(view === 'upgrades');
+  document.getElementById('deck-health-view').classList.toggle('hidden', view !== 'health');
+  deckHealth.show(view === 'health');
 }
 
 /** Show or hide the combos view for a cube (the cube bar's Combos tab). */

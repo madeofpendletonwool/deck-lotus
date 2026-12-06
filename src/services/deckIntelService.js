@@ -54,7 +54,7 @@ function parseSettings(value) {
   }
 }
 
-function ownedDeck(deckId, userId) {
+export function ownedDeck(deckId, userId) {
   const deck = db.get(`SELECT id, name, format, settings FROM decks WHERE id = ? AND user_id = ?`, [deckId, userId]);
   if (!deck) throw badRequest('Deck not found', 404);
   return { ...deck, settings: parseSettings(deck.settings) };
@@ -95,7 +95,7 @@ export function resolveNames(names) {
 }
 
 /** The printing a card gets when added (the one you own most of, else the cheapest), its price and image. */
-function printingsFor(userId, cardIds) {
+export function printingsFor(userId, cardIds) {
   const out = new Map();
   if (!cardIds.length) return out;
   const ownedBest = db.prepare(
@@ -123,7 +123,7 @@ function printingsFor(userId, cardIds) {
  * Where a user's copies of these cards are: Map card_id → { owned, free, decks: [{ deck_id, name, held }] }.
  * `free` is copies no deck holds.
  */
-function ownershipOf(userId, cardIds) {
+export function ownershipOf(userId, cardIds) {
   const ids = [...new Set(cardIds)];
   const out = new Map(ids.map((id) => [id, { owned: 0, free: 0, decks: [] }]));
   if (!ids.length) return out;

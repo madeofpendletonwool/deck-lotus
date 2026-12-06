@@ -104,3 +104,51 @@ export function parseTopCommanders(json) {
 export function commanderUrl(slug) {
   return `https://edhrec.com/commanders/${slug}`;
 }
+
+/** EDHREC's site page for a card. */
+export function cardUrl(slug) {
+  return `https://edhrec.com/cards/${slug}`;
+}
+
+/**
+ * A card page (/pages/cards/<slug>.json): who plays it and what it's played with.
+ * { name, decks, potentialDecks, inclusion, salt, similar: [name], commanders: [{ name, decks, inclusion }],
+ *   playedWith: [{ name, lift, decks, inclusion, list }] }. playedWith is every card from the page's
+ * card lists (Top Cards, High Lift Cards, then one per type), first listing kept, sorted by lift
+ * (how much likelier the two are to share a deck than chance), then by decks.
+ */
+export function parseCardPage(json) {
+  const dict = json?.container?.json_dict || {};
+  const card = dict.card || {};
+  const lists = Array.isArray(dict.cardlists) ? dict.cardlists : [];
+  const commanders = [];
+  const byName = new Map();
+  for (const list of lists) {
+    const tag = String(list.tag || '');
+    for (const v of list.cardviews || []) {
+      if (!v?.name) continue;
+      if (/commanders$/.test(tag)) {
+        if (!commanders.some((c) => c.name === v.name)) commanders.push({ name: v.name, decks: Number(v.num_decks) || 0, inclusion: ratio(Number(v.num_decks) || 0, Number(v.potential_decks) || 0) });
+        continue;
+      }
+      if (tag === 'newcards' || byName.has(v.name)) continue;
+      byName.set(v.name, {
+        name: v.name,
+        lift: Number(v.lift) || 0,
+        decks: Number(v.num_decks) || 0,
+        inclusion: ratio(Number(v.num_decks) || 0, Number(v.potential_decks) || 0),
+        list: list.header || tag,
+      });
+    }
+  }
+  return {
+    name: card.name || null,
+    decks: Number(card.num_decks) || 0,
+    potentialDecks: Number(card.potential_decks) || 0,
+    inclusion: ratio(Number(card.num_decks) || 0, Number(card.potential_decks) || 0),
+    salt: Number(card.salt) || null,
+    similar: Array.isArray(json?.similar) ? json.similar.filter((s) => typeof s === 'string') : [],
+    commanders,
+    playedWith: [...byName.values()].sort((a, b) => b.lift - a.lift || b.decks - a.decks),
+  };
+}

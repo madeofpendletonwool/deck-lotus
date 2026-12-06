@@ -882,6 +882,28 @@ class ApiClient {
     return this.request(`/intel/decks/${deckId}/upgrades`);
   }
 
+  // ---- Deck health ----
+
+  /** Power level, mana base and deck health scores with every check behind them. */
+  async getDeckHealth(deckId, { refresh = false } = {}) {
+    return this.request(`/health/decks/${deckId}${refresh ? '?refresh=1' : ''}`);
+  }
+
+  /** Cached scores for every deck: { scores: { [deckId]: { global, power, manabase, health, stale } } } */
+  async getHealthScores() {
+    return this.request('/health/decks');
+  }
+
+  /** Cards for a role the deck is short of. owned: 'all' | 'owned' | 'free' */
+  async findHealthCards(deckId, role, { owned = 'all', limit = 40 } = {}) {
+    return this.request(`/health/decks/${deckId}/find?role=${encodeURIComponent(role)}&owned=${owned}&limit=${limit}`);
+  }
+
+  /** EDHREC's similar cards and the cards most played with one card, for this deck. */
+  async getHealthRelated(deckId, cardId) {
+    return this.request(`/health/decks/${deckId}/cards/${cardId}/related`);
+  }
+
   /** { text } | { commander } | { shareToken } */
   async analyzeBuildList(body) {
     return this.request('/intel/build/analyze', { method: 'POST', body: JSON.stringify(body) });

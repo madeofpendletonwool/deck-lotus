@@ -37,7 +37,7 @@ export class ManaPackages {
    */
   constructor(host) {
     this.host = host;
-    this.options = { landCount: 'current', preferOwned: false, swapUtility: false, ...readJson(OPTIONS_KEY, {}) };
+    this.options = { landCount: 'current', preferOwned: false, swapUtility: false, keepDeckLands: true, ...readJson(OPTIONS_KEY, {}) };
     this.limits = readJson(LIMITS_KEY, {});
     this.data = null;
     this.error = null;
@@ -62,6 +62,7 @@ export class ManaPackages {
     q.set('landCount', this.options.landCount);
     if (this.options.preferOwned) q.set('preferOwned', '1');
     if (this.options.swapUtility) q.set('swapUtility', '1');
+    if (!this.options.keepDeckLands) q.set('keepDeckLands', '0');
     if (Object.keys(this.limits).length) q.set('limits', JSON.stringify(this.limits));
     return q.toString();
   }
@@ -109,7 +110,7 @@ export class ManaPackages {
     if (d && d.applicable === false) {
       return `${head}${banner}<p class="an-note">${escapeHtml(d.reason || 'Not available for this deck.')}</p>`;
     }
-    const intro = '<p class="an-note">For each budget, the lands that score best on the mana base checks above, chosen by trying lands one at a time and rescoring the deck. Lands that do something besides fixing (utility and creature lands, Ancient Tomb, Gaea\'s Cradle) stay. Prices are each land\'s cheapest printing.</p>';
+    const intro = '<p class="an-note">For each budget, the lands that score best on the mana base checks above, chosen by trying lands one at a time and rescoring the deck. Lands that do something besides fixing (utility and creature lands, Ancient Tomb, Gaea\'s Cradle) stay. Prices are each land\'s cheapest printing. A tier only swaps lands when that raises the score by a point or more.</p>';
     if (!d) {
       const msg = this.error
         ? `<p class="mp-msg"><i class="ph ph-warning"></i> Couldn't build packages: ${escapeHtml(this.error)} <button type="button" class="btn btn-ghost btn-xs" data-mp="retry">Try again</button></p>`
@@ -135,6 +136,7 @@ export class ManaPackages {
         <button type="button" class="seg-btn${o.landCount === 'karsten' ? ' active' : ''}" data-mp-count="karsten" role="radio" aria-checked="${o.landCount === 'karsten'}" title="Frank Karsten's land count for this deck's curve">Karsten${karsten != null ? ` <small>${karsten}</small>` : ''}</button>
       </div>
       <label class="hl-inline"><input type="checkbox" data-mp-opt="preferOwned"${o.preferOwned ? ' checked' : ''}> Prefer lands I own</label>
+      <label class="hl-inline" title="Lands the deck already plays cost nothing toward a tier's budget, so a cheaper tier never trades one down"><input type="checkbox" data-mp-opt="keepDeckLands"${o.keepDeckLands ? ' checked' : ''}> Deck lands are free</label>
       <label class="hl-inline" title="Also replace utility lands, creature lands and other lands that don't fix two colors"><input type="checkbox" data-mp-opt="swapUtility"${o.swapUtility ? ' checked' : ''}> Swap utility lands too</label>
       <button type="button" class="btn btn-ghost btn-xs" data-mp="limits" aria-expanded="${this.editing}"><i class="ph ph-sliders-horizontal"></i> Budgets</button>
     </div>`;
@@ -186,7 +188,7 @@ export class ManaPackages {
       <span class="mp-tier-limit">${escapeHtml(limit)}</span>
       <span class="mp-tier-score" data-band="${band(p.score)}"><b>${p.score ?? '—'}</b><small data-sign="${p.delta > 0 ? 'up' : p.delta < 0 ? 'down' : 'flat'}">${delta}</small></span>
       <span class="mp-tier-price">${money(p.totals.value)}${p.totals.buy < p.totals.value - 0.005 ? ` <small>buy ${money(p.totals.buy)}</small>` : ''}</span>
-      <span class="mp-tier-meta">${p.changed ? `${swaps} ${swaps === 1 ? 'swap' : 'swaps'} · ${p.nonbasic} nonbasic` : 'No change'}${p.sameAs ? ` · same as ${escapeHtml(d.packages.find((x) => x.id === p.sameAs)?.label || p.sameAs)}` : ''}</span>
+      <span class="mp-tier-meta">${p.changed ? `${swaps} ${swaps === 1 ? 'swap' : 'swaps'} · ${p.nonbasic} nonbasic` : p.noImprovement ? 'No improvement' : 'No change'}${p.sameAs ? ` · same as ${escapeHtml(d.packages.find((x) => x.id === p.sameAs)?.label || p.sameAs)}` : ''}</span>
     </button>`;
   }
 
@@ -219,15 +221,17 @@ export class ManaPackages {
     return `<div class="mp-detail" aria-live="polite">
       <div class="mp-detail-head">
         <div><strong>${escapeHtml(p.label)}</strong> <span class="muted">${p.landCount} lands · ${p.tappedCount} tapped · ${money(p.totals.value)}${p.totals.owned ? ` · ${p.totals.owned} owned` : ''} · buy ${money(p.totals.buy)}</span></div>
-        <button type="button" class="btn btn-primary btn-sm" data-mp="apply"${canApply ? '' : ' disabled'}>${this.applying ? '<i class="ph ph-spinner mp-spin"></i> Applying…' : `<i class="ph ph-swap"></i> Use this mana base`}</button>
+        ${p.changed ? `<button type="button" class="btn btn-primary btn-sm" data-mp="apply"${canApply ? '' : ' disabled'}>${this.applying ? '<i class="ph ph-spinner mp-spin"></i> Applying…' : `<i class="ph ph-swap"></i> Use this mana base`}</button>` : ''}
       </div>
       ${moved.length ? `<div class="mp-moves">${moved.join('')}</div>` : ''}
-      ${p.changed ? '' : '<p class="an-note">This is already the deck\'s mana base.</p>'}
-      <div class="mp-cols">
+      ${p.changed ? '' : `<p class="mp-none"><i class="ph ph-check-circle" aria-hidden="true"></i> ${p.noImprovement
+        ? `No improvement: your mana base already scores ${d.current.score}. Nothing within ${p.limits?.perLand == null && p.limits?.total == null ? 'any budget' : 'this budget'} raises it by a point.`
+        : 'This is already the deck\'s mana base.'}</p>`}
+      ${p.changed ? `<div class="mp-cols">
         <section aria-label="Lands coming in"><h4>In <small>${p.totals.added}</small></h4>${inRows.length ? `<ul class="mp-lands">${inRows.map((l) => row(l, 'in')).join('')}</ul>` : '<p class="muted">Nothing new.</p>'}</section>
         <section aria-label="Lands going out"><h4>Out <small>${p.totals.removed}</small></h4>${outRows.length ? `<ul class="mp-lands">${outRows.map((l) => row(l, 'out')).join('')}</ul>` : '<p class="muted">Nothing goes.</p>'}</section>
-      </div>
-      <details class="mp-stay" data-open-key="mp:stay"${this.host.isOpen?.('mp:stay') ? ' open' : ''}><summary>The whole package: ${p.landCount} lands</summary><ul class="mp-lands">${[...inRows, ...stay].map((l) => row(l, 'all')).join('')}</ul></details>
+      </div>` : ''}
+      <details class="mp-stay" data-open-key="mp:stay"${this.host.isOpen?.('mp:stay') ? ' open' : ''}><summary>${p.changed ? 'The whole package' : 'The deck\'s lands'}: ${p.landCount} lands</summary><ul class="mp-lands">${[...inRows, ...stay].map((l) => row(l, 'all')).join('')}</ul></details>
     </div>`;
   }
 

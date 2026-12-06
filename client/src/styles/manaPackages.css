@@ -54,6 +54,8 @@
 .mp-detail { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); }
 .mp-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); font-size: 0.8125rem; }
 .mp-detail-head .muted { font-variant-numeric: tabular-nums; }
+.mp-none { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-2); color: var(--text-secondary); font-size: 0.8125rem; line-height: 1.45; }
+.mp-none i { color: var(--success); margin-top: 2px; }
 .mp-moves { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: var(--space-3); }
 .mp-move { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--mp-sign) 12%, transparent); font-size: 0.6875rem; font-weight: 600; white-space: nowrap; }
 .mp-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-5); }

@@ -835,6 +835,22 @@ class ApiClient {
     return this.request(`/play/suggest?q=${encodeURIComponent(q)}&kind=${kind}`, { signal });
   }
 
+  // ---- Commander brackets ----
+
+  /** The estimate with its reasons, worked out again first if stale (or `refresh`). */
+  async getDeckBracket(deckId, { refresh = false } = {}) {
+    return this.request(`/brackets/decks/${deckId}${refresh ? '?refresh=1' : ''}`);
+  }
+
+  /** Pick a bracket (1-5) by hand, or null to follow the estimate. */
+  async setDeckBracket(deckId, bracket) {
+    return this.request(`/brackets/decks/${deckId}`, { method: 'PUT', body: JSON.stringify({ bracket }) });
+  }
+
+  async setBracketSettings(settings) {
+    return this.request('/brackets/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
   // ---- Deck intelligence: combos, upgrades, build from your collection ----
 
   async getIntelFeatures() {

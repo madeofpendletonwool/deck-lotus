@@ -625,7 +625,7 @@ export function restoreBackup(backupData, options = {}) {
             if (deckId === version.deck_id && oldId <= version.last_change_id) lastChange = Math.max(lastChange, newId);
           }
         }
-        const kind = ['manual', 'auto', 'restore'].includes(version.kind) ? version.kind : 'manual';
+        const kind = ['manual', 'auto', 'restore', 'package'].includes(version.kind) ? version.kind : 'manual';
         const info = insertVersion.run(deckIdMap.get(version.deck_id), String(version.name || 'Version').slice(0, 80), cards,
           jsonListOrNull(version.sideboard), jsonListOrNull(version.commanders), kind, Number(version.card_count) || 0, lastChange, version.created_at ?? null);
         if (version.id != null) versionIdMap.set(version.id, Number(info.lastInsertRowid));

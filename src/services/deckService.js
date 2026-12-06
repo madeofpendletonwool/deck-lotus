@@ -720,12 +720,12 @@ export function deckSnapshot(deckId) {
   };
 }
 
-/** Save the deck as it is now under a name. kind: 'manual' | 'auto' | 'restore' */
+/** Save the deck as it is now under a name. kind: 'manual' | 'auto' | 'restore' | 'package' (before a mana base package) */
 export function createDeckVersion(deckId, userId, name, kind = 'manual') {
   ownedDeck(deckId, userId);
   const label = String(name || '').trim().slice(0, 80);
   if (!label) throw Object.assign(new Error('A version needs a name'), { statusCode: 400 });
-  const versionKind = ['manual', 'auto', 'restore'].includes(kind) ? kind : 'manual';
+  const versionKind = ['manual', 'auto', 'restore', 'package'].includes(kind) ? kind : 'manual';
   if (versionKind === 'manual') {
     const { n } = db.get(`SELECT COUNT(*) as n FROM deck_versions WHERE deck_id = ? AND COALESCE(kind, 'manual') = 'manual'`, [deckId]);
     if (n >= MAX_VERSIONS) throw Object.assign(new Error(`A deck keeps at most ${MAX_VERSIONS} saved versions. Delete an old one first.`), { statusCode: 400 });

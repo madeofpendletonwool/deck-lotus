@@ -149,7 +149,7 @@ export function createBackup(userId = null) {
       ORDER BY id
     `).all();
     backup.data.deck_versions = db.prepare(`
-      SELECT id, deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, created_at
+      SELECT id, deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, printings, created_at
       FROM deck_versions
       WHERE deck_id IN (${deckIdsStr})
       ORDER BY id
@@ -579,8 +579,8 @@ export function restoreBackup(backupData, options = {}) {
       VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
     `);
     const insertVersion = db.prepare(`
-      INSERT INTO deck_versions (deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+      INSERT INTO deck_versions (deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, printings, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
     `);
     // Backup version id -> version id here, so restored games point at the right list
     const versionIdMap = new Map();
@@ -627,7 +627,9 @@ export function restoreBackup(backupData, options = {}) {
         }
         const kind = ['manual', 'auto', 'restore', 'package'].includes(version.kind) ? version.kind : 'manual';
         const info = insertVersion.run(deckIdMap.get(version.deck_id), String(version.name || 'Version').slice(0, 80), cards,
-          jsonListOrNull(version.sideboard), jsonListOrNull(version.commanders), kind, Number(version.card_count) || 0, lastChange, version.created_at ?? null);
+          jsonListOrNull(version.sideboard), jsonListOrNull(version.commanders), kind, Number(version.card_count) || 0, lastChange,
+          // Printings by uuid (backups from before 040 have none: those restore by name)
+          jsonListOrNull(version.printings), version.created_at ?? null);
         if (version.id != null) versionIdMap.set(version.id, Number(info.lastInsertRowid));
         results.deck_versions++;
       } catch (e) {

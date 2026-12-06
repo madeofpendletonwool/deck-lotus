@@ -159,6 +159,8 @@ export function packageOptions(raw = {}) {
     landCount: raw.landCount === 'karsten' ? 'karsten' : 'current',
     preferOwned: truthy(raw.preferOwned),
     swapUtility: truthy(raw.swapUtility),
+    // On unless turned off: lands the deck already plays are free toward a tier's budget
+    keepDeckLands: raw.keepDeckLands == null || raw.keepDeckLands === '' ? true : truthy(raw.keepDeckLands),
     limits: clean,
   };
 }
@@ -213,7 +215,7 @@ const resultCache = new Map(); // key → { at, result }
 
 /**
  * Packages for every tier: { applicable, signature, format, tiers, current, packages, ... }.
- * Options: landCount ('current' | 'karsten'), preferOwned, swapUtility, limits ({ [tier]: { perLand, total } }).
+ * Options: landCount ('current' | 'karsten'), preferOwned, swapUtility, keepDeckLands (default on), limits ({ [tier]: { perLand, total } }).
  */
 export async function getManaPackages(deckId, userId, rawOptions = {}) {
   const deck = ownedDeck(deckId, userId);

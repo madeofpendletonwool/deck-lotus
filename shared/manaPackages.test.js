@@ -251,3 +251,55 @@ test('nonbasics that don\'t fix two colors are kept: Gaea\'s Cradle, Ancient Tom
   const split = splitDeckLands([cradle, tomb, forest, LANDS.watery], { colors: ['U', 'B', 'G'], commander: true });
   assert.deepEqual(split.kept.map((c) => c.name).sort(), ['Ancient Tomb', 'Gaea\'s Cradle']);
 });
+
+/** The Dimir deck with some of its Islands swapped for these lands. */
+function deckWith(keys) {
+  const cards = dimirDeck();
+  cards.find((c) => c.name === 'Island').quantity -= keys.length;
+  return [...cards, ...keys.map((k) => ({ ...LANDS[k], card_id: 100 + Object.keys(POOL_PRICES).indexOf(k), price: POOL_PRICES[k] }))];
+}
+const buildDeck = (cards, options = {}) => buildManaPackages({ cards, pool: pool(), basics, commander: true, fullSize: 99, copies: 1, options: { trials: 2000, searchTrials: 200, ...options } });
+
+test('lands the deck already plays are free: a cheaper tier never cuts them', () => {
+  const r = buildDeck(deckWith(['underground', 'watery', 'delta']));
+  for (const p of r.packages) {
+    const names = p.lands.map((l) => l.name);
+    for (const n of ['Underground Sea', 'Watery Grave', 'Polluted Delta']) assert.ok(names.includes(n), `${p.id} cut ${n}`);
+    assert.ok(p.out.every((o) => o.basic), `${p.id} cuts a nonbasic: ${p.out.map((o) => o.name)}`);
+    // $0 toward the budget: Economy stays within $25 while playing a $600 land
+    if (p.limits.total != null) assert.ok(p.totals.budget <= p.limits.total + 1e-6, `${p.id} budget ${p.totals.budget}`);
+  }
+  // Turned off, Economy can't afford them
+  const off = buildDeck(deckWith(['underground', 'watery', 'delta']), { keepDeckLands: false, tiers: ['economy'] });
+  assert.equal(off.options.keepDeckLands, false);
+  assert.ok(!off.packages[0].lands.some((l) => l.name === 'Underground Sea'));
+});
+
+test('a package that doesn\'t raise the score by a point keeps the deck\'s lands', () => {
+  // A deck already on the No limit package: rebuilding finds nothing a point better
+  const best = build({ tiers: ['nolimit'] }).packages[0];
+  const spells = dimirDeck().filter((c) => !/Land/.test(c.type_line));
+  const byName = Object.fromEntries([...Object.values(LANDS), ...basics].map((c) => [c.name, c]));
+  const strong = [...spells, ...best.lands.map((l) => ({ ...byName[l.name], card_id: l.card_id, price: l.price, quantity: l.quantity }))];
+  const r = buildDeck(strong);
+  for (const p of r.packages) {
+    if (p.changed) {
+      assert.ok(p.rawScore - r.current.rawScore >= 1, `${p.id} changes lands for ${p.rawScore - r.current.rawScore}`);
+    } else {
+      assert.equal(p.noImprovement, true, `${p.id} unchanged but not marked`);
+      assert.equal(p.out.length, 0);
+      assert.equal(p.totals.added, 0);
+      assert.equal(p.score, r.current.score);
+    }
+  }
+  assert.ok(r.packages.some((p) => p.noImprovement), 'some tier has nothing to offer');
+});
+
+test('no swapping a deck land for one the scorer can\'t tell apart', () => {
+  // Watery Grave and Underground Sea look the same to the scorer: No limit keeps the Grave
+  const r = buildDeck(deckWith(['watery']), { tiers: ['nolimit'] });
+  const p = r.packages[0];
+  assert.ok(p.lands.some((l) => l.name === 'Watery Grave'));
+  // Lands going in take basics' places, never a deck nonbasic's
+  assert.ok(p.out.every((o) => o.basic), `${p.out.map((o) => o.name)}`);
+});

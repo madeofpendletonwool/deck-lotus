@@ -294,6 +294,22 @@ function softColoredCosts(cards, freeMulligan) {
   return rateAtLeast(total ? credit / total : 1, { strength: 0.95, adequate: 0.85, caution: 0.65 }).points;
 }
 
+/** The mana base score before rounding (shared/healthScale.js weightedScore). */
+function rawScore(report) {
+  let sum = 0;
+  let weight = 0;
+  for (const c of report.checks) {
+    if (c.applies === false || c.points == null) continue;
+    const w = c.weight ?? 1;
+    sum += c.points * w;
+    weight += w;
+  }
+  return weight ? sum / weight : null;
+}
+
+// A package has to beat the deck's lands by this much (unrounded) to be offered
+export const MIN_GAIN = 1;
+
 // What an often-tapped land costs the search, in score points: about what the tapped-lands check
 // takes off for one land that always enters tapped
 const HIDDEN_TAPPED_PENALTY = 0.35;
@@ -410,6 +426,11 @@ export function splitDeckLands(cards, { colors, commander, swapUtility = false }
  * @param ctx.kept     deck lands the package keeps
  * @param ctx.limits   { perLand, total }
  * @param ctx.preferOwned  owned copies cost $0 and ignore the per-land cap
+ * @param ctx.deckLands  Map name → { card, n }: the deck's swappable lands (basics included), as
+ *                       candidates with info, price and usable
+ * @param ctx.keepDeckLands copies the deck already plays cost $0 and ignore the per-land cap, so a
+ *                       cheap tier never downgrades a land the deck has; churn is then kept down:
+ *                       added lands go back to deck lands wherever the score holds
  * @param ctx.searchTrials commander simulation games per candidate while searching (default 200)
  * @param ctx.memo     Map shared between tiers: land set key → raw score
  */
@@ -420,14 +441,19 @@ export function searchPackage(ctx) {
   const memo = ctx.memo || new Map();
   const slots = Math.max(0, landCount - kept.reduce((s, c) => s + qtyOf(c), 0));
 
+  const deckLands = ctx.deckLands || new Map();
+  const keepDeckLands = !!ctx.keepDeckLands;
+  const deckN = (name) => deckLands.get(name)?.n || 0;
+  // Copies that cost nothing: ones the deck already plays, and (asked for) ones you own
+  const freeCopies = (card) => Math.max(keepDeckLands ? deckN(card.name) : 0, preferOwned ? card.usable || 0 : 0);
   const costOf = (card, nth) => {
-    if (preferOwned && (card.usable || 0) > nth) return 0;
+    if (nth < freeCopies(card)) return 0;
     return card.price ?? null;
   };
   const allowed = (card, nth) => {
+    if (nth < freeCopies(card)) return true;
     const cost = costOf(card, nth);
     if (cost == null) return false;
-    if (cost === 0 && preferOwned && (card.usable || 0) > nth) return true;
     return limits.perLand == null || cost <= limits.perLand + 1e-9;
   };
 
@@ -466,12 +492,13 @@ export function searchPackage(ctx) {
     return s;
   };
   const basicSpend = (chosen) => basicsFor(chosen, slots - [...chosen.values()].reduce((s, x) => s + x.n, 0))
-    .reduce((s, { card, n }) => s + Math.max(0, n - (preferOwned ? card.usable || 0 : 0)) * (card.price || 0), 0);
+    .reduce((s, { card, n }) => s + Math.max(0, n - freeCopies(card)) * (card.price || 0), 0);
 
   const chosen = new Map(); // name → { card, n }
   let best = score(chosen);
   const used = () => [...chosen.values()].reduce((s, x) => s + x.n, 0);
-  const maxNonbasic = colors.length <= 1 ? 0 : Math.min(slots, 6 + 6 * (colors.length - 1));
+  // Commander decks keep some basics (basic-land fetches, Path to Exile, nonbasic hate); 60-card decks may go all in
+  const maxNonbasic = colors.length <= 1 ? 0 : commander ? Math.min(slots, 6 + 6 * (colors.length - 1)) : slots;
 
   /** Candidates by signature: the best-quality land in each (cheapest among near-equals) that still fits. */
   const shortlist = (budgetLeft, minQuality = 0) => {
@@ -556,8 +583,9 @@ export function searchPackage(ctx) {
     best = pickScore;
   }
 
-  // Pass 2: more good untapped lands in place of basics while the score holds
-  if (ctx.fillQuality != null) {
+  // Pass 2: more good untapped lands in place of basics while the score holds. Not when keeping
+  // the deck's lands: that swaps the deck's basics for no gain in score
+  if (ctx.fillQuality != null && !keepDeckLands) {
     while (used() < Math.min(slots, maxNonbasic)) {
       let pick = null;
       let pickScore = -Infinity;
@@ -578,7 +606,95 @@ export function searchPackage(ctx) {
     }
   }
 
+  if (keepDeckLands && deckLands.size) best = reduceChurn();
+
   return { lands: landsFor(chosen), chosen, spent: spentOf(chosen) + basicSpend(chosen), searchScore: best };
+
+  /**
+   * Fewer swaps for the same score. The search builds from nothing, so it can pick a land the deck
+   * doesn't play where one it does would do as well. In turn:
+   *  1. an added land the scorer can't tell from a deck land the package dropped (same colors, same
+   *     tapped status, same types) becomes that deck land: the score can't change;
+   *  2. an added land becomes a dropped deck land of some of the same colors when the score holds;
+   *  3. an added land goes, for a basic, when the score holds.
+   * "Holds": no more than 0.05 lower each time and 0.3 in all, well under a rounded point.
+   */
+  function reduceChurn() {
+    const extra = (name) => (chosen.get(name)?.n || 0) - deckN(name);
+    const added = () => [...chosen.values()].filter((x) => extra(x.card.name) > 0);
+    const deckNonbasic = [...deckLands.values()].filter((d) => !d.card.info.basic && d.card.info)
+      .sort((a, b) => b.card.info.quality - a.card.info.quality);
+    const spare = (d) => d.n - (chosen.get(d.card.name)?.n || 0);
+    // A deck land's card for `chosen`: the pool's entry when there is one, so names stay one key
+    const swapIn = (d) => chosen.get(d.card.name)?.card || d.card;
+
+    // 1. Same signature: free
+    for (const d of deckNonbasic) {
+      while (spare(d) > 0) {
+        const a = added().find((x) => signature(x.card) === signature(d.card));
+        if (!a) break;
+        drop(a.card);
+        add(swapIn(d));
+      }
+    }
+    let now = score(chosen);
+    let drift = 0;
+    let evals = 0;
+    const MAX_EVALS = 160;
+    const holds = (s) => s >= now - 0.05 && drift + Math.max(0, now - s) <= 0.3;
+    const accept = (s) => {
+      drift += Math.max(0, now - s);
+      now = s;
+    };
+    const fits = () => {
+      const left = budgetLeft();
+      return left == null || left >= -1e-9;
+    };
+
+    // 2. Some colors in common, scored
+    for (const d of deckNonbasic) {
+      while (spare(d) > 0 && evals < MAX_EVALS) {
+        const cands = added()
+          .filter((x) => x.card.info.produces.some((c) => d.card.info.produces.includes(c)))
+          .sort((a, b) => Math.abs(a.card.info.quality - d.card.info.quality) - Math.abs(b.card.info.quality - d.card.info.quality));
+        let swapped = false;
+        for (const a of cands) {
+          if (evals >= MAX_EVALS) break;
+          drop(a.card);
+          add(swapIn(d));
+          evals++;
+          const s = fits() ? score(chosen) : -Infinity;
+          if (holds(s)) {
+            accept(s);
+            swapped = true;
+            break;
+          }
+          drop(swapIn(d));
+          add(a.card);
+        }
+        if (!swapped) break;
+      }
+    }
+
+    // 3. Back to a basic: only when the deck's own basics would fill the slot
+    const deckBasics = [...deckLands.values()].filter((d) => d.card.info?.basic).reduce((s, d) => s + d.n, 0);
+    const basicsNow = () => slots - used();
+    for (const a of added().sort((x, y) => x.card.info.quality - y.card.info.quality)) {
+      let n = extra(a.card.name);
+      while (n > 0 && basicsNow() < deckBasics && evals < MAX_EVALS) {
+        drop(a.card);
+        evals++;
+        const s = fits() ? score(chosen) : -Infinity;
+        if (!holds(s)) {
+          add(a.card);
+          break;
+        }
+        accept(s);
+        n--;
+      }
+    }
+    return now;
+  }
 }
 
 /**
@@ -629,6 +745,22 @@ export function buildManaPackages(input) {
   const currentByName = new Map();
   for (const c of [...swappable, ...kept]) currentByName.set(c.name, (currentByName.get(c.name) || 0) + qtyOf(c));
 
+  const keepDeckLands = options.keepDeckLands !== false;
+  // The deck's swappable lands as candidates: the pool's entry where there is one (price, owned
+  // copies), else the deck row; basics included, so their copies are free too
+  const deckLands = new Map();
+  for (const c of swappable) {
+    const prev = deckLands.get(c.name);
+    if (prev) {
+      prev.n += qtyOf(c);
+      continue;
+    }
+    const fromPool = pool.find((p) => p.name === c.name);
+    const basicCard = c.info.basic ? [...basics.values()].find((b) => b.name === c.name) : null;
+    const card = fromPool || (basicCard ? { ...basicCard, info: c.info } : { ...c, usable: c.owned_quantity || 0 });
+    deckLands.set(c.name, { card, n: qtyOf(c) });
+  }
+
   const describe = (tierId, result, limits) => {
     const report = evaluateManabase(main, result.lands, evalOpts);
     const keptNames = new Set(kept.map((k) => k.name));
@@ -652,11 +784,13 @@ export function buildManaPackages(input) {
       const have = currentByName.get(l.name) || 0;
       const isKept = keptNames.has(l.name);
       const own = Math.min(l.quantity, usable);
-      const toBuy = Math.max(0, l.quantity - usable);
+      // To buy: copies going in that you don't own. Copies the deck already plays aren't a cost of the change
+      const toBuy = Math.max(0, l.quantity - Math.max(have, usable));
       if (!isKept) {
         value += (price || 0) * l.quantity;
         buy += (price || 0) * toBuy;
-        budget += (price || 0) * (options.preferOwned ? toBuy : l.quantity);
+        const free = Math.max(keepDeckLands ? have : 0, options.preferOwned ? usable : 0);
+        budget += (price || 0) * Math.max(0, l.quantity - free);
         ownedCopies += own;
       }
       if (l.quantity > have) added += l.quantity - have;
@@ -672,6 +806,7 @@ export function buildManaPackages(input) {
         produces: info.produces,
         basic: info.basic,
         price: price == null ? null : round2(price),
+        inDeck: have,
         owned: own,
         buy: toBuy,
       };
@@ -694,6 +829,7 @@ export function buildManaPackages(input) {
       landCount: result.lands.reduce((s, l) => s + l.quantity, 0),
       nonbasic: lands.filter((l) => !l.basic && l.status !== 'kept').reduce((s, l) => s + l.quantity, 0),
       score: report.score,
+      rawScore: rawScore(report),
       delta: report.score != null && current.score != null ? report.score - current.score : null,
       checks: report.checks.filter((c) => c.applies !== false).map((c) => ({ id: c.id, label: c.label, display: c.display, rating: c.rating })),
       tappedCount: tapped ? Math.round((tapped.value || 0) * report.stats.lands) : 0,
@@ -710,7 +846,7 @@ export function buildManaPackages(input) {
     const limits = tierLimits(tierId, { commander, overrides: options.limits });
     const result = searchPackage({
       cards: main, pool: pool.map((c) => c), basics, commander, fullSize, colors, copies, landCount, kept, limits,
-      preferOwned: !!options.preferOwned, demand, memo, searchTrials: options.searchTrials, shortlist: options.shortlistSize,
+      preferOwned: !!options.preferOwned, keepDeckLands, deckLands, demand, memo, searchTrials: options.searchTrials, shortlist: options.shortlistSize,
       fillQuality: tierId === 'nolimit' || tierId === 'premium' ? 80 : tierId === 'optimized' ? 76 : null,
     });
     packages.push({ pkg: describe(tierId, result, limits), result });
@@ -722,10 +858,22 @@ export function buildManaPackages(input) {
       const hi = packages[i].pkg;
       const lo = packages[j].pkg;
       const fits = (hi.limits.total == null || lo.totals.budget <= hi.limits.total + 1e-9)
-        && (hi.limits.perLand == null || lo.lands.every((l) => l.status === 'kept' || l.basic || (options.preferOwned && l.owned >= l.quantity) || (l.price ?? 0) <= hi.limits.perLand + 1e-9));
+        && (hi.limits.perLand == null || lo.lands.every((l) => l.status === 'kept' || l.basic || (keepDeckLands && l.inDeck >= l.quantity) || (options.preferOwned && l.owned >= l.quantity) || (l.price ?? 0) <= hi.limits.perLand + 1e-9));
       if (fits && (lo.score ?? -1) > (hi.score ?? -1)) {
         packages[i].pkg = { ...lo, id: hi.id, label: hi.label, limits: hi.limits, sameAs: lo.sameAs || lo.id };
       }
+    }
+  }
+
+  // Swaps that don't raise the score by a point are noise: the tier keeps the deck's lands. Only at
+  // the current land count; a different count is a change the user asked for.
+  const currentRaw = rawScore(current);
+  if (landCount === currentReal) {
+    for (const p of packages) {
+      if (p.pkg.changed && p.pkg.rawScore - currentRaw >= MIN_GAIN) continue;
+      if (p.pkg.changed) p.pkg = describe(p.pkg.id, { lands: [...swappable, ...kept].map((c) => landRow(c, qtyOf(c))) }, p.pkg.limits);
+      p.pkg.noImprovement = true;
+      p.pkg.sameAs = null;
     }
   }
 
@@ -735,6 +883,7 @@ export function buildManaPackages(input) {
     fullSize,
     current: {
       score: current.score,
+      rawScore: currentRaw,
       landCount: currentReal,
       mdfc: mdfcCount,
       karsten,
@@ -746,7 +895,7 @@ export function buildManaPackages(input) {
     // Lands added or cut beyond the current count change the deck's size: cut or add that many spells
     sizeChange: landCount - currentReal,
     deckSize: main.reduce((s, c) => s + qtyOf(c), 0),
-    options: { landCount: options.landCount === 'karsten' ? 'karsten' : 'current', preferOwned: !!options.preferOwned, swapUtility: !!options.swapUtility },
+    options: { landCount: options.landCount === 'karsten' ? 'karsten' : 'current', preferOwned: !!options.preferOwned, swapUtility: !!options.swapUtility, keepDeckLands },
     poolSize: pool.length,
     evaluated: memo.size,
     packages: packages.map((p) => p.pkg),

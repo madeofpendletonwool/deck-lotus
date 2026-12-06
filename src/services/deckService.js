@@ -720,12 +720,26 @@ export function deckSnapshot(deckId) {
   };
 }
 
-/** Save the deck as it is now under a name. kind: 'manual' | 'auto' | 'restore' */
+/**
+ * The deck's mainboard and sideboard rows by printing, for a version to restore exactly:
+ * [{ board, uuid, name, quantity, owned, proxy, tags, color_category, notes }]
+ */
+export function deckPrintings(deckId) {
+  return db.all(
+    `SELECT COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) as board,
+            p.uuid, c.name, dc.quantity, dc.owned_quantity as owned, dc.proxy_quantity as proxy, dc.tags, dc.color_category, dc.notes
+     FROM deck_cards dc JOIN printings p ON dc.printing_id = p.id JOIN cards c ON p.card_id = c.id
+     WHERE dc.deck_id = ? ORDER BY dc.id`,
+    [deckId]
+  ).filter((r) => r.board === 'mainboard' || r.board === 'sideboard');
+}
+
+/** Save the deck as it is now under a name. kind: 'manual' | 'auto' | 'restore' | 'package' (before a mana base package) */
 export function createDeckVersion(deckId, userId, name, kind = 'manual') {
   ownedDeck(deckId, userId);
   const label = String(name || '').trim().slice(0, 80);
   if (!label) throw Object.assign(new Error('A version needs a name'), { statusCode: 400 });
-  const versionKind = ['manual', 'auto', 'restore'].includes(kind) ? kind : 'manual';
+  const versionKind = ['manual', 'auto', 'restore', 'package'].includes(kind) ? kind : 'manual';
   if (versionKind === 'manual') {
     const { n } = db.get(`SELECT COUNT(*) as n FROM deck_versions WHERE deck_id = ? AND COALESCE(kind, 'manual') = 'manual'`, [deckId]);
     if (n >= MAX_VERSIONS) throw Object.assign(new Error(`A deck keeps at most ${MAX_VERSIONS} saved versions. Delete an old one first.`), { statusCode: 400 });
@@ -733,8 +747,8 @@ export function createDeckVersion(deckId, userId, name, kind = 'manual') {
   const snap = deckSnapshot(deckId);
   const { last } = db.get(`SELECT MAX(id) as last FROM deck_changes WHERE deck_id = ?`, [deckId]);
   const info = db.run(
-    `INSERT INTO deck_versions (deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [deckId, label, JSON.stringify(snap.cards), JSON.stringify(snap.sideboard), JSON.stringify(snap.commanders), versionKind, snap.count, last ?? 0]
+    `INSERT INTO deck_versions (deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, printings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [deckId, label, JSON.stringify(snap.cards), JSON.stringify(snap.sideboard), JSON.stringify(snap.commanders), versionKind, snap.count, last ?? 0, JSON.stringify(deckPrintings(deckId))]
   );
   return getDeckVersions(deckId, userId).find((v) => v.id === Number(info.lastInsertRowid));
 }

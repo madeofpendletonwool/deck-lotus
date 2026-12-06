@@ -102,10 +102,69 @@ function pickPrinting(deckId, cardId, isSideboard) {
 }
 
 /**
+ * A version's rows by printing, for the cards whose every copy can be put back exactly:
+ * Map board → Map card name → [{ printingId, quantity, owned, proxy, tags, color_category, notes }].
+ * Versions saved before migration 040 have none. A card is left out when any of its printings
+ * no longer resolves (then it restores by name).
+ */
+function savedPrintings(versionId, targets) {
+  const raw = db.get(`SELECT printings FROM deck_versions WHERE id = ?`, [versionId])?.printings;
+  let rows;
+  try {
+    rows = JSON.parse(raw || 'null');
+  } catch {
+    rows = null;
+  }
+  const out = new Map();
+  if (!Array.isArray(rows) || !rows.length) return out;
+  const uuids = [...new Set(rows.map((r) => r && r.uuid).filter(Boolean))];
+  const found = new Map();
+  for (let i = 0; i < uuids.length; i += 500) {
+    const part = uuids.slice(i, i + 500);
+    for (const p of db.all(`SELECT p.id, p.uuid, c.name FROM printings p JOIN cards c ON c.id = p.card_id WHERE p.uuid IN (${part.map(() => '?').join(',')})`, part)) {
+      found.set(p.uuid, p);
+    }
+  }
+  const broken = new Set();
+  for (const r of rows) {
+    if (!r || !['mainboard', 'sideboard'].includes(r.board)) continue;
+    const p = found.get(r.uuid);
+    // The card's name as the target list knows it (a version may hold a front-face name)
+    const name = p?.name;
+    if (!p || !targets.get(r.board)?.has(name)) {
+      broken.add(`${r.board}|${r.name}`);
+      continue;
+    }
+    if (!out.has(r.board)) out.set(r.board, new Map());
+    const byName = out.get(r.board);
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push({
+      printingId: p.id,
+      quantity: Math.max(1, Number(r.quantity) || 1),
+      owned: Math.max(0, Number(r.owned) || 0),
+      proxy: Math.max(0, Number(r.proxy) || 0),
+      tags: r.tags ?? null,
+      color_category: r.color_category ?? null,
+      notes: r.notes ?? null,
+    });
+  }
+  for (const [board, byName] of out) {
+    for (const [name, list] of byName) {
+      const want = targets.get(board).get(name)?.qty || 0;
+      const sum = list.reduce((s, x) => s + x.quantity, 0);
+      if (broken.has(`${board}|${name}`) || sum !== want || new Set(list.map((x) => x.printingId)).size !== list.length) byName.delete(name);
+    }
+  }
+  return out;
+}
+
+/**
  * Make the deck's mainboard and sideboard (and commanders) match a saved version. The current
  * list is saved first as a 'restore' version, and every add and cut goes in the change log, so
- * a restore can itself be undone. Rows keep their printings where the card stays; new cards get
- * the default printing. The maybeboard is left alone.
+ * a restore can itself be undone. Versions that remember printings (migration 040) get their
+ * rows back as they were: same printings, proxies, tags and notes, with owned copies taken back
+ * from the collection where they're free. Older versions keep the deck's printings where a card
+ * stays and give new cards the default printing. The maybeboard is left alone.
  */
 export function restoreDeckVersion(deckId, userId, versionId) {
   ownedDeck(deckId, userId);
@@ -129,22 +188,31 @@ export function restoreDeckVersion(deckId, userId, versionId) {
   const missing = [];
   let changed = 0;
 
-  db.transaction(() => {
-    for (const [board, list] of want) {
-      const isSideboard = board === 'sideboard' ? 1 : 0;
-      const target = new Map();
-      for (const [name, qty] of list) {
-        const card = lookup.get(String(name).toLowerCase());
-        if (!card) {
-          missing.push(name);
-          continue;
-        }
-        const t = target.get(card.name) || { card, qty: 0 };
-        t.qty += Number(qty) || 1;
-        target.set(card.name, t);
+  // Each board's target counts by card name
+  const targets = new Map();
+  for (const [board, list] of want) {
+    const target = new Map();
+    for (const [name, qty] of list) {
+      const card = lookup.get(String(name).toLowerCase());
+      if (!card) {
+        missing.push(name);
+        continue;
       }
+      const t = target.get(card.name) || { card, qty: 0 };
+      t.qty += Number(qty) || 1;
+      target.set(card.name, t);
+    }
+    targets.set(board, target);
+  }
+  const exact = savedPrintings(version.id, targets);
+
+  db.transaction(() => {
+    for (const [board] of want) {
+      const isSideboard = board === 'sideboard' ? 1 : 0;
+      const target = targets.get(board);
+      const exactRows = exact.get(board) || new Map();
       const rows = db.all(
-        `SELECT dc.id, dc.quantity, c.name, c.id as card_id
+        `SELECT dc.id, dc.quantity, dc.printing_id, c.name, c.id as card_id
          FROM deck_cards dc JOIN printings p ON dc.printing_id = p.id JOIN cards c ON p.card_id = c.id
          WHERE dc.deck_id = ? AND COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) = ?
          ORDER BY dc.id`,
@@ -155,6 +223,56 @@ export function restoreDeckVersion(deckId, userId, versionId) {
         if (!have.has(r.name)) have.set(r.name, []);
         have.get(r.name).push(r);
       }
+      // Cards saved with their printings: rows back as they were. Cuts first, so owned copies
+      // let go here can be taken back by the rows that come back
+      const grow = [];
+      const settle = []; // rows whose owned copies and proxies go back to the saved counts
+      for (const [name, saved] of exactRows) {
+        const current = have.get(name) || [];
+        const before = current.reduce((s, r) => s + r.quantity, 0);
+        const wantBy = new Map(saved.map((x) => [x.printingId, x]));
+        for (const r of current) {
+          const w = wantBy.get(r.printing_id);
+          if (!w) {
+            db.run(`DELETE FROM deck_cards WHERE id = ?`, [r.id]);
+            continue;
+          }
+          if (w.quantity < r.quantity) db.run(`UPDATE deck_cards SET quantity = ? WHERE id = ?`, [w.quantity, r.id]);
+          else if (w.quantity > r.quantity) grow.push({ rowId: r.id, n: w.quantity - r.quantity, w });
+          // Owned copies over the saved count go back to the collection now, before others are claimed
+          db.run(`UPDATE deck_cards SET owned_quantity = MIN(owned_quantity, ?) WHERE id = ?`, [w.owned, r.id]);
+          settle.push({ id: r.id, w });
+          wantBy.delete(r.printing_id);
+        }
+        for (const w of wantBy.values()) grow.push({ rowId: null, n: w.quantity, w });
+        const after = target.get(name).qty;
+        if (after !== before) {
+          log.run(deckId, after > before ? 'add' : 'remove', name, Math.abs(after - before), board);
+          changed += Math.abs(after - before);
+        }
+        // Done here: the name-level cuts and adds below skip it
+        have.delete(name);
+        target.delete(name);
+      }
+      for (const { rowId, n, w } of grow) {
+        let id = rowId;
+        if (id) {
+          db.run(`UPDATE deck_cards SET quantity = quantity + ? WHERE id = ?`, [n, id]);
+        } else {
+          id = Number(db.run(
+            `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+            [deckId, w.printingId, w.quantity, isSideboard, board, w.tags, w.color_category, w.notes]
+          ).lastInsertRowid);
+          settle.push({ id, w });
+        }
+      }
+      // Owned copies back up to the saved count where the collection has them free; proxies as saved
+      for (const { id, w } of settle) {
+        const { owned_quantity: owned } = db.get(`SELECT owned_quantity FROM deck_cards WHERE id = ?`, [id]);
+        if (w.owned > owned) claimFreeCopies(userId, id, w.owned - owned);
+        db.run(`UPDATE deck_cards SET proxy_quantity = ? WHERE id = ?`, [w.proxy, id]);
+      }
+
       // Cuts: copies over the version's count, newest rows first
       for (const [name, list2] of have) {
         let extra = list2.reduce((s, r) => s + r.quantity, 0) - (target.get(name)?.qty || 0);

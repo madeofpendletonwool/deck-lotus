@@ -9,6 +9,7 @@
 import api from '../services/api.js';
 import { formatMana, showToast } from '../utils/ui.js';
 import { escapeHtml } from './combos.js';
+import { ManaPackages } from './manaPackages.js';
 import '../styles/health.css';
 
 const RATING_ICON = { strength: 'ph-check-circle', adequate: 'ph-check', caution: 'ph-warning', weakness: 'ph-warning-octagon' };
@@ -33,7 +34,7 @@ function sourceHtml(source) {
 export class DeckHealth {
   /**
    * @param host.container, host.getDeck, host.getDeckId
-   * @param host.addCard (printingId, board) => Promise
+   * @param host.addCard (printingId, board) => Promise, host.reload () => Promise (refetch the deck)
    * @param host.showCard (card) => void, host.preview (src, e), host.hidePreview ()
    */
   constructor(host) {
@@ -47,8 +48,18 @@ export class DeckHealth {
     this.finds = new Map(); // check id → { loading, data, error, owned }
     this.related = new Map(); // card_id → { kind, loading, data, error }
     this.open = new Set(); // expanded check / card ids, kept across re-renders
+    this.packages = new ManaPackages({
+      container: this.el,
+      getDeckId: () => this.host.getDeckId(),
+      reload: () => this.host.reload?.(),
+      rerender: () => this.render(),
+      currentChecks: () => this.data?.manabase?.checks || [],
+      imageOf: (cardId) => this.imageOf(cardId),
+      isOpen: (key) => this.open.has(key),
+    });
     this.el.addEventListener('click', (e) => this.onClick(e));
     this.el.addEventListener('change', (e) => this.onChange(e));
+    this.el.addEventListener('submit', (e) => this.packages.onSubmit(e));
     this.el.addEventListener('toggle', (e) => {
       const d = e.target.closest?.('details[data-open-key]');
       if (!d) return;
@@ -80,6 +91,7 @@ export class DeckHealth {
     this.finds.clear();
     this.related.clear();
     this.open.clear();
+    this.packages.reset();
   }
 
   deckKey() {
@@ -145,14 +157,18 @@ export class DeckHealth {
             <div class="hl-checks">${d.health.checks.filter((c) => c.applies !== false).map((c) => this.checkHtml(c, 'health')).join('')}</div>
           </section>
           <section class="an-section" id="hl-manabase" aria-labelledby="hl-mana-title">
-            <div class="an-head"><h3 id="hl-mana-title">Mana base <span class="hl-head-score" data-band="${band(d.manabase.score)}">${d.manabase.score ?? '—'}</span></h3></div>
+            <div class="an-head"><h3 id="hl-mana-title">Mana base <span class="hl-head-score" data-band="${band(d.manabase.score)}">${d.manabase.score ?? '—'}</span></h3>
+              <button type="button" class="btn btn-ghost btn-xs" data-hl-jump="packages" title="Land packages for every budget, with their scores and prices"><i class="ph ph-package"></i> Packages</button></div>
             <p class="an-note">Lands, colors and how reliably the deck casts its spells. Probabilities are worked out exactly; the commander check simulates 10,000 games.</p>
             <div class="hl-checks">${d.manabase.checks.filter((c) => c.applies !== false).map((c) => this.checkHtml(c, 'manabase')).join('')}</div>
           </section>
+          <section class="an-section an-wide" id="hl-packages" aria-labelledby="hl-packages-title">${this.packages.html()}</section>
           ${hasPower ? `<section class="an-section an-wide" id="hl-power" aria-labelledby="hl-power-title">${this.powerHtml(d)}</section>` : ''}
           <section class="an-section an-wide" id="hl-cards" aria-labelledby="hl-cards-title">${this.cardsHtml(d)}</section>
         </div>
       </div>`;
+    // Packages take a few seconds to build: start once the report for this deck is in
+    if (!this.loading && this.key) this.packages.load(this.key);
   }
 
   headHtml(d) {
@@ -379,6 +395,7 @@ export class DeckHealth {
   }
 
   onClick(e) {
+    if (this.packages.onClick(e)) return;
     const t = e.target.closest('button, [data-hl-jump]');
     if (!t) return;
     if (t.closest('summary') && t.matches('button')) e.preventDefault(); // buttons in a summary don't toggle it
@@ -415,6 +432,7 @@ export class DeckHealth {
   }
 
   onChange(e) {
+    if (this.packages.onChange(e)) return;
     const t = e.target;
     if (t.dataset.hlOwned) {
       const check = [...(this.data?.health.checks || []), ...(this.data?.manabase.checks || [])].find((c) => c.id === t.dataset.hlOwned);

@@ -15,7 +15,7 @@ const TYPE_LABELS = {
   Creature: 'Creatures', Planeswalker: 'Planeswalkers', Battle: 'Battles', Instant: 'Instants', Sorcery: 'Sorceries',
   Artifact: 'Artifacts', Enchantment: 'Enchantments', Land: 'Lands', Other: 'Other',
 };
-const KIND_LABELS = { auto: 'Auto, from a game', restore: 'Before a restore' };
+const KIND_LABELS = { auto: 'Auto, from a game', restore: 'Before a restore', package: 'Before a mana base package' };
 const SESSIONS_SHOWN = 15;
 
 function escapeHtml(text) {

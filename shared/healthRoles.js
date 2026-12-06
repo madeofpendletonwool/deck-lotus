@@ -75,8 +75,11 @@ export function entersTapped(card) {
   const face = landFace(card);
   if (!face) return false;
   const text = rulesText({ ...card, oracle_text: face.text });
-  if (!/\benters(?: the battlefield)? tapped\b/.test(text)) return false;
-  return !/\bunless\b|\bif you don't\b|\byou may pay\b|\bif you control\b|\bif it's not\b|\bmay reveal\b|\bif you cast it\b|\bif an opponent\b|\bif you have\b/.test(text);
+  // Only the sentence that says so can make it conditional: "This land enters tapped. When it
+  // enters, sacrifice it unless you pay {1}" always enters tapped
+  const sentences = text.split(/\n|(?<=\.)\s+/).filter((c) => /\benters(?: the battlefield)? tapped\b/.test(c));
+  if (!sentences.length) return false;
+  return sentences.every((c) => !/\bunless\b|\bif you don't\b|\byou may pay\b|\bif you control\b|\bif it's not\b|\bmay reveal\b|\bif you cast it\b|\bif an opponent\b|\bif you have\b/.test(c));
 }
 
 /**
@@ -84,6 +87,18 @@ export function entersTapped(card) {
  * 'finisher'/'threat' for creature lands; their mana is the mana base's business.
  */
 export function healthRoles(card) {
+  // The same card objects are scored many times when land packages are compared; remember them
+  // (keyed on the object, checked against its text so an edited object is read again)
+  const hit = card && typeof card === 'object' ? ROLE_MEMO.get(card) : null;
+  if (hit && hit.text === card.oracle_text && hit.type === card.type_line && hit.name === card.name && hit.power === card.power && hit.keywords === card.keywords) return new Set(hit.roles);
+  const roles = readHealthRoles(card);
+  if (card && typeof card === 'object') ROLE_MEMO.set(card, { text: card.oracle_text, type: card.type_line, name: card.name, power: card.power, keywords: card.keywords, roles });
+  return new Set(roles);
+}
+
+const ROLE_MEMO = new WeakMap();
+
+function readHealthRoles(card) {
   const out = new Set();
   const base = detectRoles(card);
   const land = isLand(card);

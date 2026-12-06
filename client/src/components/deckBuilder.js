@@ -276,6 +276,7 @@ export function setupDeckBuilder() {
     getDeck: () => currentDeck,
     getDeckId: () => currentDeckId,
     addCard: addIntelCard,
+    reload: () => refreshDeck(),
     showCard: (card) => card.card_id && showCardDetail(card.card_id),
     preview: (src, e) => showCardPreview(src, e),
     hidePreview: () => hideCardPreview(),

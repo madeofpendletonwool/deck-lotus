@@ -75,8 +75,11 @@ export function entersTapped(card) {
   const face = landFace(card);
   if (!face) return false;
   const text = rulesText({ ...card, oracle_text: face.text });
-  if (!/\benters(?: the battlefield)? tapped\b/.test(text)) return false;
-  return !/\bunless\b|\bif you don't\b|\byou may pay\b|\bif you control\b|\bif it's not\b|\bmay reveal\b|\bif you cast it\b|\bif an opponent\b|\bif you have\b/.test(text);
+  // Only the sentence that says so can make it conditional: "This land enters tapped. When it
+  // enters, sacrifice it unless you pay {1}" always enters tapped
+  const sentences = text.split(/\n|(?<=\.)\s+/).filter((c) => /\benters(?: the battlefield)? tapped\b/.test(c));
+  if (!sentences.length) return false;
+  return sentences.every((c) => !/\bunless\b|\bif you don't\b|\byou may pay\b|\bif you control\b|\bif it's not\b|\bmay reveal\b|\bif you cast it\b|\bif an opponent\b|\bif you have\b/.test(c));
 }
 
 /**

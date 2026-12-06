@@ -25,6 +25,8 @@ test('cantrips and tapped lands', () => {
   assert.ok(!entersTapped(card('Breeding Pool', 'Land — Forest Island', 'As Breeding Pool enters, you may pay 2 life. If you don\'t, it enters tapped.')));
   assert.ok(!entersTapped(card('Hinterland Harbor', 'Land', 'Hinterland Harbor enters tapped unless you control a Forest or an Island.')));
   assert.ok(!entersTapped(card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)')));
+  // "unless" elsewhere on the card doesn't make it conditional
+  assert.ok(entersTapped(card('Rupture Spire', 'Land', 'This land enters tapped.\nWhen this land enters, sacrifice it unless you pay {1}.\n{T}: Add one mana of any color.')));
 });
 
 test('healthRoles keeps lands out of spell roles and counts copies', () => {

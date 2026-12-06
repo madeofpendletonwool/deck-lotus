@@ -1,0 +1,146 @@
+/* Deck Health view (components/deckHealth.js). Theme colors only: every value comes from the
+   [data-theme] palettes in main.css, mixed with color-mix for tints. */
+
+.hl { --hl-strength: var(--success); --hl-adequate: var(--info); --hl-caution: var(--warning); --hl-weakness: var(--danger); }
+.hl.is-loading { opacity: 0.6; pointer-events: none; transition: opacity 0.15s; }
+.hl [data-band='strength'], .hl [data-rating='strength'], .hl [data-card-rating='strong'] { --hl-c: var(--hl-strength); }
+.hl [data-band='adequate'], .hl [data-rating='adequate'], .hl [data-card-rating='earns'] { --hl-c: var(--hl-adequate); }
+.hl [data-band='caution'], .hl [data-rating='caution'], .hl [data-card-rating='review'] { --hl-c: var(--hl-caution); }
+.hl [data-band='weakness'], .hl [data-rating='weakness'] { --hl-c: var(--hl-weakness); }
+.hl [data-band='none'], .hl [data-rating='none'], .hl [data-card-rating='commander'] { --hl-c: var(--text-muted); }
+
+.hl .btn-xs { padding: 0.125rem 0.5rem; font-size: 0.75rem; border-radius: var(--radius-sm); }
+
+/* Status bar */
+.hl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); color: var(--text-secondary); font-size: 0.8125rem; }
+.hl-bar-item { display: inline-flex; align-items: center; gap: 6px; }
+.hl-bar-item a { color: var(--primary); }
+.hl-bar-warn { color: var(--warning); }
+.hl-bar-spacer { flex: 1; }
+
+/* Score tiles with rings */
+.hl-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-5); }
+.hl-score { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); text-align: left; cursor: pointer; font: inherit; transition: border-color 0.15s; }
+.hl-score:hover, .hl-score:focus-visible { border-color: var(--border-strong); }
+.hl-ring { flex: none; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: conic-gradient(var(--hl-c) calc(var(--p) * 1%), var(--bg-tertiary) 0); }
+.hl-ring span { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--bg-secondary); font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.hl-score-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hl-score-sub { color: var(--text); font-size: 0.875rem; font-weight: 600; }
+.hl-score-formula { color: var(--text-muted); font-size: 0.6875rem; }
+
+.hl-head-score { display: inline-block; min-width: 2.25em; padding: 0 6px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--hl-c) 18%, transparent); color: var(--hl-c); font-size: 0.8125rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.hl-grid { align-items: start; }
+.hl-grid .an-wide { grid-column: 1 / -1; }
+
+/* Rating pills */
+.hl-pill { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 88px; padding: 1px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--hl-c) 16%, transparent); color: var(--hl-c); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.hl-pill-sm { min-width: 84px; font-size: 0.6875rem; }
+
+/* Check rows */
+.hl-checks { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.hl-check { border-bottom: 1px solid var(--border); }
+.hl-check > summary { display: grid; grid-template-columns: auto minmax(7rem, 1fr) minmax(0, 1.6fr) auto auto; align-items: center; gap: var(--space-2) var(--space-3); padding: 0.4rem 0.25rem; cursor: pointer; list-style: none; font-size: 0.8125rem; }
+.hl-check > summary::-webkit-details-marker { display: none; }
+.hl-check > summary:hover { background: var(--bg-hover); }
+.hl-check[open] > summary { background: var(--bg-secondary); }
+.hl-check-label { font-weight: 600; color: var(--text); }
+.hl-check-value { color: var(--text-secondary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-check-target { color: var(--text-muted); font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: help; }
+.hl-find-btn { grid-column: 5; }
+.hl-check-body { padding: var(--space-2) var(--space-2) var(--space-3); background: var(--bg-secondary); font-size: 0.8125rem; }
+.hl-note { margin: 0 0 var(--space-2); color: var(--text-secondary); line-height: 1.5; }
+.hl-note strong { color: var(--text); }
+.hl-source { display: flex; gap: 6px; margin: var(--space-2) 0 0; color: var(--text-muted); font-size: 0.75rem; line-height: 1.45; }
+.hl-source i { margin-top: 2px; }
+.hl-source a { color: var(--primary); }
+
+.hl-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.hl-chip { padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--bg); color: var(--text); font-size: 0.75rem; white-space: nowrap; }
+.hl-chip small { color: var(--text-muted); }
+.hl-chip[data-preview]:hover { border-color: var(--primary); }
+
+/* Small bar charts: commander turns, mana curve */
+.hl-turns, .hl-curve { display: flex; gap: 6px; align-items: flex-end; margin: 0 0 var(--space-3); }
+.hl-turn { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 34px; color: var(--text-muted); font-size: 0.6875rem; font-variant-numeric: tabular-nums; }
+.hl-turn-bar { display: flex; align-items: flex-end; width: 18px; height: 52px; background: var(--bg-tertiary); border-radius: 3px; overflow: hidden; }
+.hl-turn-bar span { display: block; width: 100%; background: var(--primary); }
+.hl-turn.is-curve { color: var(--text); font-weight: 600; }
+.hl-turn.is-curve .hl-turn-bar { outline: 2px solid var(--primary-light); outline-offset: 1px; }
+.hl-mini { max-width: 360px; margin-bottom: var(--space-2); }
+
+/* Power level */
+.hl-tiers { position: relative; display: flex; gap: 2px; margin: var(--space-2) 0 var(--space-3); }
+.hl-tier { padding: 3px 4px; background: var(--bg-tertiary); color: var(--text-muted); font-size: 0.6875rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-tier:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.hl-tier:last-of-type { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.hl-tier.is-current { background: color-mix(in srgb, var(--primary) 25%, var(--bg-tertiary)); color: var(--text); font-weight: 600; }
+.hl-tier-mark { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 2px var(--bg); }
+.hl-comp > summary { grid-template-columns: 90px minmax(7rem, 1fr) minmax(0, 2fr) auto; }
+.hl-comp-bar { height: 8px; background: var(--bg-tertiary); border-radius: var(--radius-full); overflow: hidden; }
+.hl-comp-bar span { display: block; height: 100%; background: var(--hl-c); border-radius: var(--radius-full); }
+
+/* Find cards / related lists */
+.hl-find { margin-top: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.hl-find-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
+.hl-find-head strong { margin-right: auto; }
+.hl-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 0.75rem; }
+.hl-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; max-height: 420px; overflow-y: auto; }
+.hl-cand { display: grid; grid-template-columns: minmax(8rem, 1.4fr) auto minmax(6rem, 1fr) 5.5rem 4rem auto; align-items: center; gap: var(--space-2); padding: 0.25rem 0.25rem; border-bottom: 1px solid var(--border); font-size: 0.8125rem; }
+.hl-cand:last-child { border-bottom: none; }
+.hl-cand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.hl-cand-cost .ms { font-size: 0.8em; }
+.hl-cand-signal { color: var(--text-secondary); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.hl-cand-price { color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+.hl-own { justify-self: start; padding: 0 6px; border-radius: var(--radius-full); background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.6875rem; white-space: nowrap; }
+.hl-own.is-free { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.hl-own.is-in { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary); }
+
+/* Card evaluation */
+.hl-cards { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.hl-card { border-bottom: 1px solid var(--border); }
+.hl-card > summary { display: grid; grid-template-columns: 9.5rem 2rem minmax(9rem, 1.2fr) minmax(0, 1fr) minmax(0, 1.6fr); align-items: center; gap: var(--space-3); padding: 0.3rem 0.25rem; cursor: pointer; list-style: none; font-size: 0.8125rem; }
+.hl-card > summary::-webkit-details-marker { display: none; }
+.hl-card > summary:hover { background: var(--bg-hover); }
+.hl-card[open] > summary { background: var(--bg-secondary); }
+.hl-card-rating { display: inline-flex; align-items: center; gap: 5px; color: var(--hl-c); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.hl-card-score { color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+.hl-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.hl-card-roles { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.hl-role { padding: 0 6px; border-radius: var(--radius-full); background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.6875rem; white-space: nowrap; }
+.hl-card-reason { overflow: hidden; color: var(--text-muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.hl-card-body { padding: var(--space-2) var(--space-3) var(--space-3); background: var(--bg-secondary); }
+.hl-reasons { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--space-2); padding: 0; list-style: none; font-size: 0.8125rem; }
+.hl-pts { display: inline-block; width: 2.5em; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hl-reasons [data-sign='up'] .hl-pts { color: var(--success); }
+.hl-reasons [data-sign='down'] .hl-pts { color: var(--danger); }
+.hl-reasons [data-sign='flat'] .hl-pts { color: var(--text-muted); }
+.hl-card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.hl .seg-btn small { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* Deck list badge (components/decks.js) */
+.deck-health-badge { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--hl-c, var(--text-muted)) 16%, transparent); color: var(--hl-c, var(--text-secondary)); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.deck-health-badge[data-band='strength'] { --hl-c: var(--success); }
+.deck-health-badge[data-band='adequate'] { --hl-c: var(--info); }
+.deck-health-badge[data-band='caution'] { --hl-c: var(--warning); }
+.deck-health-badge[data-band='weakness'] { --hl-c: var(--danger); }
+.deck-health-badge.is-stale { opacity: 0.6; }
+
+@media (max-width: 760px) {
+  .hl-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hl-score { padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+  .hl-ring { width: 48px; height: 48px; }
+  .hl-ring span { width: 38px; height: 38px; font-size: 1rem; }
+  .hl-score-formula { display: none; }
+  .hl-check > summary { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .hl-check-value { grid-column: 2 / -1; grid-row: 2; white-space: normal; }
+  .hl-check-target { grid-column: 3; grid-row: 1; }
+  .hl-find-btn { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+  .hl-comp > summary { grid-template-columns: 60px minmax(0, 1fr) auto; }
+  .hl-card > summary { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .hl-card-score { grid-column: 3; grid-row: 1; }
+  .hl-card-name { grid-column: 2; grid-row: 1; }
+  .hl-card-roles, .hl-card-reason { display: none; }
+  .hl-cand { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .hl-cand-signal, .hl-cand-price { display: none; }
+}

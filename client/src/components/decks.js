@@ -180,11 +180,32 @@ async function loadDecks() {
     const result = await api.getDecks();
     decks = result.decks;
     renderDecks();
+    loadHealthScores();
   } catch (error) {
     showToast('Failed to load decks: ' + error.message, 'error');
   } finally {
     decksList.classList.remove('is-loading');
   }
+}
+
+// Cached deck health scores (GET /api/health/decks). Decks not scored yet are scored in the
+// background on the server and show up on the next visit.
+let healthScores = {};
+async function loadHealthScores() {
+  try {
+    healthScores = (await api.getHealthScores()).scores || {};
+    renderDecks();
+  } catch {
+    // Scores are extra; the list works without them
+  }
+}
+
+function healthBadge(deckId) {
+  const s = healthScores[deckId];
+  if (!s || s.global == null) return '';
+  const band = s.global >= 85 ? 'strength' : s.global >= 65 ? 'adequate' : s.global >= 35 ? 'caution' : 'weakness';
+  const parts = [s.power != null ? `power ${s.power}${s.powerTier ? ` (${s.powerTier})` : ''}` : null, `mana base ${s.manabase}`, `deck health ${s.health}`].filter(Boolean);
+  return `<span class="deck-health-badge${s.stale ? ' is-stale' : ''}" data-band="${band}" title="Health ${s.global}: ${parts.join(', ')}${s.stale ? '. Deck changed since; open Health to rescore' : ''}"><i class="ph ph-heartbeat"></i>${s.global}</span>`;
 }
 
 function escapeHtml(text) {
@@ -257,6 +278,7 @@ function renderDecks() {
             <div class="deck-card-stats">
               ${deck.format ? `<span class="deck-format">${cube ? '<i class="ph ph-cube"></i> ' : ''}${escapeHtml(formatLabel(deck.format))}</span>` : ''}
               <span>${deck.mainboard_count || 0}${target ? ` / ${target}` : ''} cards${sideboard}</span>
+              ${cube ? '' : healthBadge(deck.id)}
               ${deck.total_price > 0 ? `<span class="deck-card-value" title="Estimated value">$${Number(deck.total_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
             </div>
           </div>

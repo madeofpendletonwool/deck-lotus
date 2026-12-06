@@ -17,13 +17,22 @@
  *   GET https://json.edhrec.com/pages/commanders/year.json   (also week.json, month.json)
  *     The top 100 commanders: container.json_dict.cardlists[0].cardviews [{ name, sanitized, num_decks, rank }].
  *     (/pages/commanders.json is 403.)
+ *   GET https://json.edhrec.com/pages/cards/<slug>.json   (checked 2026-12-06, ~150 KB)
+ *     { similar: [name], header, panels, container: { json_dict: { card: { name, num_decks,
+ *       potential_decks, salt, color_identity, ... }, cardlists: [{ header, tag, cardviews: [{ name,
+ *       sanitized, lift, num_decks, potential_decks }] }] } } }. Lists: New Commanders, Top
+ *       Commanders, New Cards, Top Cards, then one per type. `similar` is EDHREC's "similar cards";
+ *       the other lists are cards played alongside it, `lift` = how much likelier than chance.
+ *       Used by the Health view's Find similar / Played together (parseCardPage).
+ *   (/pages/tags/<theme>.json exists for deck themes like "ramp", but lists decks built around the
+ *   theme, not cards that fill the role, so role searches rank by the commander page instead.)
  *   An unknown slug answers 403 AccessDenied (S3), not 404.
  *
  * No rate limit headers; CloudFront serves with max-age 1620. We cache for a week, ask one page at
  * a time with a short gap between requests, and only fetch what a person asked for.
  */
 import db from '../db/connection.js';
-import { parseCommanderPage, parseAverageDeck, parseTopCommanders } from '../utils/edhrec.js';
+import { parseCommanderPage, parseAverageDeck, parseTopCommanders, parseCardPage } from '../utils/edhrec.js';
 
 const BASE = 'https://json.edhrec.com/pages';
 const USER_AGENT = 'DeckLotus/1.0';
@@ -67,10 +76,12 @@ function store(key, data) {
  * A page's parsed data: { data, cached, stale } or { data: null, notFound } when EDHREC has no such
  * page. Throws only when the page can't be fetched and nothing is cached.
  */
-async function getPage(path, parse) {
+async function getPage(path, parse, { cachedOnly = false } = {}) {
   const key = `edhrec:${path}`;
   const hit = cached(key);
   if (hit && hit.age < TTL_MS) return { data: hit.data, cached: true };
+  // Background work (deck list scores) reads only what's already here
+  if (cachedOnly) return hit ? { data: hit.data, cached: true, stale: true } : { data: null, skipped: true };
   try {
     const data = await throttled(async () => {
       const response = await fetch(`${BASE}/${path}.json`, {
@@ -93,9 +104,9 @@ async function getPage(path, parse) {
   }
 }
 
-/** A commander's recommendations (see parseCommanderPage). */
-export function getCommanderPage(slug) {
-  return getPage(`commanders/${slug}`, parseCommanderPage);
+/** A commander's recommendations (see parseCommanderPage). `cachedOnly` never goes to the network. */
+export function getCommanderPage(slug, { cachedOnly = false } = {}) {
+  return getPage(`commanders/${slug}`, parseCommanderPage, { cachedOnly });
 }
 
 /** A commander's average deck (see parseAverageDeck). */
@@ -106,4 +117,9 @@ export function getAverageDeck(slug) {
 /** The most-built commanders of the past two years. */
 export function getTopCommanders() {
   return getPage('commanders/year', parseTopCommanders);
+}
+
+/** A card's page: similar cards and what it's played with (see parseCardPage). */
+export function getCardPage(slug) {
+  return getPage(`cards/${slug}`, parseCardPage);
 }

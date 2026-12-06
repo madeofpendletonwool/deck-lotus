@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { slugify, commanderSlug, parseEdhrecUrl, parseCommanderPage, parseAverageDeck, parseTopCommanders } from './edhrec.js';
+import { slugify, commanderSlug, parseEdhrecUrl, parseCommanderPage, parseAverageDeck, parseTopCommanders, parseCardPage } from './edhrec.js';
 
 test('slugify matches EDHREC page names', () => {
   assert.equal(slugify('Kinnan, Bonder Prodigy'), 'kinnan-bonder-prodigy');
@@ -54,4 +54,29 @@ test('parseAverageDeck lists the commander first, then every card', () => {
 test('parseTopCommanders uses the sanitized slug', () => {
   const top = { container: { json_dict: { cardlists: [{ cardviews: [{ name: 'Frodo, Adventurous Hobbit // Sam, Loyal Attendant', sanitized: 'frodo-adventurous-hobbit-sam-loyal-attendant', num_decks: 5, rank: 1 }] }] } } };
   assert.deepEqual(parseTopCommanders(top), [{ name: 'Frodo, Adventurous Hobbit // Sam, Loyal Attendant', slug: 'frodo-adventurous-hobbit-sam-loyal-attendant', decks: 5, rank: 1 }]);
+});
+
+test('parseCardPage reads similar cards, commanders and what the card is played with', () => {
+  // Trimmed from json.edhrec.com/pages/cards/sol-ring.json (2026-12-06)
+  const page = {
+    similar: ['Mana Vault', 'Grim Monolith'],
+    container: { json_dict: {
+      card: { name: 'Sol Ring', num_decks: 8978336, potential_decks: 10777823, salt: 1.59 },
+      cardlists: [
+        { header: 'Top Commanders', tag: 'topcommanders', cardviews: [{ name: 'Whtz, the Bibliophile', num_decks: 6002, potential_decks: 8319 }] },
+        { header: 'New Cards', tag: 'newcards', cardviews: [{ name: 'One, Borg Evolved', lift: 1.11, num_decks: 7729, potential_decks: 128068 }] },
+        { header: 'Top Cards', tag: 'topcards', cardviews: [{ name: 'Swords to Plowshares', lift: 1.07, num_decks: 2763135, potential_decks: 4217870 }] },
+        { header: 'Creatures', tag: 'creatures', cardviews: [{ name: 'Birds of Paradise', lift: 1.09, num_decks: 1225525, potential_decks: 3910797 }, { name: 'Swords to Plowshares', lift: 9, num_decks: 1, potential_decks: 1 }] },
+      ],
+    } },
+  };
+  const card = parseCardPage(page);
+  assert.equal(card.name, 'Sol Ring');
+  assert.ok(Math.abs(card.inclusion - 0.833) < 0.001);
+  assert.deepEqual(card.similar, ['Mana Vault', 'Grim Monolith']);
+  assert.deepEqual(card.commanders.map((c) => c.name), ['Whtz, the Bibliophile']);
+  // New cards are left out, a card's first listing wins, highest lift first
+  assert.deepEqual(card.playedWith.map((c) => c.name), ['Birds of Paradise', 'Swords to Plowshares']);
+  assert.equal(card.playedWith[1].list, 'Top Cards');
+  assert.deepEqual(parseCardPage({}).playedWith, []);
 });

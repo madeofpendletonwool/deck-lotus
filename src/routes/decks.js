@@ -52,6 +52,7 @@ import {
 import { getDeckCollection, getSharedDeckCollection, getBinderFits, getDeckSummaries } from '../services/collectionService.js';
 import { getDeckCardOwnership, setDeckCardOwned, claimFreeForDeck, setDeckCardProxies, setDeckProxies } from '../services/ownershipService.js';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
+import { attachBrackets } from '../services/bracketService.js';
 
 const router = express.Router();
 
@@ -62,7 +63,7 @@ const router = express.Router();
 router.get('/', authenticate, (req, res, next) => {
   try {
     const decks = getUserDecks(req.user.id);
-    res.json({ decks });
+    res.json({ decks: attachBrackets(decks) });
   } catch (error) {
     next(error);
   }
@@ -113,7 +114,7 @@ router.get('/:id', authenticate, (req, res, next) => {
       return res.status(404).json({ error: 'Deck not found' });
     }
 
-    res.json({ deck });
+    res.json({ deck: attachBrackets(deck) });
   } catch (error) {
     next(error);
   }

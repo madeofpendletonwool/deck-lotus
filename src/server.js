@@ -33,6 +33,7 @@ import { setupLoanReminders } from './services/loanService.js';
 import priceHistoryRoutes from './routes/priceHistory.js';
 import copiesRoutes from './routes/copies.js';
 import { setupPriceHistory } from './services/priceHistoryService.js';
+import bracketRoutes from './routes/brackets.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -111,6 +112,7 @@ app.use('/api/sealed', sealedRoutes);
 app.use('/api/exchange', exchangeRoutes);
 app.use('/api/price-history', priceHistoryRoutes);
 app.use('/api/copies', copiesRoutes);
+app.use('/api/brackets', bracketRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', playLogRoutes);
 

@@ -1,5 +1,9 @@
 package com.collinpendleton.decklotus.ui
 
+import androidx.compose.material.icons.filled.Share
+
+import androidx.compose.material3.ExtendedFloatingActionButton
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -106,6 +110,8 @@ fun CollectionScreen(
     // Hoisted by the caller so the scroll position survives switching tabs.
     gridState: LazyGridState = rememberLazyGridState(),
     listState: LazyListState = rememberLazyListState(),
+    /** Cards scanned but not yet in the collection, shown on the scan button. */
+    scanCount: Int = 0,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val sets by vm.sets.collectAsStateWithLifecycle()
@@ -127,29 +133,26 @@ fun CollectionScreen(
 
     val names = remember(sets) { sets.orEmpty().associate { it.code to it.name } }
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Collection", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                s.stats?.let { st ->
-                    Text(
-                        "%,d cards · %,d unique · %s".format(st.totalCopies, st.uniqueCards, money.format(st.estimatedValue)),
-                        color = Lotus.text2, fontSize = 14.sp,
-                    )
-                }
-            }
+    val scanner = LocalScanner.current
+    val gridFab by remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }
+    val listFab by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    LotusScaffold(
+        title = "Collection",
+        subtitle = s.stats?.let { st -> "%,d cards · %,d unique · %s".format(st.totalCopies, st.uniqueCards, money.format(st.estimatedValue)) },
+        actions = {
             IconButton(onClick = { nav.push(Route.CardSearch()) }) {
-                Icon(Icons.Default.Add, "Add a card by name", tint = Lotus.text2)
+                Icon(Icons.Default.Add, "Add a card by name", tint = Lotus.text)
             }
             IconButton(onClick = { vm.setGrid(!s.grid) }) {
-                Icon(if (s.grid) LotusIcons.List else LotusIcons.Grid, if (s.grid) "Show as list" else "Show as grid", tint = Lotus.text2)
+                Icon(if (s.grid) LotusIcons.List else LotusIcons.Grid, if (s.grid) "Show as list" else "Show as grid", tint = Lotus.text)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text2) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2) {
-                    DropdownMenuItem(text = { Text("Sets") }, onClick = { menu = false; nav.push(Route.Sets()) })
-                    DropdownMenuItem(text = { Text("Storage locations") }, onClick = { menu = false; nav.push(Route.Locations()) })
-                    DropdownMenuItem(text = { Text("Share collection as text") }, enabled = s.cards.isNotEmpty() || s.narrowed, onClick = {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2, shape = RoundedCornerShape(14.dp)) {
+                    DropdownMenuItem(text = { Text("Scan cards") }, leadingIcon = { Icon(LotusIcons.Scan, null) }, onClick = { menu = false; scanner.open() })
+                    DropdownMenuItem(text = { Text("Sets") }, leadingIcon = { Icon(LotusIcons.Sets, null) }, onClick = { menu = false; nav.push(Route.Sets()) })
+                    DropdownMenuItem(text = { Text("Storage locations") }, leadingIcon = { Icon(LotusIcons.Box, null) }, onClick = { menu = false; nav.push(Route.Locations()) })
+                    DropdownMenuItem(text = { Text("Share collection as text") }, leadingIcon = { Icon(Icons.Default.Share, null) }, enabled = s.cards.isNotEmpty() || s.narrowed, onClick = {
                         menu = false
                         scope.launch {
                             try {
@@ -169,27 +172,37 @@ fun CollectionScreen(
                     })
                 }
             }
-        }
-
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = s.query, onValueChange = vm::setQuery, singleLine = true,
-                placeholder = { Text("Search your cards") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (s.query.isNotEmpty()) IconButton(onClick = { vm.setQuery("") }) { Icon(Icons.Default.Clear, "Clear search") } },
-                modifier = Modifier.weight(1f),
+        },
+        floatingActionButton = {
+            // The scanner lives here: it's how cards get into the collection
+            ExtendedFloatingActionButton(
+                onClick = { scanner.open() },
+                expanded = if (s.grid) gridFab else listFab,
+                icon = {
+                    BadgedBox(badge = { if (scanCount > 0) Badge(containerColor = Lotus.text, contentColor = Lotus.bg) { Text("$scanCount") } }) {
+                        Icon(LotusIcons.Scan, null)
+                    }
+                },
+                text = { Text("Scan cards") },
+                containerColor = Lotus.gold, contentColor = Lotus.onGold,
+                shape = RoundedCornerShape(18.dp),
             )
-            IconButton(onClick = { filtersOpen = true; vm.loadSets() }, modifier = Modifier.padding(start = 4.dp)) {
-                BadgedBox(badge = { if (!s.filters.isEmpty) Badge(containerColor = Lotus.gold, contentColor = Color.Black) { Text("${s.filters.activeCount}") } }) {
-                    Icon(LotusIcons.Filter, "Filters", tint = if (s.filters.isEmpty) Lotus.text2 else Lotus.gold)
+        },
+    ) {
+        SearchField(
+            s.query, vm::setQuery, "Search your cards",
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            trailing = {
+                IconButton(onClick = { filtersOpen = true; vm.loadSets() }) {
+                    BadgedBox(badge = { if (!s.filters.isEmpty) Badge(containerColor = Lotus.gold, contentColor = Lotus.onGold) { Text("${s.filters.activeCount}") } }) {
+                        Icon(LotusIcons.Filter, "Filters", tint = if (s.filters.isEmpty) Lotus.text2 else Lotus.gold)
+                    }
                 }
-            }
-        }
+            },
+        )
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-            items(CollectionSort.entries) { sort ->
-                FilterChip(selected = s.sort == sort, onClick = { vm.setSort(sort) }, label = { Text(sort.label) })
-            }
+        ChipRow {
+            items(CollectionSort.entries) { sort -> LotusChip(s.sort == sort, sort.label, { vm.setSort(sort) }, leading = if (s.sort == sort) LotusIcons.Sort else null) }
         }
 
         if (!s.filters.isEmpty) ActiveFilters(s.filters, names, vm::setFilters)
@@ -197,7 +210,7 @@ fun CollectionScreen(
         if (s.narrowed && !s.loading) {
             Text(
                 if (s.totalCards == 1) "1 card matches" else "%,d cards match".format(s.totalCards),
-                color = Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 6.dp),
+                color = Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 8.dp),
             )
         }
 
@@ -208,37 +221,31 @@ fun CollectionScreen(
             )
         }
 
-        s.error?.let {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { vm.reload() }) { Text("Retry") }
-            }
-        }
+        s.error?.let { InlineError(it, onRetry = { vm.reload() }, modifier = Modifier.padding(top = 6.dp)) }
 
-        PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.reload(pullToRefresh = true) }, modifier = Modifier.fillMaxSize().padding(top = 6.dp)) {
+        PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.reload(pullToRefresh = true) }, modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
             val open = { card: InventoryCard -> nav.openCard(card.cardId, card.printings.firstOrNull()?.printingId ?: 0, card.name) }
             when {
-                s.cards.isEmpty() && s.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                s.cards.isEmpty() && s.error == null -> EmptyCollection(s.query, !s.filters.isEmpty, onClearFilters = { vm.setFilters(CollectionFilters()) })
+                s.cards.isEmpty() && s.loading -> if (s.grid) SkeletonGrid() else SkeletonList()
+                s.cards.isEmpty() && s.error == null -> EmptyCollection(s.query, !s.filters.isEmpty, onClearFilters = { vm.setFilters(CollectionFilters()) }, onScan = { scanner.open() }, onAdd = { nav.push(Route.CardSearch()) })
                 s.grid -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 104.dp),
                     state = gridState,
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(s.cards.size, key = { s.cards[it].cardId }) { i -> CardTile(s.cards[i], showValue = s.sort == CollectionSort.VALUE) { open(s.cards[i]) } }
                     if (s.loading) item(span = { GridItemSpan(maxLineSpan) }) { LoadingMore() }
                 }
-                else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(s.cards, key = { it.cardId }) { card -> CollectionRow(card) { open(card) } }
                     if (s.loading) item { LoadingMore() }
                 }
             }
         }
     }
-
     if (filtersOpen) {
         ModalBottomSheet(
             onDismissRequest = { filtersOpen = false },
@@ -255,25 +262,34 @@ fun CollectionScreen(
 
 @Composable
 private fun LoadingMore() {
-    Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+    Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp) }
 }
 
 @Composable
-private fun EmptyCollection(query: String, filtered: Boolean, onClearFilters: () -> Unit) {
+private fun EmptyCollection(query: String, filtered: Boolean, onClearFilters: () -> Unit, onScan: () -> Unit, onAdd: () -> Unit) {
     // In a list, or pull-to-refresh has nothing to pull when the collection is empty
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Column(Modifier.fillParentMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    when {
-                        filtered && query.isNotBlank() -> "None of your cards match \"$query\" with these filters."
-                        filtered -> "None of your cards match these filters."
-                        query.isNotBlank() -> "None of your cards match \"$query\"."
-                        else -> "Nothing here yet. Scan some cards, or tap + to add one by name."
-                    },
-                    color = Lotus.muted, fontSize = 15.sp, textAlign = TextAlign.Center,
-                )
+            val empty = !filtered && query.isBlank()
+            EmptyState(
+                title = when {
+                    filtered && query.isNotBlank() -> "No match for \"$query\" with these filters"
+                    filtered -> "No cards match these filters"
+                    query.isNotBlank() -> "No cards match \"$query\""
+                    else -> "Your collection is empty"
+                },
+                message = if (empty) "Lay your cards under the camera and they're added as you go, or add one by name." else null,
+                icon = if (empty) LotusIcons.Scan else Icons.Default.Search,
+                modifier = Modifier.fillParentMaxSize(),
+            ) {
                 if (filtered) TextButton(onClick = onClearFilters) { Text("Clear filters") }
+                if (empty) {
+                    Button(onClick = onScan) {
+                        Icon(LotusIcons.Scan, null, Modifier.size(18.dp))
+                        Text("Scan cards", modifier = Modifier.padding(start = 8.dp))
+                    }
+                    TextButton(onClick = onAdd) { Text("Add a card by name") }
+                }
             }
         }
     }
@@ -343,36 +359,32 @@ private fun FilterSheet(
             }
             item {
                 SectionLabel("Type")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TYPES.forEach { t ->
-                        FilterChip(selected = filters.type == t, onClick = { onChange(filters.copy(type = if (filters.type == t) null else t)) }, label = { Text(t) })
+                        LotusChip(filters.type == t, t, { onChange(filters.copy(type = if (filters.type == t) null else t)) })
                     }
                 }
             }
             item {
                 SectionLabel("Finish")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FinishFilter.entries.forEach { f ->
-                        FilterChip(selected = filters.finish == f, onClick = { onChange(filters.copy(finish = f)) }, label = { Text(f.label) })
+                        LotusChip(filters.finish == f, f.label, { onChange(filters.copy(finish = f)) })
                     }
                 }
             }
             item {
                 SectionLabel("Decks")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AvailabilityFilter.entries.forEach { a ->
-                        FilterChip(selected = filters.availability == a, onClick = { onChange(filters.copy(availability = a)) }, label = { Text(a.label) })
+                        LotusChip(filters.availability == a, a.label, { onChange(filters.copy(availability = a)) })
                     }
                 }
             }
             item {
                 SectionLabel("Sets", if (filters.sets.isEmpty()) "Cards you own a copy of from these sets" else "${filters.sets.size} picked")
                 if ((sets?.size ?: 0) > 8) {
-                    OutlinedTextField(
-                        value = setQuery, onValueChange = { setQuery = it }, singleLine = true,
-                        placeholder = { Text("Find a set") }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                    )
+                    SearchField(setQuery, { setQuery = it }, "Find a set", Modifier.padding(bottom = 6.dp))
                 }
                 if (sets == null) Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp)) }
             }
@@ -389,7 +401,7 @@ private fun FilterSheet(
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Color.Black), modifier = Modifier.padding(12.dp))
+                    Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = Lotus.gold, checkmarkColor = Lotus.onGold), modifier = Modifier.padding(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(set.name, color = Lotus.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(set.code.uppercase(), set.releaseDate?.take(4)).joinToString(" · "), color = Lotus.muted, fontSize = 12.sp)
@@ -424,19 +436,19 @@ private fun SectionLabel(title: String, hint: String? = null) {
 
 @Composable
 private fun CardTile(card: InventoryCard, showValue: Boolean, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
+    Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(CARD_ASPECT)) {
-            CardImage(card.imageUrl, card.name, Modifier.fillMaxSize())
-            Text(
-                "×${card.totalOwned}", color = Lotus.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xD90C0D11)).padding(horizontal = 6.dp, vertical = 2.dp),
+            CardImage(card.imageUrl, card.name, Modifier.fillMaxSize(), corner = 10)
+            if (card.totalOwned > 1) Text(
+                "×${card.totalOwned}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xCC0C0D11)).padding(horizontal = 7.dp, vertical = 2.dp),
             )
             card.printings.map { it.finish }.firstOrNull { it != "nonfoil" }?.let { finish ->
-                FinishTag(finish, Modifier.align(Alignment.TopStart).padding(4.dp))
+                FinishTag(finish, Modifier.align(Alignment.TopStart).padding(5.dp))
             }
         }
-        Text(card.name, color = Lotus.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
+        Text(card.name, color = Lotus.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
         Text(
             if (card.totalValue > 0) shortMoney(card.totalValue) else "—",
             color = if (showValue && card.totalValue > 0) Lotus.gold else Lotus.muted, fontSize = 11.sp,
@@ -448,10 +460,10 @@ private fun CardTile(card: InventoryCard, showValue: Boolean, onClick: () -> Uni
 @Composable
 private fun CollectionRow(card: InventoryCard, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        CardImage(card.imageUrl, "", Modifier.width(40.dp).aspectRatio(CARD_ASPECT))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        CardThumb(card.imageUrl, 44.dp)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(card.name, color = Lotus.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(card.name, color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 card.printings.map { it.finish }.firstOrNull { it != "nonfoil" }?.let { FinishTag(it, Modifier.padding(start = 6.dp)) }
             }
             val sets = card.printings.map { it.setCode.uppercase() }.distinct()
@@ -464,7 +476,7 @@ private fun CollectionRow(card: InventoryCard, onClick: () -> Unit) {
             Text("×${card.totalOwned}", color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 listOfNotNull(card.totalValue.takeIf { it > 0 }?.let(::shortMoney), card.totalInDecks.takeIf { it > 0 }?.let { "$it in decks" }).joinToString(" · "),
-                color = Lotus.muted, fontSize = 11.sp,
+                color = Lotus.muted, fontSize = 11.sp, maxLines = 1,
             )
         }
     }

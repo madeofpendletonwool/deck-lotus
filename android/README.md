@@ -14,10 +14,25 @@ are in the app too, with a page for every card.
 
 ## How the app is put together
 
-- **Navigation** (`ui/Nav.kt`, `ui/AppRoot.kt`): Navigation 3, with one back stack per bottom
-  tab, so leaving a tab and coming back finds you where you were. Screens are `Route` keys; a
-  screen moves around with `nav.push(...)`, `nav.openCard(id)` and `nav.back()`. Tapping the tab
-  you're on goes back to its first screen. Stacks survive the app being killed in the background.
+- **Navigation** (`ui/Nav.kt`, `ui/AppRoot.kt`): the app opens on Decks. The bottom tabs are
+  Decks, Collection, Shop and Account. Navigation 3 keeps one back stack per tab, so leaving a tab
+  and coming back finds you where you were. Screens are `Route` keys; a screen moves around with
+  `nav.push(...)`, `nav.openCard(id)` and `nav.back()`. Tapping the tab you're on goes back to its
+  first screen, and back on another tab's first screen goes to Decks. Stacks survive the app being
+  killed in the background. Pushed screens slide in from the right (280 ms) and tab switches are
+  instant. Predictive back is on (`enableOnBackInvokedCallback`), so the back gesture previews the
+  screen underneath.
+- **Scan** (`ui/ScanScreen.kt`, `ScanViewModel.kt`): not a tab. It opens full screen over whatever
+  you were on, through `LocalScanner.current.open()`. That is the Collection's "Scan cards" button,
+  its empty state and menu, and the camera button in Add cards. Back closes it. The scanner (ML Kit,
+  OpenCV and the card index) starts the first time Scan opens, not at app start (`ScanViewModel.start()`).
+- **Look** (`ui/Theme.kt`, `ui/Common.kt`): the web app's Lotus (dark) and Daylight (light) colours,
+  picked in Account (Phone, Dark or Light; kept in the `ui` preferences). Screens are built from
+  the shared pieces in `Common.kt`: `LotusScaffold` (large title that collapses on scroll, with
+  optional card-art backdrop), `SearchField`, `LotusChip`/`ChipRow`, `Segmented`, `Panel`,
+  `EmptyState`, `InlineError`, and shimmer skeletons (`SkeletonList`, `SkeletonGrid`,
+  `SkeletonPage`) in place of spinners. Lists and thumbnails use Scryfall's small images
+  (`smallImage`), which are about 13 KB each instead of 97 KB.
 - **Stores** (`data/CardStore.kt`, `data/DeckStore.kt`): one copy of each card and deck, shared by
   every screen. A screen calls `observe(id)` and collects the flow.
 - **Changes** (`data/Changes.kt`): whatever changes data on the server announces it there
@@ -36,7 +51,7 @@ are in the app too, with a page for every card.
 - **Storage locations** (`ui/LocationsScreen.kt`): from the Collection menu. Binders, boxes and
   deck boxes (one level of nesting) with their copies and value, and "Not put away"; each opens to
   the copies in it (read from `GET /api/inventory/index`), with rename and delete. With locations
-  on, the Scan tab has "Put them in", the location scanned copies go in.
+  on, the scan screen has "Put them in", the location scanned copies go in.
 - **Decks** (`ui/DecksScreen.kt`, `ui/DeckScreen.kt`, `ui/DeckStatsView.kt`): the list searches,
   sorts and filters by format, with cubes kept apart. A deck shows as a list, as pictures, as stats
   (curve, colours, types, price, legality), and as what's missing: copies to buy and copies of
@@ -48,7 +63,7 @@ are in the app too, with a page for every card.
   Card edits show at once and are saved in order per deck (`DeckStore`, `data/DeckEdits.kt`);
   removing one offers Undo. Every edit sends `Change.Deck` with the cards whose copies moved, so
   the deck list, the collection and card pages catch up.
-- **Shop** (`ui/ShopScreen.kt`, `data/ShoppingStore.kt`, `data/Shopping.kt`): the fifth tab.
+- **Shop** (`ui/ShopScreen.kt`, `data/ShoppingStore.kt`, `data/Shopping.kt`): the third tab.
   Pick decks and cubes to shop for and see every card they still need, merged (one row per card,
   with how many each deck wants), priced, and sorted by price, name, set, or the fewest store
   binders that hold everything. Cards over a price cap can be left off. Tick cards off as you find
@@ -61,8 +76,8 @@ are in the app too, with a page for every card.
   The deck menu has "Share link" (the web page's public link, `POST /api/decks/:id/share`) and
   "Sample hand" (`ui/SampleHandScreen.kt`, `data/SampleHand.kt`): seven cards from the main deck,
   London mulligans (tap cards to put on the bottom), and drawing on.
-- **Account**: switches for condition and language and for storage locations (`/api/copies/settings`),
-  and a link to the web app for what the phone doesn't do.
+- **Account**: the theme, switches for condition and language and for storage locations
+  (`/api/copies/settings`), and a link to the web app for what the phone doesn't do.
 - **Collection** (`ui/CollectionScreen.kt`, `CollectionViewModel.kt`, `data/CollectionTools.kt`):
   search, sort (including Recent, newest copies first) and filter your cards. The menu has Sets and
   "Share collection as text", one line per printing and finish (`GET /api/inventory/index`).
@@ -74,7 +89,8 @@ are in the app too, with a page for every card.
   pull them; "Put away" is the reverse. Ticks are kept on the phone per deck (`PullTicks`).
 - **Offline** (`data/OfflineCache.kt`): the collection list, deck list, decks, card pages, pull
   lists and shopping list are saved as JSON in the app's files folder after each load, one folder
-  per server and account, deleted on sign-out. With no connection the app shows the saved copy
+  per server and account, deleted on sign-out. The saved copy also shows straight away while the
+  server's is fetched, so opening the app or a deck isn't a spinner. With no connection the app shows the saved copy
   with a note saying when it was saved; searching and filtering the collection then happens on the
   phone. Nothing is queued: a change made offline fails with "Can't reach the server" and goes
   back. Decks and cards are only saved once opened, and the oldest go past 40 decks and 80 cards.
@@ -146,8 +162,9 @@ match alone gets the right card and printing. Use it before and after touching
 `CardHasher` or `Identifier.Thresholds`. Changing the hash means bumping
 `CardHasher.VERSION` and rebuilding the index.
 
-Real failures beat synthetic ones: in the app, turn on **Debug** and tap
-**Save frame** after a miss. Frames land in
+Real failures beat synthetic ones: on the scan screen, long-press the status line
+(or, in debug builds, pick **Scanner diagnostics** from the tray's menu) and tap
+**Save frame** after a miss. Release builds show no diagnostics unless you long-press. Frames land in
 `/sdcard/Android/data/com.collinpendleton.decklotus.debug/files/captures/`.
 
 ## Run it
@@ -157,5 +174,5 @@ Real failures beat synthetic ones: in the app, turn on **Debug** and tap
 ```
 
 Scanning tips: a plain mid-tone or coloured mat (not black, not white), even
-light, and the phone 20–30 cm above the cards. The **Light** button turns on
+light, and the phone 20–30 cm above the cards. The lightning button turns on
 the torch. Sleeve glare is the main thing that hurts recognition.

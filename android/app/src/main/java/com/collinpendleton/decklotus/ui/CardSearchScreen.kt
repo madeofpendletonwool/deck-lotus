@@ -50,8 +50,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun CardSearchScreen() {
     val nav = nav
-    Column(Modifier.fillMaxSize().background(Lotus.bg)) {
-        TopBar("Find a card", onBack = nav::back)
+    LotusScaffold("Find a card", onBack = nav::back) {
         CardSearch(onPick = { nav.openCard(it.id, it.printingId ?: 0) })
     }
 }
@@ -97,14 +96,7 @@ fun CardSearch(
     }
 
     Column(modifier.fillMaxSize().imePadding()) {
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            placeholder = { Text(placeholder) },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; focus.requestFocus() }) { Icon(Icons.Default.Clear, "Clear") } },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
-        )
+        SearchField(query, { query = it }, placeholder, Modifier.padding(horizontal = 16.dp), focusRequester = focus, words = true)
         Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             if (searching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Lotus.gold, trackColor = Lotus.surface2)
         }
@@ -130,7 +122,7 @@ fun CardSearch(
 @Composable
 private fun SearchHitRow(hit: CardSearchHit, note: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        CardImage(hit.imageUrl, "", Modifier.width(40.dp).aspectRatio(CARD_ASPECT), corner = 4)
+        CardImage(hit.imageUrl, "", Modifier.width(40.dp).aspectRatio(CARD_ASPECT), corner = 4, small = true)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(hit.name, color = Lotus.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

@@ -126,7 +126,7 @@ fun CopiesSheet(
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             item(key = "head") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CardImage(copy.imageUrl, cardName, Modifier.width(56.dp).aspectRatio(CARD_ASPECT), corner = 5)
+                    CardImage(copy.imageUrl, cardName, Modifier.width(56.dp).aspectRatio(CARD_ASPECT), corner = 5, small = true)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(cardName, color = Lotus.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically) {

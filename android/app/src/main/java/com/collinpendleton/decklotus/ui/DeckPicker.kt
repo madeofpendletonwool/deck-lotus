@@ -99,11 +99,7 @@ fun DeckPickerSheet(
 
             if (!decks.isNullOrEmpty()) {
                 Text("Board", color = Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BOARD_CHOICES.forEach { (value, label) ->
-                        FilterChip(selected = board == value, onClick = { board = value }, label = { Text(label) })
-                    }
-                }
+                Segmented(BOARD_CHOICES, board, { board = it })
                 Row(
                     Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(8.dp)).clickable { alsoCollection = !alsoCollection }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -118,7 +114,7 @@ fun DeckPickerSheet(
                     }
                     Switch(
                         checked = alsoCollection, onCheckedChange = { alsoCollection = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Lotus.gold, checkedThumbColor = Color.Black),
+                        colors = SwitchDefaults.colors(checkedTrackColor = Lotus.gold, checkedThumbColor = Lotus.onGold),
                     )
                 }
                 Button(
@@ -207,7 +203,7 @@ fun AddToDeckSheet(cardId: Int, cardName: String, printingId: Int, printingLabel
             }
             if (decks.isNotEmpty()) {
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BOARD_CHOICES.forEach { (value, label) -> FilterChip(selected = board == value, onClick = { board = value }, label = { Text(label) }) }
+                    Segmented(BOARD_CHOICES, board, { board = it })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Copies", color = Lotus.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
@@ -257,7 +253,7 @@ fun SwitchRow(label: String, checked: Boolean, hint: String? = null, enabled: Bo
         }
         Switch(
             checked = checked, onCheckedChange = onChange, enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = Lotus.gold, checkedThumbColor = Color.Black),
+            colors = SwitchDefaults.colors(checkedTrackColor = Lotus.gold, checkedThumbColor = Lotus.onGold),
         )
     }
 }

@@ -1,5 +1,17 @@
 package com.collinpendleton.decklotus.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.ui.draw.shadow
+
+import androidx.compose.ui.geometry.Offset
+
+import androidx.compose.ui.graphics.Color
+
+import androidx.compose.ui.graphics.Brush
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,22 +70,25 @@ fun LoginScreen(
     val passwordFocus = remember { FocusRequester() }
     fun submit() { if (!state.busy) onSignIn(server, username, password, allowSelfSigned) }
 
+    val glow = Lotus.goldSoft
     Column(
-        Modifier.fillMaxSize().background(Lotus.bg).systemBarsPadding().imePadding()
+        Modifier.fillMaxSize().background(Lotus.bg)
+            .background(Brush.radialGradient(listOf(glow, Color.Transparent), center = Offset(540f, 0f), radius = 1400f))
+            .systemBarsPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(72.dp))
-        Spacer(Modifier.height(16.dp))
-        Text("Deck Lotus", color = Lotus.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-        Text("Sign in to your server", color = Lotus.text2, fontSize = 15.sp)
-        Spacer(Modifier.height(28.dp))
+        Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(84.dp).shadow(24.dp, RoundedCornerShape(24.dp), ambientColor = Lotus.gold, spotColor = Lotus.gold).clip(RoundedCornerShape(24.dp)))
+        Spacer(Modifier.height(20.dp))
+        Text("Deck Lotus", color = Lotus.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp)
+        Text("Sign in to your server", color = Lotus.text2, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(32.dp))
 
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
                 value = server, onValueChange = { server = it },
-                label = { Text("Server") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Server") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 // Self-hosted servers on a home network are often plain http; allowed, but said out loud.
                 supportingText = if (server.trim().startsWith("http://")) {
@@ -82,13 +97,13 @@ fun LoginScreen(
             )
             OutlinedTextField(
                 value = username, onValueChange = { username = it },
-                label = { Text("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
             )
             OutlinedTextField(
                 value = password, onValueChange = { password = it },
-                label = { Text("Password") }, singleLine = true,
+                label = { Text("Password") }, singleLine = true, shape = RoundedCornerShape(16.dp),
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
@@ -97,13 +112,13 @@ fun LoginScreen(
             // Self-hosted servers often use a self-signed certificate the phone doesn't trust.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = allowSelfSigned, onCheckedChange = { allowSelfSigned = it })
-                Text("Trust this server's certificate (self-signed)", color = Lotus.text2, fontSize = 13.sp)
+                Text("Trust this server's certificate (self-signed)", color = Lotus.text2, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
             if (allowSelfSigned && !server.trim().startsWith("http://")) {
                 Text("Any certificate is accepted for the login and API requests, so the server's authenticity isn't verified. Only on servers you control.", color = Lotus.gold, fontSize = 13.sp)
             }
             state.error?.let { Text(it, color = Lotus.danger, fontSize = 14.sp) }
-            Button(onClick = ::submit, enabled = !state.busy, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Button(onClick = ::submit, enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(54.dp), shape = RoundedCornerShape(18.dp)) {
                 if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Text("Sign in", fontSize = 16.sp)
             }

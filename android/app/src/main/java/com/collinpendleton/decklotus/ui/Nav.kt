@@ -9,7 +9,6 @@ import kotlinx.serialization.Serializable
 /** The screens. Each tab has its own back stack of these, starting at the tab's root. */
 @Serializable
 sealed interface Route : NavKey {
-    @Serializable data object Scan : Route
     @Serializable data object Collection : Route
     @Serializable data object Decks : Route
     @Serializable data object Shop : Route
@@ -101,3 +100,10 @@ fun interface Tabs {
 }
 
 val LocalTabs = staticCompositionLocalOf<Tabs> { error("No Tabs provided") }
+
+/** Opens the card scanner over the whole app. */
+fun interface Scanner {
+    fun open()
+}
+
+val LocalScanner = staticCompositionLocalOf<Scanner> { error("No Scanner provided") }

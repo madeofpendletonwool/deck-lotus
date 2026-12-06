@@ -18,11 +18,16 @@ import java.util.concurrent.TimeUnit
  * into rules text or the table.
  */
 class CardOcr {
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    @Volatile private var warmed = false
 
-    init {
-        // ML Kit loads its model on the first call (~1 s). Pay that at launch,
-        // not on the first card.
+    /**
+     * ML Kit loads its model on the first call (~1 s). The scanner pays that as it opens, not on
+     * the first card, and not at app launch either.
+     */
+    fun warmUp() {
+        if (warmed) return
+        warmed = true
         Thread {
             recognize(Bitmap.createBitmap(128, 32, Bitmap.Config.ARGB_8888))
         }.apply { isDaemon = true }.start()
@@ -58,7 +63,7 @@ class CardOcr {
         emptyList()
     }
 
-    fun close() = recognizer.close()
+    fun close() { if (warmed) recognizer.close() }
 
     companion object {
         // x0, y0, x1, y1 as fractions of the card. Mana cost sits right of NAME.

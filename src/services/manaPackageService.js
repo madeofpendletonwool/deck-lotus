@@ -38,7 +38,13 @@ function deckRows(deckId) {
      JOIN cards c ON p.card_id = c.id
      WHERE dc.deck_id = ?`,
     [deckId]
-  );
+  ).map((r) => ({ ...r, name: sameNameFaces(r) }));
+}
+
+/** A reversible printing ("Command Tower // Command Tower") is the same card as its front: match lands by that name. */
+function sameNameFaces(row) {
+  const [front, back] = (row.name || '').split(' // ');
+  return back && front === back ? front : row.name;
 }
 
 /** Format facts the builder needs, or { applicable: false, reason }. */
@@ -285,8 +291,8 @@ export async function applyManaPackage(deckId, userId, body = {}) {
     version = createDeckVersion(deck.id, userId, `Before the ${pkg.label} mana base`, 'package');
     const landRows = (name) => db.all(
       `SELECT dc.id, dc.quantity FROM deck_cards dc JOIN printings p ON p.id = dc.printing_id JOIN cards c ON c.id = p.card_id
-       WHERE dc.deck_id = ? AND ${BOARD_SQL} = 'mainboard' AND dc.is_commander = 0 AND c.name = ? ORDER BY dc.id`,
-      [deck.id, name]
+       WHERE dc.deck_id = ? AND ${BOARD_SQL} = 'mainboard' AND dc.is_commander = 0 AND (c.name = ? OR c.name = ?) ORDER BY dc.id`,
+      [deck.id, name, `${name} // ${name}`]
     );
     // Out first: newest rows of a card go first
     for (const o of pkg.out) {

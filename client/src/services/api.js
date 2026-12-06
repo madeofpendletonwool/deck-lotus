@@ -883,6 +883,16 @@ class ApiClient {
     return this.request(`/health/decks/${deckId}/find?role=${encodeURIComponent(role)}&owned=${owned}&limit=${limit}`);
   }
 
+  /** Mana base packages per budget tier. `query`: landCount, preferOwned, swapUtility, limits (URL-encoded). */
+  async getManaPackages(deckId, query = '') {
+    return this.request(`/health/decks/${deckId}/mana-packages${query ? `?${query}` : ''}`);
+  }
+
+  /** Swap the deck's lands to a tier's package: { tier, signature, landCount, preferOwned, swapUtility, limits } */
+  async applyManaPackage(deckId, body) {
+    return this.request(`/health/decks/${deckId}/mana-packages/apply`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
   /** EDHREC's similar cards and the cards most played with one card, for this deck. */
   async getHealthRelated(deckId, cardId) {
     return this.request(`/health/decks/${deckId}/cards/${cardId}/related`);

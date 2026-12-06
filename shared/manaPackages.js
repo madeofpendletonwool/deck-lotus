@@ -745,6 +745,7 @@ export function buildManaPackages(input) {
     landCount,
     // Lands added or cut beyond the current count change the deck's size: cut or add that many spells
     sizeChange: landCount - currentReal,
+    deckSize: main.reduce((s, c) => s + qtyOf(c), 0),
     options: { landCount: options.landCount === 'karsten' ? 'karsten' : 'current', preferOwned: !!options.preferOwned, swapUtility: !!options.swapUtility },
     poolSize: pool.length,
     evaluated: memo.size,

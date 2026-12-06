@@ -24,6 +24,8 @@ import { analyzeDeck, summarizeAnalysis } from '../../shared/deckHealth.js';
 import { healthRoles, HEALTH_ROLES } from '../../shared/healthRoles.js';
 import { resolveRules, isCubeFormat, isBasicLand } from '../../shared/formats.js';
 import { deckIdentity, allowedIn, fitsIdentity } from '../../shared/collection.js';
+import { hasBrackets } from '../../shared/brackets.js';
+import { attachBrackets } from './bracketService.js';
 
 const REPORT_VERSION = 2; // Bump when the report changes shape or scoring, so cached reports are redone
 const POOL_LIMIT = 8000;
@@ -51,7 +53,9 @@ export function deckSignature(deck, rows) {
     .sort()
     .join('|');
   const settings = typeof deck.settings === 'string' ? deck.settings : JSON.stringify(deck.settings || {});
-  return createHash('sha1').update(`v${REPORT_VERSION}#${deck.format || ''}#${settings}#${main}`).digest('hex');
+  // The bracket bounds the power score, so picking one by hand (or a new estimate) redoes the report
+  const bracket = bracketFor(deck)?.bracket ?? '';
+  return createHash('sha1').update(`v${REPORT_VERSION}#${deck.format || ''}#${settings}#${main}#b${bracket}`).digest('hex');
 }
 
 /** EDHREC data for a deck's commanders: { map, meta } (map null when there's none). */
@@ -95,12 +99,20 @@ function combosFor(rows, rules, colors) {
 }
 
 /**
- * Commander bracket estimate for the power score. The bracket work (shared/brackets.js on
- * feature/deck-bracket) plugs in here: return { bracket: 1-5, ... } and powerLevel() keeps its
- * score inside that bracket's band. Null until then.
+ * The deck's Commander bracket (the one picked by hand, else the estimate; see bracketService.js),
+ * or null. Power level stays inside that bracket's band. A stale estimate is worked out again
+ * locally, never over the network.
  */
-function bracketFor(/* deck, rows, combos */) {
-  return null;
+function bracketFor(deck) {
+  if (!deck?.id || !hasBrackets(deck.format)) return null;
+  try {
+    const holder = { id: deck.id, format: deck.format };
+    attachBrackets(holder);
+    return holder.bracket?.effective ? { bracket: holder.bracket.effective } : null;
+  } catch (error) {
+    console.error(`Bracket for deck ${deck.id} failed:`, error.message);
+    return null;
+  }
 }
 
 async function compute(deck, rows, { network = true } = {}) {
@@ -108,7 +120,7 @@ async function compute(deck, rows, { network = true } = {}) {
   const ident = deckIdentity(rows, rules);
   const edhrec = await edhrecFor(rules, rows, { network });
   const combos = combosFor(rows, rules, ident.colors);
-  const bracket = bracketFor(deck, rows, combos);
+  const bracket = bracketFor(deck);
   return analyzeDeck(deck, rows, { edhrec: edhrec.map, edhrecMeta: edhrec.meta, combos, bracket, seed: 1 });
 }
 
@@ -161,7 +173,10 @@ const backgroundJobs = new Set();
 export function getHealthSummaries(userId, { background = true, limit = 25 } = {}) {
   const rows = db.all(
     `SELECT d.id, d.format, d.updated_at, dh.summary, dh.computed_at,
-            CASE WHEN dh.deck_id IS NULL THEN 1 WHEN d.updated_at > dh.computed_at THEN 1 ELSE 0 END AS stale
+            CASE WHEN dh.deck_id IS NULL THEN 1 WHEN d.updated_at > dh.computed_at THEN 1
+                 -- A bracket picked by hand since bounds the power score differently
+                 WHEN EXISTS (SELECT 1 FROM deck_brackets b WHERE b.deck_id = d.id AND b.chosen_at > dh.computed_at) THEN 1
+                 ELSE 0 END AS stale
      FROM decks d LEFT JOIN deck_health dh ON dh.deck_id = d.id
      WHERE d.user_id = ?`,
     [userId]

@@ -221,7 +221,7 @@ export function deckHealth(cards, options = {}) {
  * @param ctx.edhrec     Map card name → { synergy, inclusion } (the commander's EDHREC page), or null
  * @param ctx.edhrecMeta { slug, url, decks, error } for display
  * @param ctx.combos     complete combos in the deck: [{ id, cards: [names], produces, bracket }]
- * @param ctx.bracket    Commander bracket estimate from shared/brackets.js once it lands, or null.
+ * @param ctx.bracket    the deck's Commander bracket ({ bracket: 1-5 }, see bracketService.js), or null.
  *                       See powerLevel() for how it's used.
  * @param ctx.seed       commander simulation seed (default 1)
  */

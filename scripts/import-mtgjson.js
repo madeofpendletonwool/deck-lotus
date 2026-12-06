@@ -131,6 +131,28 @@ async function decompressBz2(source, dest) {
 }
 
 /**
+ * Commander Game Changers: MTGJSON's cards.isGameChanger, kept in cards.is_game_changer for the
+ * bracket estimate (src/services/bracketService.js). Both columns may be missing (an older MTGJSON
+ * file, or a database from before migration 038), and then this does nothing.
+ */
+function markGameChangers(srcDb, targetDb) {
+  try {
+    const srcColumns = new Set(srcDb.prepare(`PRAGMA table_info(cards)`).all().map((c) => c.name));
+    const ourColumns = new Set(targetDb.prepare(`PRAGMA table_info(cards)`).all().map((c) => c.name));
+    if (!srcColumns.has('isGameChanger') || !ourColumns.has('is_game_changer')) return;
+    const names = srcDb.prepare(`SELECT DISTINCT name FROM cards WHERE isGameChanger = 1`).all().map((r) => r.name);
+    const mark = targetDb.prepare(`UPDATE cards SET is_game_changer = 1 WHERE name = ?`);
+    targetDb.transaction(() => {
+      targetDb.prepare(`UPDATE cards SET is_game_changer = 0 WHERE is_game_changer != 0`).run();
+      for (const name of names) mark.run(name);
+    })();
+    console.log(`✓ Marked ${names.length} Game Changers`);
+  } catch (error) {
+    console.warn(`Could not mark Game Changers: ${error.message}`);
+  }
+}
+
+/**
  * Import cards from MTGJSON database
  */
 async function importCards(sourceDb, targetDb) {
@@ -287,6 +309,7 @@ async function importCards(sourceDb, targetDb) {
   const uniqueCards = mergeCardRows(sourceCards);
   insertMany(uniqueCards);
   console.log(`✓ Imported ${uniqueCards.length} unique cards`);
+  markGameChangers(srcDb, targetDb);
   summary.cards = uniqueCards.length;
 
   // Import printings

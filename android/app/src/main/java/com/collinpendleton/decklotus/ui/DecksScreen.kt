@@ -93,6 +93,7 @@ fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
     LotusScaffold(
         title = if (cubes) "Cubes" else "Decks",
         subtitle = subtitle,
+        actions = { CounterButton() },
         floatingActionButton = {
             if (s.decks.isNotEmpty()) ExtendedFloatingActionButton(
                 onClick = { nav.push(Route.DeckForm(cube = cubes)) },
@@ -160,6 +161,26 @@ fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
                 }
             }
         }
+    }
+}
+
+/** Opens the life counter; says so when a game is waiting. */
+@Composable
+private fun CounterButton() {
+    val table = appDeps().table
+    val st by table.state.collectAsStateWithLifecycle()
+    val live = st.table?.game?.let { !it.over } == true
+    Row(
+        Modifier.padding(end = 8.dp).height(36.dp).clip(RoundedCornerShape(18.dp))
+            .background(if (live) Lotus.gold else Lotus.goldSoft)
+            .clickable { table.show() }.padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(LotusIcons.Heart, null, tint = if (live) Lotus.onGold else Lotus.gold, modifier = Modifier.size(18.dp))
+        Text(
+            if (live) "Back to game" else "Life counter", color = if (live) Lotus.onGold else Lotus.gold,
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 6.dp),
+        )
     }
 }
 

@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -170,6 +171,7 @@ data class PanelModel(
     val timeout: Boolean,
     val paused: Boolean,
     val firstPicked: Boolean,
+    val team: Boolean,
 )
 
 fun panelModels(table: Table): List<PanelModel> {
@@ -189,7 +191,7 @@ fun panelModels(table: Table): List<PanelModel> {
             commander = g.commander, poisonOut = g.poisonOut,
             canRevive = !p.alive && before?.players?.getOrNull(i)?.alive == true,
             turnStartedAt = g.turnStartedAt, clock = g.clock, chessMs = g.chessMs, timeout = g.timeout,
-            paused = table.pausedAt != null, firstPicked = g.round > 0,
+            paused = table.pausedAt != null, firstPicked = g.round > 0, team = g.teamSize > 1,
         )
     }
 }
@@ -410,6 +412,7 @@ private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boole
             if (m.monarch) Badge(TI.MonarchOn, "Monarch", Color(0xFFFFD36B))
             if (m.initiative) Badge(TI.InitiativeOn, "Initiative", Color(0xFFFFB38A))
             if (m.archenemy) Badge(TI.Archenemy, "Archenemy", Color(0xFFFF8A80))
+            if (m.team) Badge(TI.Team, "Team", Color.White)
             Column(
                 // Two players: the hub sits mid-edge, so the name keeps to its half
                 (if (sideways) Modifier.weight(1f) else Modifier.widthIn(max = nameMax))
@@ -542,12 +545,13 @@ private fun LifeNumber(m: PanelModel, modifier: Modifier, w: Dp, h: Dp, reduced:
     }
     val washColor = if ((change ?: 0) < 0) DamageRed else HealGreen
     Box(modifier, Alignment.Center) {
-        if (wash.value > 0f) {
-            Box(
-                Modifier.size(w * 0.9f, h * 0.7f).alpha(wash.value * 0.55f)
-                    .background(Brush.radialGradient(listOf(washColor, Color.Transparent))),
-            )
-        }
+        // Read in the draw phase only, so the glow fading out redraws without recomposing
+        Box(
+            Modifier.size(w * 0.9f, h * 0.7f).drawBehind {
+                val a = wash.value
+                if (a > 0f) drawRect(Brush.radialGradient(listOf(washColor, Color.Transparent)), alpha = a * 0.55f)
+            },
+        )
         val style = LifeDigits.copy(fontSize = size, lineHeight = size, color = Color.White)
         Box(Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = if (p.alive || m.over) 1f else 0.12f }) {
             if (reduced) Text("${p.life}", style = style, maxLines = 1) else RollingNumber(p.life, style)
@@ -583,7 +587,7 @@ fun RollingNumber(value: Int, style: TextStyle) {
                     transitionSpec = {
                         val dir = if (up) 1 else -1
                         (slideInVertically(tween(160)) { it * dir / 2 } + fadeIn(tween(120))) togetherWith
-                            (slideOutVertically(tween(160)) { -it * dir / 2 } + fadeOut(tween(100))) using SizeTransform(clip = false)
+                            (slideOutVertically(tween(160)) { -it * dir / 2 } + fadeOut(tween(100))) using SizeTransform(clip = false) { _, _ -> snap() }
                     },
                     label = "digit",
                 ) { c -> Text(c.toString(), style = style, maxLines = 1) }

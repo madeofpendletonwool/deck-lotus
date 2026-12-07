@@ -631,7 +631,7 @@ data class Setup(
             life = life.coerceIn(1, 999),
             seats = (seats + List(MAX_SEATS) { SeatSetup(color = it) }).take(MAX_SEATS),
             me = me?.takeIf { it in 0 until n },
-            bestOfThree = bestOfThree && n == 2,
+            bestOfThree = bestOfThree && n == 2 && format != TableFormat.TWO_HEADED,
             archenemy = archenemy?.takeIf { it in 0 until n && format != TableFormat.TWO_HEADED },
             chessMinutes = chessMinutes?.coerceIn(1, 180),
         )

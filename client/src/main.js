@@ -92,19 +92,6 @@ class App {
       return;
     }
 
-    // The life counter opens straight away, signed in or not and online or not: a game in
-    // progress must survive a reload at a table with no signal
-    if (/^\/table\/?$/.test(path)) {
-      document.getElementById('auth-page').classList.add('hidden');
-      this.showPage('table');
-      if (api.token) {
-        api.getProfile().then(() => this.showApp()).catch(() => {
-          // Offline: keep the session for logging later (a 401 already signed out)
-        });
-      }
-      return;
-    }
-
     // Check if user is already logged in
     if (api.token) {
       try {
@@ -112,14 +99,30 @@ class App {
         await api.getProfile();
         await this.showApp();
       } catch (error) {
-        api.logout();
-        this.showAuthPage();
+        // No connection at the table: a stored session still opens the life counter (the page
+        // is cached by public/table-sw.js); games it logs wait until the connection is back
+        if (error instanceof TypeError && /^\/table\/?$/.test(path)) {
+          this.showOfflineTable();
+        } else {
+          api.logout();
+          this.showAuthPage();
+        }
       } finally {
         hideLoading();
       }
     } else {
       this.showAuthPage();
     }
+  }
+
+  showOfflineTable() {
+    document.getElementById('auth-page').classList.add('hidden');
+    this.showPage('table');
+    const retry = () => {
+      window.removeEventListener('online', retry);
+      api.getProfile().then(() => this.showApp()).catch(() => window.addEventListener('online', retry));
+    };
+    window.addEventListener('online', retry);
   }
 
   showAuthPage() {

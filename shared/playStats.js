@@ -234,6 +234,7 @@ export function matchRecord(games) {
 /** "34 min", "1 h 5 min" */
 export function durationLabel(seconds) {
   if (seconds == null || !Number.isFinite(Number(seconds))) return '–';
+  if (Number(seconds) < 60) return '<1 min';
   const m = Math.round(Number(seconds) / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;

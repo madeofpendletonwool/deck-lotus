@@ -159,6 +159,7 @@ test('game length and best-of-three matches from counter games', () => {
   assert.equal(durationLabel(1800), '30 min');
   assert.equal(durationLabel(3900), '1 h 5 min');
   assert.equal(durationLabel(null), '–');
+  assert.equal(durationLabel(7), '<1 min');
   const s = deckPlayStats(games);
   assert.equal(s.fromCounter, 4);
   assert.equal(s.length.avg, 1800);

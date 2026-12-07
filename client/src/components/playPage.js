@@ -113,7 +113,7 @@ function render() {
       <td class="muted">${dateLabel(p.lastMet)}</td>
     </tr>`).join('');
 
-  const recentRows = recent.map((g) => `<li><span class="pl-badge" data-result="${g.result}">${RESULT_LABEL[g.result]}</span>
+  const recentRows = recent.map((g) => `<li><span class="pl-badge" data-result="${g.result}">${RESULT_LABEL[g.result]}</span>${g.source === 'counter' ? '<i class="ph ph-heartbeat lc-source" title="Logged by the life counter" aria-label="Logged by the life counter"></i>' : ''}
       <a href="/decks/${g.deck_id}/games" data-play-deck="${g.deck_id}">${escapeHtml(deckName.get(g.deck_id) || 'Deck')}</a>
       <span class="muted">${dateLabel(parseTime(g.played_at))} · ${g.seat ? `${ordinal(g.seat)} of ${g.players}` : `${g.players} players`}</span>
       ${(g.opponents || []).length ? `<span class="muted">vs ${g.opponents.map((o) => `${pips(o.colors)} ${escapeHtml(o.deck || o.name)}`).join(', ')}</span>` : ''}</li>`).join('');

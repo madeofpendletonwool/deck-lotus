@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   configFor, newGame, reduce, dispatch, undo, newTable, canUndo, seatOf, lossReason, summarize, nextGame, rematch,
   matchScore, seatLayout, clockTimes, randomPlayer, rollDie, flipCoin, lifeLog, durationSeconds, alivePlayers, COALESCE_MS,
+  koLine, KO_LINES, lifeHistory, lifeSeries, rollPlanarDie, currentPlane, planarCost, currentScheme, archenemyOf, shuffle,
 } from './lifeCounter.js';
 
 const T0 = Date.UTC(2026, 11, 6, 19, 0, 0);
@@ -32,7 +33,7 @@ function play(state, ...actions) {
 }
 
 test('presets set life, poison and commander damage', () => {
-  assert.deepEqual(configFor('commander'), { format: 'commander', startingLife: 40, poisonToLose: 10, commanderDamageToLose: 21, commanderDamageLosesLife: true, teamSize: 1, bestOf: 1 });
+  assert.deepEqual(configFor('commander'), { format: 'commander', startingLife: 40, poisonToLose: 10, commanderDamageToLose: 21, commanderDamageLosesLife: true, teamSize: 1, bestOf: 1, planechase: false, archenemy: false });
   const twoHg = configFor('2hg');
   assert.equal(twoHg.startingLife, 30);
   assert.equal(twoHg.poisonToLose, 15);
@@ -377,4 +378,119 @@ test('reduce never changes the state it was given', () => {
   assert.equal(JSON.stringify(g), before);
   assert.equal(reduce(g, { type: 'life', p: 'nobody', d: -1, at: T0 }), g);
   assert.equal(reduce(g, { type: 'bogus', at: T0 }), g);
+});
+
+test('knock-out lines come from the reason and stay put', () => {
+  const g = play(commanderGame(), { type: 'life', p: 'p2', d: -40 }, { type: 'counter', p: 'p3', key: 'poison', d: 10 });
+  const ana = g.players[1];
+  assert.ok(KO_LINES.life.includes(koLine(ana)));
+  assert.equal(koLine(ana), koLine(JSON.parse(JSON.stringify(ana))));
+  assert.ok(KO_LINES.poison.includes(koLine(g.players[2])));
+  assert.equal(koLine(g.players[0]), '');
+});
+
+test('life history lists the totals before each change', () => {
+  let g = play(commanderGame(), { type: 'life', p: 'p1', d: -3 }, { type: 'life', p: 'p1', d: -2 });
+  g = reduce(g, { type: 'life', p: 'p1', d: 5, at: g.startedAt + 10000 });
+  g = reduce(g, { type: 'life', p: 'p1', d: -7, at: g.startedAt + 20000 });
+  // The first two taps were a second apart, so they're one change
+  assert.deepEqual(lifeHistory(g, 'p1'), [{ from: 40, d: -5 }, { from: 35, d: 5 }, { from: 40, d: -7 }]);
+  assert.deepEqual(lifeHistory(g, 'p1', 1), [{ from: 40, d: -7 }]);
+  assert.deepEqual(lifeHistory(g, 'p2'), []);
+  const { series, end } = lifeSeries(lifeLog(g));
+  assert.deepEqual(series[0], [[0, 40], [2, 35], [10, 40], [20, 33]]);
+  assert.deepEqual(series[1], [[0, 40]]);
+  assert.equal(end, 20);
+});
+
+test('a chess clock with increments and a real timeout', () => {
+  let g = commanderGame({ clock: { mode: 'chess', budgetMs: 3 * 60000, incrementMs: 2000, timeout: true } });
+  g = reduce(g, { type: 'first', p: 'p1', at: T0 });
+  g = reduce(g, { type: 'pass', at: T0 + 30000 });
+  assert.equal(clockTimes(g, T0 + 30000).p1.remaining, 3 * 60000 - 30000 + 2000);
+  // Not out of time yet: nothing happens
+  assert.equal(reduce(g, { type: 'timeout', at: T0 + 60000 }), g);
+  g = reduce(g, { type: 'timeout', at: T0 + 30000 + 3 * 60000 });
+  assert.equal(g.players[1].out.reason, 'time');
+  assert.equal(g.active, 'p3');
+  assert.equal(clockTimes(g, T0 + 30000 + 3 * 60000).p2.remaining, 0);
+  // Without the timeout option the clock just goes negative
+  let soft = commanderGame({ clock: { mode: 'chess', budgetMs: 60000 } });
+  soft = reduce(soft, { type: 'first', p: 'p1', at: T0 });
+  assert.equal(reduce(soft, { type: 'timeout', at: T0 + 120000 }), soft);
+});
+
+test('players can swap seats', () => {
+  let g = play(commanderGame(), { type: 'swap', p: 'p1', with: 'p3' });
+  assert.deepEqual(g.players.map((p) => p.id), ['p3', 'p2', 'p1', 'p4']);
+  g = play(g, { type: 'first', p: 'p3' });
+  assert.equal(seatOf(g, 'p1'), 3);
+});
+
+test('planechase: a shuffled plane deck, planar die costs and planeswalking', () => {
+  let g = newGame({ config: configFor('commander', { planechase: true }), players: [{ name: 'A', me: true }, { name: 'B' }], planes: [11, 12, 13] }, { at: T0, rand: seq(0) });
+  assert.equal(g.planechase.deck.length, 3);
+  assert.deepEqual([...g.planechase.deck].sort(), [11, 12, 13]);
+  const first = currentPlane(g);
+  g = play(g, { type: 'first', p: 'p1' }, { type: 'planar', value: 'blank' });
+  assert.equal(planarCost(g), 1);
+  g = play(g, { type: 'planar', value: 'planeswalk' });
+  assert.notEqual(currentPlane(g), first);
+  assert.equal(g.log.at(-2).v, 1); // that roll cost one mana
+  assert.equal(g.log.at(-1).k, 'plane');
+  g = play(g, { type: 'pass' });
+  assert.equal(planarCost(g), 0);
+  g = play(g, { type: 'planeswalk' }, { type: 'planeswalk' });
+  assert.equal(currentPlane(g), first);
+  assert.ok(['planeswalk', 'chaos', 'blank'].includes(rollPlanarDie()));
+  assert.equal(rollPlanarDie(() => 0), 'planeswalk');
+  assert.equal(rollPlanarDie(() => 0.2), 'chaos');
+  // Without planechase the actions do nothing
+  const plain = commanderGame();
+  assert.equal(reduce(plain, { type: 'planar', value: 'chaos', at: T0 }), plain);
+  // A rematch reshuffles the same deck
+  assert.deepEqual([...rematch(g, { at: T0 }).planechase.deck].sort(), [11, 12, 13]);
+});
+
+test('archenemy: 40 life, schemes, and the team wins or loses together', () => {
+  const setup = {
+    config: configFor('constructed', { archenemy: true }),
+    players: [{ name: 'Boss', archenemy: true }, { name: 'Me', me: true, deck: { id: 3, name: 'Elves', colors: 'G' } }, { name: 'Ana', archenemy: true }, { name: 'Ben' }],
+    schemes: [1, 2, 3],
+  };
+  let g = newGame(setup, { at: T0 });
+  assert.equal(archenemyOf(g).name, 'Boss');
+  assert.equal(g.players[0].life, 40);
+  assert.equal(g.players[2].life, 20); // only one archenemy
+  assert.equal(g.players[2].archenemy, undefined);
+  assert.equal(currentScheme(g), null);
+  g = play(g, { type: 'scheme', ongoing: true });
+  const ongoing = currentScheme(g);
+  assert.deepEqual(g.schemes.ongoing, [ongoing]);
+  g = play(g, { type: 'abandon', card: ongoing });
+  assert.deepEqual(g.schemes.ongoing, []);
+  // A hero going out doesn't end it; the archenemy going out does, and the whole team wins
+  g = play(g, { type: 'life', p: 'p2', d: -20 });
+  assert.equal(g.result, null);
+  g = play(g, { type: 'life', p: 'p1', d: -40 });
+  assert.deepEqual(g.result.winners, ['p2', 'p3', 'p4']);
+  const s = summarize(g);
+  assert.equal(s.result, 'win');
+  assert.deepEqual(s.opponents.map((o) => o.name), ['Boss']);
+  assert.match(s.how, /Archenemy: Boss/);
+  assert.deepEqual(lifeLog(g).starts, [40, 20, 20, 20]);
+  // The archenemy wins when every hero is out
+  let h = newGame(setup, { at: T0 });
+  h = play(h, { type: 'ko', p: 'p2', reason: 'concede' }, { type: 'ko', p: 'p3', reason: 'concede' });
+  assert.equal(h.result, null);
+  h = play(h, { type: 'life', p: 'p4', d: -20 });
+  assert.equal(h.result.winner, 'p1');
+  assert.equal(summarize(h).result, 'loss');
+});
+
+test('shuffle keeps every card', () => {
+  const list = [1, 2, 3, 4, 5];
+  const out = shuffle(list, seq(0.9, 0.1, 0.5, 0.3));
+  assert.deepEqual([...out].sort(), list);
+  assert.deepEqual(list, [1, 2, 3, 4, 5]);
 });

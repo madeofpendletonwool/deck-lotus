@@ -22,6 +22,9 @@
  *     commanderDamageLosesLife: boolean, // commander damage also comes off life (it's damage)
  *     teamSize: number,              // 1; 2 in 2HG, where each player entry is a team sharing a life total
  *     bestOf: 1 | 3,
+ *     planechase?: boolean,          // a shared plane deck and the planar die (see `planechase`)
+ *     archenemy?: boolean,           // one player (archenemy: true) against everyone else, who play as
+ *                                    // a team; the archenemy starts on ARCHENEMY_LIFE and has a scheme deck
  *   },
  *   players: [{                      // in turn order clockwise round the table (index = position)
  *     id: string,                    // 'p1'.. stable for the whole match
@@ -31,6 +34,7 @@
  *     deck: { id?: number, name: string, colors: string } | null,  // id only for the user's own deck; colors WUBRG letters
  *     me: boolean,                   // the signed-in user (at most one)
  *     partner: boolean,              // two commanders: commander damage counts per commander
+ *     archenemy?: boolean,           // the archenemy (only with config.archenemy)
  *     life: number,
  *     counters: { poison, energy, experience, rad, tax, tax2, storm, ring },  // ints >= 0
  *                                    // tax/tax2: commander casts from the command zone (tax = 2 × casts)
@@ -38,7 +42,7 @@
  *     blessing: boolean,             // the city's blessing
  *     cmd: { [sourcePlayerId]: [number, number] },  // commander damage taken from each opponent's
  *                                    // first and second (partner) commander
- *     out: null | { reason: 'life' | 'commander' | 'poison' | 'concede' | 'manual',
+ *     out: null | { reason: 'life' | 'commander' | 'poison' | 'concede' | 'manual' | 'time',
  *                   auto: boolean,   // knocked out by the rules (comes back if the numbers do)
  *                   at: number, turn: number, by: string | null },  // by: commander damage source
  *   }],
@@ -51,14 +55,24 @@
  *                                    // round to the first player; 0 before the first player is picked
  *   startedAt: number, endedAt: number | null,
  *   clock: { mode: 'off' | 'turn' | 'chess', budgetMs: number,  // chess: each player's total time
- *            used: { [playerId]: ms },  // time spent on finished turns
+ *            incrementMs?: number,      // chess: time given back to a player each time they pass (blitz)
+ *            timeout?: boolean,         // chess: running out of time knocks you out ('timeout' action)
+ *            used: { [playerId]: ms },  // time spent on finished turns (less increments)
  *            since: number | null,      // when the running turn's time started (null: paused or off)
  *            paused: boolean,
  *            turnStartedAt: number | null },  // when the current turn began (turn timer)
  *   log: [{ t, p, k, d, v, s?, i? }],  // the history, oldest first (see LOG below)
- *   result: null | { winner: playerId | null, draw: boolean, how: string, manual: boolean },
+ *   result: null | { winner: playerId | null, draw: boolean, how: string, manual: boolean,
+ *                    winners?: [playerId] },  // winners: a whole side won (Archenemy's team); winner is one of them
  *                                    // how: an out reason, or for a manual end 'alt-win' | 'concede' | 'time' | 'other' | 'draw'
  *   match: null | { bestOf: 3, games: [{ n: number, id: string, winner: playerId | null }] },  // finished earlier games
+ *   planechase?: null | { deck: [cardId], pos: number,  // the shuffled plane deck (card ids from
+ *                                    // GET /api/cards/variant/planes); deck[pos] is the plane in play
+ *                  rolls: number,    // planar die rolls this turn: the next roll costs that much mana
+ *                  last: null | 'blank' | 'chaos' | 'planeswalk' },  // the last roll
+ *   schemes?: null | { deck: [cardId], pos: number,  // the archenemy's shuffled scheme deck; deck[pos] was
+ *                                    // set in motion last (-1: none yet)
+ *                ongoing: [cardId] },  // ongoing schemes still in play
  * }
  *
  * LOG entries: t = ms since startedAt, p = player id the change is about, k = kind, d = change,
@@ -66,7 +80,9 @@
  * Kinds: 'life', 'poison', 'energy', 'experience', 'rad', 'tax', 'tax2', 'storm', 'ring' (counters),
  * 'cmd' (commander damage), 'out' (d: reason), 'back' (revived), 'turn' (p: new active player,
  * v: turn number), 'monarch', 'initiative' (p: new holder or null), 'daynight' (d: 'day' | 'night' | null),
- * 'blessing' (v: true/false), 'roll' (d: result, v: sides; 2 = coin, 0 heads 1 tails), 'end' (d: how).
+ * 'blessing' (v: true/false), 'roll' (d: result, v: sides; 2 = coin, 0 heads 1 tails), 'end' (d: how),
+ * 'planar' (d: 'blank' | 'chaos' | 'planeswalk', v: mana paid), 'plane' (d: card id now in play, v: pos),
+ * 'scheme' (p: archenemy, d: card id set in motion), 'abandon' (d: card id), 'swap' (p and s swapped seats).
  * Taps on the same counter less than COALESCE_MS apart merge into one entry, so "−1 −1 −1" is "−3".
  *
  * ── TABLE (what the client stores) ─────────────────────────────────────────────────────────────
@@ -90,9 +106,17 @@
  *   { type: 'end', winner, how }              end by hand: winner a player id, or null for a draw;
  *                                             how 'alt-win' | 'concede' | 'time' | 'other' | 'draw'
  *   { type: 'reopen' }                        undo the end of the game (keeps playing)
- *   { type: 'clock', mode?, budgetMs?, op? }  op 'pause' | 'resume'; mode/budget set the clock up
+ *   { type: 'clock', mode?, budgetMs?, incrementMs?, timeout?, reset?, op? }
+ *                                             op 'pause' | 'resume'; the rest set the clock up (reset: times back to full)
  *   { type: 'player', p, patch }              rename, recolor, change deck/art/partner
  *   { type: 'roll', sides, value }            a die (sides 6, 20…) or coin (sides 2) result, for the history
+ *   { type: 'timeout' }                       the active player's chess clock ran out (clock.timeout on): out by 'time'
+ *   { type: 'swap', p, with }                 two players change seats (turn order follows the seats)
+ *   { type: 'deck', kind, cards }             kind 'planes' | 'schemes': a new shuffled deck of card ids
+ *   { type: 'planar', value }                 a planar die roll ('blank' | 'chaos' | 'planeswalk'; see rollPlanarDie)
+ *   { type: 'planeswalk' }                    move to the next plane without a roll
+ *   { type: 'scheme', ongoing }               the archenemy sets the next scheme in motion (ongoing: it stays)
+ *   { type: 'abandon', card }                 an ongoing scheme is abandoned
  *
  * ── GAME SUMMARY (what gets logged) ───────────────────────────────────────────────────────────
  * summarize(state, { format }) returns null until the game has ended and one player is `me`;
@@ -109,11 +133,13 @@
  *   played_at: string,               // ISO time the game started
  *   source: 'counter',
  *   duration_seconds: number,
- *   life_log: { v: 1, start: number, players: [name], events: [[sec, playerIndex, kind, d, v, sourceIndex?, i?]] },
+ *   life_log: { v: 1, start: number, starts?: [number],  // starts: per player, when they differ (Archenemy)
+ *               players: [name], events: [[sec, playerIndex, kind, d, v, sourceIndex?, i?]] },
  *   match_id: string | null,
  *   game_number: number | null,      // null outside a match
  *   client_ref: string,              // state.id
  * }
+ * Planechase and Archenemy don't change the shape: in Archenemy the opponents are the other side.
  */
 
 export const COUNTER_KEYS = ['poison', 'energy', 'experience', 'rad', 'tax', 'tax2', 'storm', 'ring'];
@@ -121,6 +147,7 @@ export const COALESCE_MS = 3000;
 export const UNDO_LIMIT = 40;
 export const MAX_PLAYERS = 8;
 export const LOG_LIMIT = 3000;
+export const ARCHENEMY_LIFE = 40;
 
 /** Starting points for a game. `players` is the default player count (panels; teams in 2HG). */
 export const PRESETS = {
@@ -132,6 +159,20 @@ export const PRESETS = {
   custom: { label: 'Custom', startingLife: 20, poisonToLose: 10, commanderDamageToLose: 0, teamSize: 1, players: 2, logFormat: null },
 };
 
+/**
+ * Muted tones for a panel with no art, one per color of the deck's identity (C: colorless or
+ * unknown). A panel blends its identity's tones in WUBRG order (identityTones), darkened under a
+ * scrim like art would be, so a table of fallbacks still reads as one design.
+ */
+export const IDENTITY_TONES = { W: '#b8a77a', U: '#2c5a86', B: '#4a3d55', R: '#9a3b2c', G: '#2e6a45', C: '#5d6470' };
+
+/** The tones for a color identity ('WUBRG' letters, any order or case), at least one. */
+export function identityTones(colors) {
+  const set = new Set(String(colors || '').toUpperCase());
+  const tones = ['W', 'U', 'B', 'R', 'G'].filter((c) => set.has(c)).map((c) => IDENTITY_TONES[c]);
+  return tones.length ? tones : [IDENTITY_TONES.C];
+}
+
 /** High-contrast panel colors, used whatever the app theme. */
 export const PLAYER_COLORS = {
   red: '#c0392b', blue: '#2471a3', green: '#1e8449', purple: '#7d3c98',
@@ -139,9 +180,30 @@ export const PLAYER_COLORS = {
 };
 export const PLAYER_COLOR_KEYS = Object.keys(PLAYER_COLORS);
 
-const OUT_TAGS = { commander: 'commander-damage', poison: 'poison', concede: 'concede' };
+/** Clock presets: total time each and the time given back per pass. */
+export const CLOCK_PRESETS = {
+  blitz3: { label: 'Blitz 3+2', budgetMs: 3 * 60000, incrementMs: 2000 },
+  blitz5: { label: 'Blitz 5+3', budgetMs: 5 * 60000, incrementMs: 3000 },
+  rapid15: { label: 'Rapid 15+5', budgetMs: 15 * 60000, incrementMs: 5000 },
+  casual25: { label: '25 minutes', budgetMs: 25 * 60000, incrementMs: 0 },
+};
+
+/** What a knocked-out panel says, by reason (one picked per knock-out, see koLine). */
+export const KO_LINES = {
+  life: ['Buried', 'Gone to the graveyard', 'Bonked', 'Flatlined', 'Turned to dust', 'Taken out back', 'Composted'],
+  commander: ['Commandeered', 'Twenty-one and done', 'Bonked by a commander', 'Voltroned', 'Generaled'],
+  poison: ['Poisoned', 'Compleated', 'Phyrexianized', 'Went green round the gills', 'Ten too many'],
+  concede: ['Scooped', 'White flag', 'Rage-quit', 'Walked off the table', 'Gone for snacks'],
+  manual: ['Knocked out', 'Mana screwed into the void', 'Exiled', 'Milled to nothing', 'Bonked'],
+  time: ['Out of time', 'Flagged', 'Too slow', 'The clock won'],
+};
+
+/** The planar die: six faces, one planeswalk, one chaos, four blank. */
+export const PLANAR_DIE = ['planeswalk', 'chaos', 'blank', 'blank', 'blank', 'blank'];
+
+const OUT_TAGS = { commander: 'commander-damage', poison: 'poison', concede: 'concede', time: 'time' };
 const END_TAGS = { 'alt-win': 'alt-win', concede: 'concede', time: 'time' };
-const REASON_TEXT = { life: 'life', commander: 'commander damage', poison: 'poison', concede: 'conceded', manual: 'out' };
+const REASON_TEXT = { life: 'life', commander: 'commander damage', poison: 'poison', concede: 'conceded', manual: 'out', time: 'the clock' };
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const blankCounters = () => Object.fromEntries(COUNTER_KEYS.map((k) => [k, 0]));
@@ -165,7 +227,19 @@ export function configFor(format = 'commander', overrides = {}) {
     commanderDamageLosesLife: overrides.commanderDamageLosesLife !== false,
     teamSize: Math.max(1, int(overrides.teamSize, p.teamSize)),
     bestOf: Number(overrides.bestOf) === 3 ? 3 : 1,
+    planechase: !!overrides.planechase,
+    archenemy: !!overrides.archenemy,
   };
+}
+
+/** A shuffled copy (Fisher–Yates). */
+export function shuffle(list, rand = Math.random) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
 
 function freshPlayer(p, i, config) {
@@ -177,7 +251,8 @@ function freshPlayer(p, i, config) {
     deck: p.deck ? { ...(p.deck.id != null ? { id: p.deck.id } : {}), name: String(p.deck.name || ''), colors: String(p.deck.colors || '') } : null,
     me: !!p.me,
     partner: !!p.partner,
-    life: config.startingLife,
+    ...(config.archenemy && p.archenemy ? { archenemy: true } : {}),
+    life: config.archenemy && p.archenemy ? Math.max(ARCHENEMY_LIFE, config.startingLife) : config.startingLife,
     counters: blankCounters(),
     blessing: false,
     cmd: {},
@@ -186,18 +261,25 @@ function freshPlayer(p, i, config) {
 }
 
 /**
- * A new game. setup: { config (from configFor), players: [{ name, color, art, deck, me, partner }],
- * clock?: { mode, budgetMs }, matchId?, gameNumber?, match?, firstPlayer? }.
+ * A new game. setup: { config (from configFor), players: [{ name, color, art, deck, me, partner, archenemy }],
+ * clock?: { mode, budgetMs, incrementMs, timeout }, matchId?, gameNumber?, match?, firstPlayer?,
+ * planes?: [cardId], schemes?: [cardId] } (decks are shuffled here).
  */
 export function newGame(setup, { at, id, rand = Math.random } = {}) {
   const config = setup.config || configFor('commander');
   const list = (setup.players || []).slice(0, MAX_PLAYERS);
   while (list.length < 2) list.push({});
   let meSeen = false;
+  let archSeen = false;
   const players = list.map((p, i) => {
     const player = freshPlayer(p, i, config);
     if (player.me && meSeen) player.me = false;
     if (player.me) meSeen = true;
+    if (player.archenemy && archSeen) {
+      delete player.archenemy;
+      player.life = config.startingLife;
+    }
+    if (player.archenemy) archSeen = true;
     return player;
   });
   const bestOf3 = config.bestOf === 3;
@@ -216,10 +298,18 @@ export function newGame(setup, { at, id, rand = Math.random } = {}) {
     turn: 0,
     startedAt: at,
     endedAt: null,
-    clock: { mode: setup.clock?.mode || 'off', budgetMs: Math.max(60000, int(setup.clock?.budgetMs, 25 * 60000)), used: {}, since: null, paused: false, turnStartedAt: null },
+    clock: {
+      mode: setup.clock?.mode || 'off',
+      budgetMs: Math.max(60000, int(setup.clock?.budgetMs, 25 * 60000)),
+      incrementMs: Math.max(0, int(setup.clock?.incrementMs, 0)),
+      timeout: !!setup.clock?.timeout,
+      used: {}, since: null, paused: false, turnStartedAt: null,
+    },
     log: [],
     result: null,
     match: bestOf3 ? { bestOf: 3, games: clone(setup.match?.games || []) } : null,
+    planechase: config.planechase ? { deck: shuffle(setup.planes || [], rand), pos: 0, rolls: 0, last: null } : null,
+    schemes: config.archenemy && archSeen ? { deck: shuffle(setup.schemes || [], rand), pos: -1, ongoing: [] } : null,
   };
   if (setup.firstPlayer && players.some((p) => p.id === setup.firstPlayer)) return reduce(state, { type: 'first', p: setup.firstPlayer, at });
   return state;
@@ -261,6 +351,75 @@ export function worstCommanderDamage(player) {
   let worst = 0;
   for (const dmg of Object.values(player.cmd || {})) for (const x of dmg || []) worst = Math.max(worst, x || 0);
   return worst;
+}
+
+/** The archenemy, when playing Archenemy. */
+export const archenemyOf = (state) => (state.config.archenemy ? state.players.find((p) => p.archenemy) || null : null);
+
+/** Whether two players are on the same side (Archenemy's team; otherwise only a player with themself). */
+export function sameSide(state, a, b) {
+  if (a === b) return true;
+  const arch = archenemyOf(state);
+  if (!arch) return false;
+  return (a === arch.id) === (b === arch.id);
+}
+
+/** The plane in play (a card id), or null. */
+export function currentPlane(state) {
+  const pc = state.planechase;
+  return pc && pc.deck.length ? pc.deck[pc.pos % pc.deck.length] : null;
+}
+
+/** Mana the next planar die roll costs this turn (the first roll each turn is free). */
+export const planarCost = (state) => state.planechase?.rolls || 0;
+
+/** A planar die roll: 'planeswalk' | 'chaos' | 'blank'. */
+export const rollPlanarDie = (rand = Math.random) => PLANAR_DIE[Math.floor(rand() * PLANAR_DIE.length)];
+
+/** The scheme the archenemy set in motion last (a card id), or null. */
+export function currentScheme(state) {
+  const sc = state.schemes;
+  return sc && sc.pos >= 0 && sc.deck.length ? sc.deck[sc.pos % sc.deck.length] : null;
+}
+
+/** The knocked-out line a panel shows: picked from KO_LINES by the player and moment, so it stays put. */
+export function koLine(player) {
+  if (!player?.out) return '';
+  const lines = KO_LINES[player.out.reason] || KO_LINES.manual;
+  const key = `${player.id}:${player.out.at}`;
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return lines[h % lines.length];
+}
+
+/**
+ * A player's recent life changes for the history column, oldest first: [{ from, d }] where `from`
+ * is the total before the change (taps close together are one change). At most `limit`.
+ */
+export function lifeHistory(state, id, limit = 4) {
+  const out = [];
+  for (let j = state.log.length - 1; j >= 0 && out.length < limit; j--) {
+    const e = state.log[j];
+    if (e.k === 'life' && e.p === id) out.push({ from: e.v - e.d, d: e.d });
+  }
+  return out.reverse();
+}
+
+/**
+ * Life over time from a life log (lifeLog(state) or a logged game's life_log): for each player
+ * [[seconds, life], …] from the start, plus `end` (the last second). For charts.
+ */
+export function lifeSeries(log) {
+  const n = log?.players?.length || 0;
+  const starts = Array.from({ length: n }, (_, i) => log.starts?.[i] ?? log.start ?? 0);
+  const series = starts.map((v) => [[0, v]]);
+  let end = 0;
+  for (const e of log?.events || []) {
+    const [sec, pi, k, , v] = e;
+    end = Math.max(end, sec || 0);
+    if (k === 'life' && series[pi] && typeof v === 'number') series[pi].push([sec, v]);
+  }
+  return { series, end };
 }
 
 /** Each player's clock: { used, remaining (chess) } in ms, counting the running turn. */
@@ -347,12 +506,27 @@ function settle(state, at) {
     }
   }
   const alive = alivePlayers(state);
-  if (!state.result && alive.length <= 1) {
-    const lastOut = [...state.players].filter((p) => p.out).sort((a, b) => b.out.at - a.out.at)[0];
-    state.result = { winner: alive[0]?.id ?? null, draw: alive.length === 0, how: lastOut?.out.reason || 'other', manual: false };
+  const arch = archenemyOf(state);
+  const lastOut = () => [...state.players].filter((p) => p.out).sort((a, b) => b.out.at - a.out.at)[0];
+  // Archenemy: the game ends when the archenemy is out (the team wins) or the whole team is
+  let over;
+  let decided = null;
+  if (arch) {
+    const heroes = state.players.filter((p) => p.id !== arch.id);
+    const heroesIn = heroes.filter((p) => !p.out);
+    over = !!arch.out || heroesIn.length === 0;
+    if (arch.out && heroesIn.length) decided = { winner: heroesIn[0].id, winners: heroes.map((p) => p.id), draw: false };
+    else if (!arch.out) decided = { winner: arch.id, winners: [arch.id], draw: false };
+    else decided = { winner: null, draw: true };
+  } else {
+    over = alive.length <= 1;
+    decided = { winner: alive[0]?.id ?? null, draw: alive.length === 0 };
+  }
+  if (!state.result && over) {
+    state.result = { ...decided, how: lastOut()?.out.reason || 'other', manual: false };
     endClock(state, at);
     state.endedAt = at;
-  } else if (state.result && !state.result.manual && alive.length > 1) {
+  } else if (state.result && !state.result.manual && !over) {
     state.result = null;
     state.endedAt = null;
     resumeClock(state, at);
@@ -466,6 +640,11 @@ export function reduce(prev, action) {
       const pos = (id) => (indexOf(state, id) - firstIdx + n) % n;
       if (pos(next.id) <= pos(current)) state.turn += 1;
       endClock(state, at);
+      // Blitz: time back for finishing a turn
+      if (state.clock.mode === 'chess' && state.clock.incrementMs && current) {
+        state.clock.used[current] = (state.clock.used[current] || 0) - state.clock.incrementMs;
+      }
+      if (state.planechase) state.planechase.rolls = 0;
       state.active = next.id;
       state.clock.turnStartedAt = at;
       resumeClock(state, at);
@@ -504,6 +683,7 @@ export function reduce(prev, action) {
     }
     case 'revive': {
       if (!player || !player.out) return prev;
+      if (player.out.reason === 'time') state.clock.used[player.id] = Math.min(state.clock.used[player.id] || 0, state.clock.budgetMs - 60000);
       player.out = null;
       // Numbers that would knock them straight out again are put back in range
       if (player.life <= 0) player.life = 1;
@@ -545,9 +725,13 @@ export function reduce(prev, action) {
       const c = state.clock;
       if (action.mode && ['off', 'turn', 'chess'].includes(action.mode)) {
         endClock(state, at);
+        if (c.mode === 'off' && action.mode !== 'off' && state.active) c.turnStartedAt = at;
         c.mode = action.mode;
         c.paused = false;
         if (action.budgetMs) c.budgetMs = Math.max(60000, int(action.budgetMs));
+        if (action.incrementMs !== undefined) c.incrementMs = Math.max(0, int(action.incrementMs));
+        if (action.timeout !== undefined) c.timeout = !!action.timeout;
+        if (action.reset) c.used = {};
         if (c.mode !== 'off' && !state.result) resumeClock(state, at);
       }
       if (action.op === 'pause' && c.since != null) {
@@ -575,6 +759,84 @@ export function reduce(prev, action) {
     }
     case 'roll': {
       addLog(state, { p: null, k: 'roll', d: int(action.value), v: int(action.sides) }, at);
+      return state;
+    }
+    case 'timeout': {
+      const c = state.clock;
+      const active = state.active ? playerById(state, state.active) : null;
+      if (state.result || c.mode !== 'chess' || !c.timeout || !active || active.out) return prev;
+      if (clockTimes(state, at)[active.id].remaining > 0) return prev;
+      active.out = { reason: 'time', auto: false, at, turn: state.turn, by: null };
+      addLog(state, { p: active.id, k: 'out', d: 'time', v: null }, at);
+      endClock(state, at);
+      // The flagged player's time stops at zero, and play moves on
+      c.used[active.id] = c.budgetMs;
+      const next = nextAlive(state, active.id);
+      if (next && next.id !== active.id) {
+        state.active = next.id;
+        c.turnStartedAt = at;
+        resumeClock(state, at);
+      }
+      break;
+    }
+    case 'swap': {
+      const other = playerById(state, action.with);
+      if (!player || !other || other.id === player.id) return prev;
+      const a = indexOf(state, player.id);
+      const b = indexOf(state, other.id);
+      state.players[a] = other;
+      state.players[b] = player;
+      addLog(state, { p: player.id, k: 'swap', d: null, v: null, s: other.id }, at);
+      return state;
+    }
+    case 'deck': {
+      const cards = (Array.isArray(action.cards) ? action.cards : []).map((c) => int(c, NaN)).filter(Number.isFinite);
+      if (action.kind === 'planes') {
+        if (!state.config.planechase) return prev;
+        state.planechase = { deck: cards, pos: 0, rolls: state.planechase?.rolls || 0, last: null };
+      } else if (action.kind === 'schemes') {
+        if (!archenemyOf(state)) return prev;
+        state.schemes = { deck: cards, pos: -1, ongoing: [] };
+      } else return prev;
+      return state;
+    }
+    case 'planar': {
+      const pc = state.planechase;
+      if (!pc || !PLANAR_DIE.includes(action.value)) return prev;
+      const cost = pc.rolls;
+      pc.rolls += 1;
+      pc.last = action.value;
+      addLog(state, { p: state.active, k: 'planar', d: action.value, v: cost }, at);
+      if (action.value === 'planeswalk' && pc.deck.length) {
+        pc.pos = (pc.pos + 1) % pc.deck.length;
+        addLog(state, { p: state.active, k: 'plane', d: pc.deck[pc.pos], v: pc.pos }, at);
+      }
+      return state;
+    }
+    case 'planeswalk': {
+      const pc = state.planechase;
+      if (!pc || !pc.deck.length) return prev;
+      pc.pos = (pc.pos + 1) % pc.deck.length;
+      pc.last = null;
+      addLog(state, { p: state.active, k: 'plane', d: pc.deck[pc.pos], v: pc.pos }, at);
+      return state;
+    }
+    case 'scheme': {
+      const sc = state.schemes;
+      const arch = archenemyOf(state);
+      if (!sc || !sc.deck.length || !arch) return prev;
+      sc.pos = (sc.pos + 1) % sc.deck.length;
+      const card = sc.deck[sc.pos];
+      if (action.ongoing && !sc.ongoing.includes(card)) sc.ongoing.push(card);
+      addLog(state, { p: arch.id, k: 'scheme', d: card, v: sc.pos }, at);
+      return state;
+    }
+    case 'abandon': {
+      const sc = state.schemes;
+      const card = int(action.card, NaN);
+      if (!sc || !sc.ongoing.includes(card)) return prev;
+      sc.ongoing = sc.ongoing.filter((c) => c !== card);
+      addLog(state, { p: archenemyOf(state)?.id ?? null, k: 'abandon', d: card, v: null }, at);
       return state;
     }
     default:
@@ -675,6 +937,9 @@ export function seatLayout(count, { landscape = false, rotate = true } = {}) {
 
 // ── Next game of a match ──────────────────────────────────────────────────────────────────
 
+const carryPlayers = (state) => state.players.map(({ id: pid, name, color, art, deck, me, partner, archenemy }) => ({ id: pid, name, color, art, deck, me, partner, archenemy }));
+const carryClock = ({ clock: c }) => ({ mode: c.mode, budgetMs: c.budgetMs, incrementMs: c.incrementMs || 0, timeout: !!c.timeout });
+
 /**
  * The next game of a best-of-three: same players and decks, fresh numbers, the finished game in
  * the match record. In a duel the loser of the last game chooses to play first (the usual choice).
@@ -685,8 +950,10 @@ export function nextGame(state, { at, id, rand = Math.random } = {}) {
   const loser = state.players.length === 2 && state.result?.winner ? state.players.find((p) => p.id !== state.result.winner) : null;
   return newGame({
     config: state.config,
-    players: state.players.map(({ id: pid, name, color, art, deck, me, partner }) => ({ id: pid, name, color, art, deck, me, partner })),
-    clock: { mode: state.clock.mode, budgetMs: state.clock.budgetMs },
+    players: carryPlayers(state),
+    clock: carryClock(state),
+    planes: state.planechase?.deck,
+    schemes: state.schemes?.deck,
     matchId: state.matchId,
     gameNumber: state.gameNumber + 1,
     match: { games },
@@ -698,8 +965,10 @@ export function nextGame(state, { at, id, rand = Math.random } = {}) {
 export function rematch(state, { at, id, rand = Math.random } = {}) {
   return newGame({
     config: state.config,
-    players: state.players.map(({ id: pid, name, color, art, deck, me, partner }) => ({ id: pid, name, color, art, deck, me, partner })),
-    clock: { mode: state.clock.mode, budgetMs: state.clock.budgetMs },
+    players: carryPlayers(state),
+    clock: carryClock(state),
+    planes: state.planechase?.deck,
+    schemes: state.schemes?.deck,
   }, { at, id, rand });
 }
 
@@ -713,7 +982,9 @@ export function lifeLog(state) {
     if (e.s != null) row.push(idx.get(e.s) ?? -1, e.i ?? 0);
     return row;
   });
-  return { v: 1, start: state.config.startingLife, players: state.players.map((p) => p.name), events };
+  const log = { v: 1, start: state.config.startingLife, players: state.players.map((p) => p.name), events };
+  if (archenemyOf(state)) log.starts = state.players.map((p) => (p.archenemy ? Math.max(ARCHENEMY_LIFE, state.config.startingLife) : state.config.startingLife));
+  return log;
 }
 
 function whoOut(state, p) {
@@ -731,13 +1002,15 @@ export function summarize(state, { format } = {}) {
   const me = mePlayer(state);
   if (!state.result || !me) return null;
   const r = state.result;
-  const result = r.draw || !r.winner ? 'draw' : r.winner === me.id ? 'win' : 'loss';
+  const won = r.winners ? r.winners.includes(me.id) : r.winner === me.id;
+  const result = r.draw || !r.winner ? 'draw' : won ? 'win' : 'loss';
   const n = state.players.length;
   const meIdx = indexOf(state, me.id);
   const order = state.firstPlayer
     ? Array.from({ length: n }, (_, k) => state.players[(indexOf(state, state.firstPlayer) + k) % n])
     : state.players.map((_, k) => state.players[(meIdx + k) % n]);
-  const opponents = order.filter((p) => p.id !== me.id).map((p) => ({ name: p.name, deck: p.deck?.name || '', colors: p.deck?.colors || '' }));
+  // Archenemy: the opponents are the other side, not teammates
+  const opponents = order.filter((p) => !sameSide(state, p.id, me.id)).map((p) => ({ name: p.name, deck: p.deck?.name || '', colors: p.deck?.colors || '' }));
 
   const turns = state.turn > 0 ? state.turn : null;
   const tags = new Set();
@@ -745,6 +1018,9 @@ export function summarize(state, { format } = {}) {
   const parts = [];
   const winner = r.winner ? playerById(state, r.winner) : null;
   const when = turns ? ` on turn ${turns}` : '';
+  const arch = archenemyOf(state);
+  if (arch) parts.push(arch.id === me.id ? 'Archenemy.' : `Archenemy: ${arch.name}.`);
+  if (state.config.planechase) parts.push('Planechase.');
   if (result === 'win') {
     parts.push(`Won${when}${r.manual && r.how === 'alt-win' ? ' with an alternate win' : ''}.`);
     for (const p of outs) if (OUT_TAGS[p.out.reason]) tags.add(OUT_TAGS[p.out.reason]);

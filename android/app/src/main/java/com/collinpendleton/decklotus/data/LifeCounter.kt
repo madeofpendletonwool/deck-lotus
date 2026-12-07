@@ -491,22 +491,36 @@ data class SeatRect(val x: Float, val y: Float, val w: Float, val h: Float, val 
 
 /**
  * The panels for [n] players, in turn order (clockwise around the table). Players sit along the
- * phone's long sides; odd counts put one at the top, and two put one at each end.
+ * phone's long sides; odd counts put one at the top, six put one at each end, and two sit at
+ * the two ends.
  */
 fun tableLayout(n: Int): List<SeatRect> {
     require(n in MIN_SEATS..MAX_SEATS)
     if (n == 2) return listOf(SeatRect(0f, 0f, 1f, 0.5f, 180), SeatRect(0f, 0.5f, 1f, 0.5f, 0))
-    val top = n % 2 == 1
-    val perSide = (n - if (top) 1 else 0) / 2
+    val top = n % 2 == 1 || n == 6
+    val bottom = n == 6
+    val perSide = (n - (if (top) 1 else 0) - (if (bottom) 1 else 0)) / 2
     val topH = if (top) (if (n == 3) 0.34f else 0.22f) else 0f
-    val rowH = (1f - topH) / perSide
+    val bottomH = if (bottom) 0.22f else 0f
+    val rowH = (1f - topH - bottomH) / perSide
     val out = mutableListOf<SeatRect>()
     if (top) out += SeatRect(0f, 0f, 1f, topH, 180)
-    // Down the right side, then back up the left: clockwise
+    // Down the right side, across the bottom, then back up the left: clockwise
     for (r in 0 until perSide) out += SeatRect(0.5f, topH + r * rowH, 0.5f, rowH, 270)
+    if (bottom) out += SeatRect(0f, 1f - bottomH, 1f, bottomH, 0)
     for (r in perSide - 1 downTo 0) out += SeatRect(0f, topH + r * rowH, 0.5f, rowH, 90)
     // With nobody at the top, the turn order starts at the top left
     return if (top) out else out.takeLast(1) + out.dropLast(1)
+}
+
+/**
+ * How far down the screen (0 to 1) the middle button sits: on a corner where panels meet, as
+ * near the middle as there is one, so it covers no one's life total.
+ */
+fun hubY(n: Int): Float {
+    if (n == 2) return 0.5f
+    val edges = tableLayout(n).filter { it.rotation == 90 || it.rotation == 270 }.flatMap { listOf(it.y, it.y + it.h) }
+    return edges.minBy { kotlin.math.abs(it - 0.5f) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -580,7 +594,10 @@ fun summarize(g: GameState): GameSummary? {
         result = result,
         players = n,
         seat = seat,
-        opponents = g.players.withIndex().filter { it.index != me }.map { (_, p) -> OpponentSummary(p.name, p.deck, p.deckColors) },
+        // "Player 3" is a seat nobody named, not a name to remember
+        opponents = g.players.withIndex().filter { it.index != me }.map { (i, p) ->
+            OpponentSummary(if (p.name == "Player ${i + 1}") "" else p.name, p.deck, p.deckColors)
+        },
         turns = turns,
         how = how,
         tags = tags,

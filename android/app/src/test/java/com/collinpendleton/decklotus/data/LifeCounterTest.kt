@@ -253,6 +253,18 @@ class LifeCounterTest {
         // Odd counts put the first player at the top
         assertEquals(180, tableLayout(5)[0].rotation)
         assertEquals(listOf(180, 0), tableLayout(2).map { it.rotation })
+        // Six: one at each end, two down each side, clockwise from the top
+        assertEquals(listOf(180, 270, 270, 0, 90, 90), tableLayout(6).map { it.rotation })
+    }
+
+    @Test
+    fun hubSitsWherePanelsMeet() {
+        assertEquals(0.5f, hubY(2), 0.001f)
+        assertEquals(0.34f, hubY(3), 0.001f)
+        assertEquals(0.5f, hubY(4), 0.001f)
+        assertEquals(0.5f, hubY(6), 0.001f)
+        assertEquals(0.5f, hubY(8), 0.001f)
+        for (n in MIN_SEATS..MAX_SEATS) assertTrue(hubY(n) in 0.3f..0.65f)
     }
 
     @Test
@@ -271,7 +283,9 @@ class LifeCounterTest {
         assertEquals(listOf("commander-damage", "poison", "concede"), s.tags)
         assertTrue(s.how, s.how.startsWith("Last one standing"))
         assertTrue(s.how, "Player 2 to commander damage" in s.how)
-        assertEquals(listOf("Player 2", "Player 3", "Player 4"), s.opponents.map { it.name })
+        // Seats nobody named go without a name
+        assertEquals(listOf("", "", ""), s.opponents.map { it.name })
+        assertEquals("Atraxa", summarize(newGame(Setup(count = 2, me = 1, seats = List(MAX_SEATS) { SeatSetup("Bob", deck = "Atraxa") }), t0).act(CounterAction.End(1)))!!.opponents.single().deck)
     }
 
     @Test

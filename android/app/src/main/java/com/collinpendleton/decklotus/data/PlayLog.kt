@@ -54,6 +54,21 @@ data class GameRequest(
     @SerialName("game_number") val gameNumber: Int? = null,
 )
 
+/** How a game was won or lost; the server keeps only these (shared/playStats.js GAME_TAGS). */
+val GAME_TAGS = listOf(
+    "combat" to "Combat",
+    "combo" to "Combo",
+    "commander-damage" to "Commander damage",
+    "alt-win" to "Alt win",
+    "drain" to "Burn / drain",
+    "poison" to "Poison",
+    "mill" to "Mill",
+    "concede" to "Concede",
+    "screw" to "Mana screw",
+    "flood" to "Flood",
+    "time" to "Time",
+)
+
 /** What the end-of-game sheet adds to (or changes in) the counter's summary. */
 data class LogExtras(
     val result: String,

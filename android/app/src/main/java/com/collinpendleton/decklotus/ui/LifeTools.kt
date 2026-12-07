@@ -77,6 +77,7 @@ import com.collinpendleton.decklotus.data.Table
 import com.collinpendleton.decklotus.data.clockText
 import com.collinpendleton.decklotus.data.commanderKey
 import com.collinpendleton.decklotus.data.durationText
+import com.collinpendleton.decklotus.data.matchSoFar
 import com.collinpendleton.decklotus.data.summarize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -331,7 +332,7 @@ fun TableMenu(table: Table, now: Long, a: TableMenuActions) {
 
             MenuLabel("Game")
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Lotus.surface)) {
-                MenuRow(if (g.match != null && g.over && g.match.winner() == null) "Next game of the match" else "New game, same players", a.newGame)
+                MenuRow(if (g.match != null && g.over && g.matchSoFar()?.finished == false) "Next game of the match" else "New game, same players", a.newGame)
                 HorizontalDivider(color = Lotus.border)
                 MenuRow("Change players or life", a.changePlayers)
                 HorizontalDivider(color = Lotus.border)
@@ -489,7 +490,7 @@ fun GameOverCard(
         else -> "${winner?.name ?: "Someone"} wins"
     }
     val m = g.match
-    val matchWinner = m?.let { (it.winners + ending.winner).let { w -> it.copy(winners = w) } }?.winner()
+    val matchWinner = g.matchSoFar()?.winner()
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).systemBarsPadding()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
@@ -507,9 +508,9 @@ fun GameOverCard(
                         listOfNotNull(
                             g.round.takeIf { it > 0 }?.let { "Round $it" },
                             durationText(((g.endedAt ?: g.startedAt) - g.startedAt) / 1000),
-                            m?.let { "game ${it.game} of ${it.bestOf}" },
+                            m?.let { "game ${it.game}" },
                         ).joinToString(" · "),
-                        color = Lotus.muted, fontSize = 13.sp,
+                        color = Lotus.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (table.canUndo) {

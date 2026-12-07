@@ -262,8 +262,13 @@ private fun PlayerPanel(
                             delay(520)
                         }
                     }
-                    val up = waitForUpOrCancellation()
-                    repeat.cancel()
+                    // The repeat lives in the panel's scope, so it has to stop however this gesture
+                    // ends, including the player being knocked out mid-hold (which restarts this block)
+                    val up = try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        repeat.cancel()
+                    }
                     if (up != null && !held) {
                         up.consume()
                         act(CounterAction.Life(i, sign))

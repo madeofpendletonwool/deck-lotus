@@ -1,11 +1,22 @@
 package com.collinpendleton.decklotus.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +40,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -42,13 +53,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -56,45 +69,40 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.collinpendleton.decklotus.data.CounterAction
 import com.collinpendleton.decklotus.data.CounterKind
 import com.collinpendleton.decklotus.data.DayNight
 import com.collinpendleton.decklotus.data.GameState
+import com.collinpendleton.decklotus.data.LifeEvent
+import com.collinpendleton.decklotus.data.LifeStep
 import com.collinpendleton.decklotus.data.OutReason
 import com.collinpendleton.decklotus.data.Player
 import com.collinpendleton.decklotus.data.Table
 import com.collinpendleton.decklotus.data.clockText
 import com.collinpendleton.decklotus.data.hubY
+import com.collinpendleton.decklotus.data.koLine
+import com.collinpendleton.decklotus.data.lifeHistory
 import com.collinpendleton.decklotus.data.tableLayout
-import com.collinpendleton.decklotus.data.turnTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-/** Bold player colours, readable with white text on top in either theme. */
-val PLAYER_COLORS = listOf(
-    Color(0xFFC8423F), // red
-    Color(0xFF2D6FD6), // blue
-    Color(0xFF1F9459), // green
-    Color(0xFFC77A12), // amber
-    Color(0xFF7D4FD8), // violet
-    Color(0xFF138D8D), // teal
-    Color(0xFFC94487), // pink
-    Color(0xFF4C5A70), // slate
-)
-
-fun playerColor(i: Int) = PLAYER_COLORS[i.mod(PLAYER_COLORS.size)]
-
-private val Shade = Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 8f)
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Lays [content] out turned [rotation] degrees clockwise, filling the space: turned sideways, it
@@ -116,330 +124,675 @@ fun Rotated(rotation: Int, modifier: Modifier = Modifier, content: @Composable (
     }
 }
 
+/** A die roll or coin flip shown in the roller's panel. */
+@Immutable
+data class Roll(val kind: String, val result: String, val id: Long)
+
+/** What the board's controls do. */
+class BoardActions(
+    val act: (CounterAction) -> Unit,
+    val undo: () -> Unit,
+    /** The player's counters and tools. */
+    val counters: (Int) -> Unit,
+    /** The player's name, deck and art. */
+    val seat: (Int) -> Unit,
+    val menu: () -> Unit,
+    val pickFirst: () -> Unit,
+    val plane: () -> Unit,
+    val scheme: () -> Unit,
+)
+
+/** Everything one panel draws, so a panel whose player didn't change skips recomposing. */
+@Immutable
+data class PanelModel(
+    val i: Int,
+    val p: Player,
+    val rotation: Int,
+    val active: Boolean,
+    val over: Boolean,
+    val won: Boolean,
+    val monarch: Boolean,
+    val initiative: Boolean,
+    val archenemy: Boolean,
+    val history: List<LifeStep>,
+    /** The latest change to this player's life (a burst of taps is one). */
+    val burst: LifeEvent?,
+    /** The latest commander hit, for the flash from the dealer's side. */
+    val hit: LifeEvent?,
+    val startedAt: Long,
+    val ko: String,
+    val commander: Boolean,
+    val poisonOut: Int,
+    val canRevive: Boolean,
+    val turnStartedAt: Long?,
+    val clock: Boolean,
+    val chessMs: Long?,
+    val timeout: Boolean,
+    val paused: Boolean,
+    val firstPicked: Boolean,
+)
+
+fun panelModels(table: Table): List<PanelModel> {
+    val g = table.game
+    val seats = tableLayout(g.players.size)
+    val before = table.undo.lastOrNull()?.game
+    return g.players.mapIndexed { i, p ->
+        PanelModel(
+            i = i, p = p, rotation = seats[i].rotation,
+            active = g.active == i && !g.over, over = g.over, won = g.ending?.won(i) == true,
+            monarch = g.monarch == i, initiative = g.initiative == i, archenemy = g.archenemy == i,
+            history = lifeHistory(g, i),
+            burst = g.log.lastOrNull { it.player == i && (it.kind == "life" || it.kind == "commander") },
+            hit = g.log.lastOrNull { it.player == i && it.kind == "commander" },
+            startedAt = g.startedAt,
+            ko = koLine(g, i),
+            commander = g.commander, poisonOut = g.poisonOut,
+            canRevive = !p.alive && before?.players?.getOrNull(i)?.alive == true,
+            turnStartedAt = g.turnStartedAt, clock = g.clock, chessMs = g.chessMs, timeout = g.timeout,
+            paused = table.pausedAt != null, firstPicked = g.round > 0,
+        )
+    }
+}
+
+private val Gutter = 5.dp
+private val PanelShape = RoundedCornerShape(22.dp)
+private val Ink = Color(0xFF09090B)
+
 /**
- * The table: one panel per player, each facing its seat, with the menu button in the middle.
- * [highlight] lights one panel (picking who goes first).
+ * The table: one panel per player, each facing its seat, with the hub in the middle. [highlight]
+ * lights one panel (picking who goes first); [rolls] are dice and coins shown in their roller's panel.
  */
 @Composable
-fun LifeBoard(
-    table: Table,
-    now: Long,
-    highlight: Int?,
-    onAction: (CounterAction) -> Unit,
-    onUndo: () -> Unit,
-    onPlayerMenu: (Int) -> Unit,
-    onMenu: () -> Unit,
-    onPickFirst: () -> Unit,
-) {
+fun LifeBoard(table: Table, highlight: Int?, rolls: Map<Int, Roll>, reduced: Boolean, a: BoardActions) {
     val g = table.game
-    val seats = remember(g.players.size) { tableLayout(g.players.size) }
-    val gap = 3.dp
-    Box(Modifier.fillMaxSize().background(if (Lotus.isDark) Color.Black else Lotus.surface3)) {
+    val n = g.players.size
+    val seats = remember(n) { tableLayout(n) }
+    val models = panelModels(table)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
+        val density = LocalDensity.current
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val centers = remember(n, w, h) { seats.map { Offset((it.x + it.w / 2) * w, (it.y + it.h / 2) * h) } }
         Layout(
             content = {
-                g.players.forEachIndexed { i, p ->
-                    Rotated(seats[i].rotation, Modifier.padding(gap / 2)) {
-                        // Undo on a knocked-out panel only when undoing brings this player back
-                        val revives = !p.alive && table.undo.lastOrNull()?.game?.players?.getOrNull(i)?.alive == true
-                        PlayerPanel(i, p, g, now, seats[i].rotation, highlight == i, canUndo = revives, onAction = onAction, onUndo = onUndo, onMenu = { onPlayerMenu(i) })
+                models.forEachIndexed { i, m ->
+                    Rotated(m.rotation, Modifier.padding(Gutter / 2)) {
+                        PlayerPanel(m, highlight == i, rolls[i], reduced, a, hitFrom = { from -> localDirection(centers, i, from, m.rotation) })
                     }
                 }
             },
-            modifier = Modifier.fillMaxSize().padding(gap / 2),
+            modifier = Modifier.fillMaxSize().padding(Gutter / 2),
         ) { measurables, c ->
-            val w = c.maxWidth
-            val h = c.maxHeight
+            val cw = c.maxWidth
+            val ch = c.maxHeight
             val placed = measurables.mapIndexed { i, m ->
                 val s = seats[i]
-                val x = (s.x * w).toInt()
-                val y = (s.y * h).toInt()
-                val pw = ((s.x + s.w) * w).toInt() - x
-                val ph = ((s.y + s.h) * h).toInt() - y
-                Triple(m.measure(Constraints.fixed(pw, ph)), x, y)
+                val x = (s.x * cw).toInt()
+                val y = (s.y * ch).toInt()
+                Triple(m.measure(Constraints.fixed(((s.x + s.w) * cw).toInt() - x, ((s.y + s.h) * ch).toInt() - y)), x, y)
             }
-            layout(w, h) { placed.forEach { (p, x, y) -> p.place(x, y) } }
+            layout(cw, ch) { placed.forEach { (p, x, y) -> p.place(x, y) } }
         }
-        // Where panels meet, near the middle
-        val y = remember(g.players.size) { hubY(g.players.size) }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val cy = maxHeight * y
-            Hub(
-                g, table.canUndo, onMenu, onUndo, onPickFirst, { onAction(CounterAction.SetDayNight(it)) },
-                Modifier.align(Alignment.TopCenter).offset(y = cy - HUB / 2),
-            )
+        val hubCenter = Offset(w / 2, h * hubY(n))
+        if (!reduced) {
+            // The crown and the door fly to whoever takes them; the turn light runs to the next seat
+            Flight(g.monarch, centers, hubCenter, TI.MonarchOn, Color(0xFFFFD36B))
+            Flight(g.initiative, centers, hubCenter, TI.InitiativeOn, Color(0xFFFFB38A))
+            Flight(g.active.takeIf { !g.over }, centers, hubCenter, null, Color.White)
+        }
+        Hub(
+            g, table.canUndo, a,
+            Modifier.offset { IntOffset(0, (hubCenter.y - with(density) { HUB.toPx() } / 2).toInt()) }.align(Alignment.TopCenter),
+        )
+    }
+}
+
+/** The direction (unit, in [i]'s own upright frame) toward player [from]. */
+private fun localDirection(centers: List<Offset>, i: Int, from: Int, rotation: Int): Offset {
+    val a = centers.getOrNull(i) ?: return Offset.Zero
+    val b = centers.getOrNull(from) ?: return Offset.Zero
+    val d = b - a
+    val len = hypot(d.x, d.y).takeIf { it > 0f } ?: return Offset(0f, -1f)
+    val rad = Math.toRadians(-rotation.toDouble())
+    val x = d.x / len
+    val y = d.y / len
+    return Offset((x * cos(rad) - y * sin(rad)).toFloat(), (x * sin(rad) + y * cos(rad)).toFloat())
+}
+
+/**
+ * Something moving from the panel that had it to the one that has it now: the crown, the
+ * Initiative's door, or (no [icon]) the soft light of whose turn it is.
+ */
+@Composable
+private fun Flight(holder: Int?, centers: List<Offset>, hub: Offset, icon: TI?, tint: Color) {
+    var from by remember { mutableStateOf<Int?>(holder) }
+    val progress = remember { Animatable(1f) }
+    var start by remember { mutableStateOf(Offset.Zero) }
+    var end by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(holder) {
+        val to = holder
+        val old = from
+        from = to
+        if (to == null || to == old || to !in centers.indices) return@LaunchedEffect
+        start = old?.let { centers.getOrNull(it) } ?: hub
+        end = centers[to]
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(if (icon == null) 380 else 620, easing = FastOutSlowInEasing))
+    }
+    val t = progress.value
+    if (t >= 1f) return
+    val density = LocalDensity.current
+    val pos = start + (end - start) * t
+    // Rises off the table and lands
+    val lift = 1f + 0.5f * sin(Math.PI * t).toFloat()
+    val size = if (icon == null) 120.dp else 44.dp
+    val px = with(density) { size.toPx() }
+    Box(
+        Modifier.offset { IntOffset((pos.x - px / 2).toInt(), (pos.y - px / 2).toInt()) }.size(size)
+            .graphicsLayer { scaleX = lift; scaleY = lift; alpha = if (icon == null) (1f - t) * 0.9f else 1f - (t - 0.85f).coerceAtLeast(0f) * 6f },
+        Alignment.Center,
+    ) {
+        if (icon == null) {
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(tint.copy(alpha = 0.55f), Color.Transparent)), CircleShape))
+        } else {
+            Box(Modifier.size(44.dp).background(Brush.radialGradient(listOf(tint.copy(alpha = 0.45f), Color.Transparent)), CircleShape))
+            TableIcon(icon, null, tint, Modifier.size(30.dp))
         }
     }
 }
 
-private val HUB = 60.dp
+private val HUB = 64.dp
 
-/** The round number (or a menu mark) in the middle of the table; opens the menu. */
+/** The round hub in the middle: the round (or the menu), with undo and who-goes-first beside it. */
 @Composable
-private fun Hub(g: GameState, canUndo: Boolean, onMenu: () -> Unit, onUndo: () -> Unit, onPickFirst: () -> Unit, onDayNight: (DayNight) -> Unit, modifier: Modifier) {
-    Box(modifier.size(HUB * 3, HUB), Alignment.Center) {
+private fun Hub(g: GameState, canUndo: Boolean, a: BoardActions, modifier: Modifier) {
+    Box(modifier.size(HUB * 3 + 24.dp, HUB), Alignment.Center) {
         Box(
-            Modifier.size(HUB).clip(CircleShape).background(Color(0xFF101114)).border(2.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                .clickable(onClick = onMenu),
+            Modifier.size(HUB).clip(CircleShape).background(Ink).border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape).clickable(onClick = a.menu),
             Alignment.Center,
         ) {
-            if (g.round > 0) {
+            if (g.round > 0 && !g.over) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${g.round}", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
-                    Text("ROUND", color = Color.White.copy(alpha = 0.6f), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, lineHeight = 9.sp)
+                    Text("${g.round}", color = Color.White, fontSize = 26.sp, lineHeight = 26.sp, style = LifeDigits.copy(shadow = null))
+                    Text("ROUND", color = Color.White.copy(alpha = 0.5f), fontSize = 9.sp, lineHeight = 10.sp, letterSpacing = 1.sp, style = TableName.copy(shadow = null))
                 }
             } else {
-                Icon(LotusIcons.Menu, "Menu", tint = Color.White, modifier = Modifier.size(26.dp))
+                TableIcon(TI.Menu, "Table menu", Color.White, Modifier.size(26.dp))
             }
         }
-        // Undo sits beside the menu: one tap away from a mis-tap
-        if (canUndo && !g.over) {
-            SmallRound(LotusIcons.Undo, "Undo", onUndo, Modifier.align(Alignment.CenterStart).padding(start = HUB / 2 - 4.dp))
-        }
-        val right = Modifier.align(Alignment.CenterEnd).padding(end = HUB / 2 - 4.dp)
+        if (canUndo && !g.over) HubButton(TI.Undo, "Undo", a.undo, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+        val right = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
         val dn = g.dayNight
         when {
             g.over -> Unit
-            g.round == 0 -> SmallRound(LotusIcons.Die, "Pick who goes first", onPickFirst, right)
-            // Day or night, once it's begun: tap to flip
-            dn != null -> SmallRound(
-                if (dn == DayNight.DAY) LotusIcons.Sun else LotusIcons.Moon, if (dn == DayNight.DAY) "Day" else "Night",
-                { onDayNight(if (dn == DayNight.DAY) DayNight.NIGHT else DayNight.DAY) }, right,
+            g.round == 0 -> HubButton(TI.FirstPlayer, "Pick who goes first", a.pickFirst, right, tint = Color(0xFFFFD36B))
+            g.planechase -> HubButton(TI.Planechase, "Planechase", a.plane, right, badge = g.planarRolls.takeIf { it > 0 }?.let { "{$it}" })
+            g.archenemy != null -> HubButton(TI.Scheme, "Schemes", a.scheme, right)
+            dn != null -> HubButton(
+                if (dn == DayNight.DAY) TI.DayOn else TI.NightOn, if (dn == DayNight.DAY) "Day" else "Night",
+                { a.act(CounterAction.SetDayNight(if (dn == DayNight.DAY) DayNight.NIGHT else DayNight.DAY)) }, right,
                 tint = if (dn == DayNight.DAY) Color(0xFFFFD36B) else Color(0xFFB9C6FF),
             )
         }
+        // The match so far, under the hub
+        g.match?.let { m ->
+            val score = g.players.indices.joinToString("–") { "${m.wins(it)}" }
+            Text(
+                "G${m.game} · $score", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, style = TableName.copy(shadow = null),
+                modifier = Modifier.align(Alignment.BottomCenter).offset(y = 22.dp).clip(RoundedCornerShape(10.dp)).background(Ink).padding(horizontal = 8.dp, vertical = 1.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun SmallRound(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier, tint: Color = Color.White) {
-    Box(
-        modifier.size(40.dp).clip(CircleShape).background(Color(0xFF101114)).border(1.5.dp, Color.White.copy(alpha = 0.14f), CircleShape).clickable(onClick = onClick),
-        Alignment.Center,
-    ) { Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp)) }
+private fun HubButton(icon: TI, label: String, onClick: () -> Unit, modifier: Modifier, tint: Color = Color.White, badge: String? = null) {
+    Box(modifier) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(Ink).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).clickable(onClick = onClick),
+            Alignment.Center,
+        ) { TableIcon(icon, label, tint, Modifier.size(22.dp)) }
+        badge?.let {
+            Text(it, color = Color.Black, fontSize = 10.sp, style = TableName.copy(shadow = null), modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Color(0xFFFFD36B)).padding(horizontal = 4.dp))
+        }
+    }
 }
 
 /**
- * One player's panel, drawn upright for them: name, life, and their counters. Tapping the left
- * half takes a life, the right half gives one; holding moves ten at a time.
+ * One player's panel, upright for them: full-bleed art under a scrim, the life total, recent
+ * changes, counters in a corner. Tapping the left half takes a life, the right half gives one;
+ * holding moves ten at a time.
  */
 @Composable
-private fun PlayerPanel(
-    i: Int, p: Player, g: GameState, now: Long, rotation: Int, lit: Boolean, canUndo: Boolean,
-    onAction: (CounterAction) -> Unit, onUndo: () -> Unit, onMenu: () -> Unit,
-) {
-    val base = playerColor(p.color)
-    val active = g.active == i && !g.over
-    val shape = RoundedCornerShape(18.dp)
-    val glow by animateColorAsState(if (lit) Color.White else if (active) Color.White.copy(alpha = 0.85f) else Color.Transparent, tween(120), label = "glow")
+private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boolean, a: BoardActions, hitFrom: (Int) -> Offset) {
+    val p = m.p
+    val out = !p.alive
+    val sink by animateFloatAsState(if (out && !m.over) 0.94f else 1f, if (reduced) tween(0) else spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "sink")
+    val glow by animateFloatAsState(if (lit) 1f else if (m.active) 0.9f else 0f, tween(if (reduced) 0 else 260), label = "turn")
+    val accent = accentFor(p.deckColors)
     BoxWithConstraints(
-        Modifier.fillMaxSize().clip(shape).background(base).border(if (lit) 5.dp else 3.dp, glow, shape),
+        Modifier.fillMaxSize().graphicsLayer { scaleX = sink; scaleY = sink }.clip(PanelShape).background(toneBrush(p.deckColors)),
     ) {
         val small = maxHeight < 150.dp || maxWidth < 170.dp
+        val sideways = m.rotation % 180 != 0
+        val nameMax = (maxWidth / 2 - HUB * 1.75f).coerceAtLeast(90.dp)
         if (p.art != null) {
-            AsyncImage(model = p.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(base.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.35f), base.copy(alpha = 0.5f)))))
+            val context = androidx.compose.ui.platform.LocalContext.current
+            AsyncImage(
+                model = remember(p.art) { ImageRequest.Builder(context).data(p.art).crossfade(!reduced).build() },
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                colorFilter = if (out) ColorFilter.colorMatrix(Desaturate) else null,
+            )
         }
-        if (lit) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.25f)))
+        // Scrim and vignette, so white type reads on any art
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.26f), Color.Black.copy(alpha = 0.52f)))))
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.5f)), radius = maxOf(constraints.maxWidth, constraints.maxHeight) * 0.75f)))
+        if (lit) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f)))
 
         // Life, with the tap halves under everything else
-        val scope = rememberCoroutineScope()
-        val haptic = LocalHapticFeedback.current
-        val act by rememberUpdatedState(onAction)
-        val enabled = p.alive && !g.over
-        Box(
-            Modifier.fillMaxSize().pointerInput(i, enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    val sign = if (down.position.x < size.width / 2f) -1 else 1
-                    var held = false
-                    val repeat: Job = scope.launch {
-                        delay(420)
-                        held = true
-                        while (isActive) {
-                            act(CounterAction.Life(i, 10 * sign))
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            delay(520)
-                        }
-                    }
-                    // The repeat lives in the panel's scope, so it has to stop however this gesture
-                    // ends, including the player being knocked out mid-hold (which restarts this block)
-                    val up = try {
-                        waitForUpOrCancellation()
-                    } finally {
-                        repeat.cancel()
-                    }
-                    if (up != null && !held) {
-                        up.consume()
-                        act(CounterAction.Life(i, sign))
-                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                    }
-                }
-            },
-        )
-        LifeNumber(i, p, g, Modifier.align(Alignment.Center), maxWidth, maxHeight)
-        // − and + marks at the edges, so the halves explain themselves
-        Text("−", color = Color.White.copy(alpha = 0.55f), fontSize = if (small) 24.sp else 30.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp))
-        Text("+", color = Color.White.copy(alpha = 0.55f), fontSize = if (small) 24.sp else 30.sp, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp))
+        LifeTouch(m.i, enabled = p.alive && !m.over, act = a.act)
+        CommanderFlash(m.hit, m.startedAt, hitFrom, reduced)
+        LifeNumber(m, Modifier.align(Alignment.Center), maxWidth, maxHeight, reduced)
+        if (p.alive && !m.over) {
+            TableIcon(TI.Minus, null, Color.White.copy(alpha = 0.32f), Modifier.align(Alignment.CenterStart).padding(start = 12.dp).size(if (small) 20.dp else 26.dp))
+            TableIcon(TI.Plus, null, Color.White.copy(alpha = 0.32f), Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(if (small) 20.dp else 26.dp))
+        }
+        if (!small && m.history.isNotEmpty() && p.alive) {
+            History(m.history, Modifier.align(Alignment.CenterStart).padding(start = 46.dp))
+        }
 
-        // Name and the player's menu along the top. The middle button sits where panels meet: on
-        // a side panel that's an end of this row, on an end panel its middle
-        val sideways = rotation % 180 != 0
-        val nameMax = (maxWidth / 2 - 110.dp).coerceAtLeast(60.dp)
+        // Name (tap: name, deck and art) and the counters button along the top
         Row(
-            Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = if (sideways) 40.dp else 14.dp, top = 6.dp, end = if (sideways) 36.dp else 4.dp),
+            // A side panel's top edge is the middle of the table: both ends stay clear of the hub
+            Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = if (sideways) 48.dp else 10.dp, end = if (sideways) 44.dp else 6.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (g.monarch == i) Badge(LotusIcons.Crown, "Monarch", Color(0xFFFFD36B))
-            if (g.initiative == i) Badge(LotusIcons.Door, "Initiative", Color(0xFFFFB38A))
-            Text(
-                p.name, color = Color.White, fontSize = if (small) 14.sp else 16.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(shadow = Shade),
-                modifier = if (sideways) Modifier.weight(1f) else Modifier.widthIn(max = nameMax),
-            )
+            if (m.monarch) Badge(TI.MonarchOn, "Monarch", Color(0xFFFFD36B))
+            if (m.initiative) Badge(TI.InitiativeOn, "Initiative", Color(0xFFFFB38A))
+            if (m.archenemy) Badge(TI.Archenemy, "Archenemy", Color(0xFFFF8A80))
+            Column(
+                // Two players: the hub sits mid-edge, so the name keeps to its half
+                (if (sideways) Modifier.weight(1f) else Modifier.widthIn(max = nameMax))
+                    .clip(RoundedCornerShape(10.dp)).clickable { a.seat(m.i) }.padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(p.name, color = Color.White, fontSize = if (small) 17.sp else 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
+                if (p.deck.isNotBlank() && !small) {
+                    Text(p.deck, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
+                }
+            }
             if (!sideways) Spacer(Modifier.weight(1f))
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onMenu), Alignment.Center) {
-                Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.28f)), Alignment.Center) {
-                    Icon(LotusIcons.More, "Counters for ${p.name}", tint = Color.White, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable { a.counters(m.i) }, Alignment.Center) {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)), Alignment.Center) {
+                    TableIcon(TI.Settings, "Counters for ${p.name}", Color.White, Modifier.size(19.dp))
                 }
             }
         }
 
-        // Counters that aren't zero, and the turn, along the bottom
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CounterStrip(p, g, small)
-            if (active) {
-                Spacer(Modifier.height(6.dp))
-                TurnPill(g, now, small, onAction)
-            } else if (g.clock && g.round > 0) {
-                Text(clockText(p.clockMs), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-            }
+        // Counters that aren't zero in the corner; the turn along the bottom
+        Row(
+            Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Counters(m, small, Modifier.weight(1f)) { a.counters(m.i) }
+            if (m.active) TurnPill(m, small, a.act)
+            else if (m.chessMs != null && m.firstPicked) ClockText(m.chessMs - p.clockMs, warn = m.chessMs - p.clockMs < 30_000)
         }
 
-        // Out of the game: say why, with undo right there
-        AnimatedVisibility(!p.alive, enter = fadeIn(tween(120)), exit = fadeOut(tween(100))) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}, Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(p.name, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
-                    Text(
-                        when (p.out) {
-                            OutReason.CONCEDED -> "Conceded"
-                            OutReason.POISON -> "Out · poison"
-                            OutReason.COMMANDER -> "Out · commander damage"
-                            else -> "Out"
-                        },
-                        color = Color.White, fontSize = if (small) 18.sp else 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                    )
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (p.out == OutReason.CONCEDED && !g.over) PillButton("Back in") { onAction(CounterAction.Concede(i, false)) }
-                        else if (canUndo && !g.over) PillButton("Undo", LotusIcons.Undo, onUndo)
-                        if (!g.over) PillButton("Counters", null, onMenu)
+        // Turn light round the edge
+        if (glow > 0f) Box(Modifier.fillMaxSize().border(3.dp, accent.copy(alpha = glow), PanelShape))
+
+        roll?.let { RollShow(it, reduced, Modifier.align(Alignment.Center)) }
+
+        AnimatedVisibility(out && !m.over, enter = fadeIn(tween(if (reduced) 0 else 220)), exit = fadeOut(tween(120))) {
+            KnockedOut(m, small, a)
+        }
+        if (m.won) Winner(reduced, small)
+    }
+}
+
+/** The tap halves: left takes a life, right gives one, holding repeats by ten. */
+@Composable
+private fun LifeTouch(i: Int, enabled: Boolean, act: (CounterAction) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val current by rememberUpdatedState(act)
+    Box(
+        Modifier.fillMaxSize().pointerInput(i, enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val sign = if (down.position.x < size.width / 2f) -1 else 1
+                var held = false
+                val repeat: Job = scope.launch {
+                    delay(420)
+                    held = true
+                    while (isActive) {
+                        current(CounterAction.Life(i, 10 * sign))
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        delay(520)
                     }
                 }
+                // The repeat lives in the panel's scope, so it has to stop however this gesture
+                // ends, including the player being knocked out mid-hold (which restarts this block)
+                val up = try {
+                    waitForUpOrCancellation()
+                } finally {
+                    repeat.cancel()
+                }
+                if (up != null && !held) {
+                    up.consume()
+                    current(CounterAction.Life(i, sign))
+                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                }
+            }
+        },
+    )
+}
+
+/** Age of a log entry made at [at] (ms into a game started at [startedAt]). */
+private fun age(startedAt: Long, at: Long) = System.currentTimeMillis() - (startedAt + at)
+
+/** A red wash from the side of the table the commander damage came from. */
+@Composable
+private fun CommanderFlash(hit: LifeEvent?, startedAt: Long, hitFrom: (Int) -> Offset, reduced: Boolean) {
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(hit?.at, hit?.value) {
+        if (hit == null || hit.delta <= 0 || age(startedAt, hit.at) > 3_500) return@LaunchedEffect
+        alpha.snapTo(if (reduced) 0.5f else 0.85f)
+        alpha.animateTo(0f, tween(if (reduced) 400 else 900))
+    }
+    val from = hit?.from ?: return
+    if (alpha.value <= 0f) return
+    val dir = hitFrom(from)
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val c = Offset(size.width / 2, size.height / 2)
+            val reach = hypot(size.width, size.height) / 2
+            drawRect(Brush.linearGradient(listOf(DamageRed.copy(alpha = alpha.value), Color.Transparent), start = c + dir * reach, end = c - dir * reach * 0.1f))
+        },
+    )
+}
+
+/** The life total, as big as the panel allows: digits roll, it pops, glows red or green, and the running change floats above. */
+@Composable
+private fun LifeNumber(m: PanelModel, modifier: Modifier, w: Dp, h: Dp, reduced: Boolean) {
+    val p = m.p
+    val density = LocalDensity.current
+    val digits = p.life.toString().length.coerceAtLeast(2)
+    val size = with(density) { minOf(h * 0.56f, w * (0.78f / digits)).toSp() }
+    val burst = m.burst
+    val change = burst?.let { if (it.kind == "commander") -it.delta else it.delta }
+    var showDelta by remember { mutableStateOf(false) }
+    val pop = remember { Animatable(1f) }
+    val wash = remember { Animatable(0f) }
+    LaunchedEffect(burst?.at, burst?.delta, burst?.kind) {
+        if (burst == null) return@LaunchedEffect
+        val left = 2_600 - age(m.startedAt, burst.at)
+        if (left <= 0) {
+            showDelta = false
+            return@LaunchedEffect
+        }
+        showDelta = true
+        if (!reduced) {
+            launch { pop.snapTo(1.07f); pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) }
+            launch { wash.snapTo(1f); wash.animateTo(0f, tween(700, easing = LinearEasing)) }
+        }
+        delay(left)
+        showDelta = false
+    }
+    val washColor = if ((change ?: 0) < 0) DamageRed else HealGreen
+    Box(modifier, Alignment.Center) {
+        if (wash.value > 0f) {
+            Box(
+                Modifier.size(w * 0.9f, h * 0.7f).alpha(wash.value * 0.55f)
+                    .background(Brush.radialGradient(listOf(washColor, Color.Transparent))),
+            )
+        }
+        val style = LifeDigits.copy(fontSize = size, lineHeight = size, color = Color.White)
+        Box(Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = if (p.alive || m.over) 1f else 0.12f }) {
+            if (reduced) Text("${p.life}", style = style, maxLines = 1) else RollingNumber(p.life, style)
+        }
+        AnimatedVisibility(
+            showDelta && change != null && change != 0,
+            enter = fadeIn(tween(90)) + scaleIn(tween(120), initialScale = 0.7f), exit = fadeOut(tween(200)),
+            modifier = Modifier.align(Alignment.TopCenter).offset(y = with(density) { -(size.toDp() * 0.34f) }),
+        ) {
+            val c = change ?: 0
+            Text(
+                if (c > 0) "+$c" else "−${-c}", color = if (c > 0) HealGreen else Color(0xFFFF8A8A), fontSize = 22.sp,
+                style = LifeDigits,
+            )
+        }
+    }
+}
+
+/** A number whose digits roll up or down to their new value. */
+@Composable
+fun RollingNumber(value: Int, style: TextStyle) {
+    var last by remember { mutableStateOf(value) }
+    val up = value > last
+    LaunchedEffect(value) { last = value }
+    val text = value.toString()
+    Row {
+        // Keyed from the right, so a total going 10 → 9 rolls the ones and drops the tens
+        text.forEachIndexed { idx, ch ->
+            val place = text.length - idx
+            androidx.compose.runtime.key(place) {
+                AnimatedContent(
+                    ch,
+                    transitionSpec = {
+                        val dir = if (up) 1 else -1
+                        (slideInVertically(tween(160)) { it * dir / 2 } + fadeIn(tween(120))) togetherWith
+                            (slideOutVertically(tween(160)) { -it * dir / 2 } + fadeOut(tween(100))) using SizeTransform(clip = false)
+                    },
+                    label = "digit",
+                ) { c -> Text(c.toString(), style = style, maxLines = 1) }
+            }
+        }
+    }
+}
+
+/** The last few totals, struck through, with the change that followed each. */
+@Composable
+private fun History(steps: List<LifeStep>, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        steps.forEachIndexed { idx, s ->
+            val fade = 0.3f + 0.45f * (idx + 1) / steps.size
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${s.from}", color = Color.White.copy(alpha = fade), fontSize = 14.sp,
+                    style = LifeDigits.copy(shadow = null, textDecoration = TextDecoration.LineThrough),
+                )
+                Text(
+                    if (s.delta > 0) " +${s.delta}" else " −${-s.delta}",
+                    color = (if (s.delta > 0) HealGreen else Color(0xFFFF8A8A)).copy(alpha = fade), fontSize = 12.sp, style = LifeDigits.copy(shadow = null),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Badge(icon: ImageVector, label: String, tint: Color) {
-    Box(Modifier.padding(end = 6.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), Alignment.Center) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(16.dp))
+private fun Badge(icon: TI, label: String, tint: Color) {
+    Box(Modifier.padding(end = 4.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), Alignment.Center) {
+        TableIcon(icon, label, tint, Modifier.size(18.dp))
+    }
+}
+
+/** A pill per counter that isn't zero (icon and number), in the panel's corner. */
+@Composable
+private fun Counters(m: PanelModel, small: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = m.p
+    val items = buildList {
+        if (p.poison > 0) add(Triple(TI.PoisonOn, "${p.poison}", p.poison >= m.poisonOut - 3))
+        if (m.commander && p.worstCommander > 0) add(Triple(TI.CommanderOn, "${p.worstCommander}", p.worstCommander >= 15))
+        if (p.counter(CounterKind.TAX) > 0) add(Triple(TI.Tax, "+${p.counter(CounterKind.TAX) * 2}", false))
+        if (p.counter(CounterKind.TAX2) > 0) add(Triple(TI.Partner, "+${p.counter(CounterKind.TAX2) * 2}", false))
+        listOf(CounterKind.ENERGY, CounterKind.EXPERIENCE, CounterKind.RAD).forEach { k -> p.counter(k).takeIf { it > 0 }?.let { add(Triple(k.icon(), "$it", false)) } }
+        if (p.ring > 0) add(Triple(TI.RingOn, "${p.ring.coerceAtMost(4)}", false))
+        if (p.blessing) add(Triple(TI.BlessingOn, "", false))
+    }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val max = if (small) 3 else 5
+        items.take(max).forEach { (icon, text, warn) ->
+            Row(
+                Modifier.height(26.dp).clip(RoundedCornerShape(13.dp)).background(if (warn) Color(0xCC9A1F1F) else Color.Black.copy(alpha = 0.38f))
+                    .clickable(onClick = onClick).padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TableIcon(icon, null, Color.White, Modifier.size(15.dp))
+                if (text.isNotEmpty()) Text(text, color = Color.White, fontSize = 15.sp, style = LifeDigits.copy(shadow = null), modifier = Modifier.padding(start = 3.dp))
+            }
+        }
+        if (items.size > max) Text("+${items.size - max}", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, style = TableName)
+    }
+}
+
+/** Whose turn it is: their clock and the button to pass. Ticks on its own, so the board doesn't. */
+@Composable
+private fun TurnPill(m: PanelModel, small: Boolean, act: (CounterAction) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val now = rememberNow(running = !m.paused && (m.clock || m.chessMs != null))
+    val turn = m.turnStartedAt?.let { (now - it).coerceAtLeast(0) } ?: 0
+    val chessLeft = m.chessMs?.let { it - m.p.clockMs - turn }
+    // Out of time: out of the game, when the table plays with timeouts
+    if (chessLeft != null && chessLeft <= 0 && m.timeout && !m.paused) {
+        LaunchedEffect(m.i, m.turnStartedAt) { act(CounterAction.TimeOut(m.i)) }
+    }
+    Row(
+        Modifier.height(if (small) 34.dp else 40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)
+            .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); act(CounterAction.PassTurn) }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = Color(0xFF141519)
+        when {
+            chessLeft != null -> {
+                TableIcon(TI.ChessClock, null, if (chessLeft < 30_000) Color(0xFFC62828) else ink, Modifier.size(16.dp))
+                Text(clockText(chessLeft.coerceAtLeast(0)), color = if (chessLeft < 30_000) Color(0xFFC62828) else ink, fontSize = 17.sp, style = LifeDigits.copy(shadow = null), modifier = Modifier.padding(start = 4.dp))
+                Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(14.dp).background(ink.copy(alpha = 0.2f)))
+            }
+            m.clock -> {
+                Text(clockText(turn), color = ink, fontSize = 17.sp, style = LifeDigits.copy(shadow = null))
+                Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(14.dp).background(ink.copy(alpha = 0.2f)))
+            }
+        }
+        Text("Pass", color = ink, fontSize = 17.sp, style = TableName.copy(shadow = null), maxLines = 1)
+        TableIcon(TI.Play, null, ink, Modifier.padding(start = 3.dp).size(14.dp))
     }
 }
 
 @Composable
-fun PillButton(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
+private fun ClockText(left: Long, warn: Boolean) {
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.38f)).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TableIcon(TI.ChessClock, null, Color.White.copy(alpha = 0.8f), Modifier.size(14.dp))
+        Text(
+            clockText(left.coerceAtLeast(0)), color = if (warn) Color(0xFFFF8A8A) else Color.White.copy(alpha = 0.85f), fontSize = 15.sp,
+            style = LifeDigits.copy(shadow = null), modifier = Modifier.padding(start = 4.dp),
+        )
+    }
+}
+
+/** Out of the game: a cheeky line, and the way back in reach. */
+@Composable
+private fun KnockedOut(m: PanelModel, small: Boolean, a: BoardActions) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 16.dp)) {
+            TableIcon(if (m.p.out == OutReason.CONCEDED) TI.Concede else TI.Ko, null, Color.White.copy(alpha = 0.7f), Modifier.size(if (small) 22.dp else 30.dp))
+            Text(
+                m.ko, color = Color.White, fontSize = if (small) 24.sp else 34.sp, textAlign = TextAlign.Center, style = TableName,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (small) 26.sp else 36.sp,
+            )
+            Text(m.p.name, color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (m.p.out == OutReason.CONCEDED) PillButton("Back in", null) { a.act(CounterAction.Concede(m.i, false)) }
+                else if (m.canRevive) PillButton("Undo", TI.Undo, a.undo)
+                PillButton("Counters", null) { a.counters(m.i) }
+            }
+        }
+    }
+}
+
+@Composable
+fun PillButton(text: String, icon: TI? = null, onClick: () -> Unit) {
     Row(
         Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { Icon(it, null, tint = Color(0xFF15171D), modifier = Modifier.padding(end = 6.dp).size(18.dp)) }
-        Text(text, color = Color(0xFF15171D), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        icon?.let { TableIcon(it, null, Color(0xFF15171D), Modifier.padding(end = 6.dp).size(18.dp)) }
+        Text(text, color = Color(0xFF15171D), fontSize = 17.sp, style = TableName.copy(shadow = null), maxLines = 1)
     }
 }
 
-/** The life total, as big as the panel allows, with the running change above it. */
+/** The winner's panel: a trophy and a short burst of confetti. */
 @Composable
-private fun LifeNumber(i: Int, p: Player, g: GameState, modifier: Modifier, w: Dp, h: Dp) {
-    val density = LocalDensity.current
-    val digits = p.life.toString().length.coerceAtLeast(2)
-    val size = with(density) { minOf(h * 0.46f, w * (0.62f / digits)).toSp() }
-    // The latest change to this player's life, shown while it's fresh
-    val last = g.log.lastOrNull { it.player == i && (it.kind == "life" || it.kind == "commander") }
-    var showDelta by remember { mutableStateOf(false) }
-    LaunchedEffect(last) {
-        val age = last?.let { System.currentTimeMillis() - (g.startedAt + it.at) } ?: Long.MAX_VALUE
-        showDelta = age < 2600
-        if (showDelta) {
-            delay(2600 - age)
-            showDelta = false
-        }
+private fun Winner(reduced: Boolean, small: Boolean) {
+    val t = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) { t.animateTo(1f, tween(1600, easing = LinearEasing)) }
+    val pieces = remember {
+        val r = Random(7)
+        List(46) { Triple(r.nextFloat(), r.nextFloat() * 0.6f + 0.4f, r.nextInt(5)) }
     }
-    Box(modifier, Alignment.Center) {
-        Text(
-            "${p.life}", color = Color.White, fontSize = size, fontWeight = FontWeight.Bold, lineHeight = size,
-            letterSpacing = (-2).sp, style = TextStyle(shadow = Shade), maxLines = 1,
-        )
-        val change = last?.let { if (it.kind == "commander") -it.delta else it.delta }
-        androidx.compose.animation.AnimatedVisibility(
-            showDelta && change != null && change != 0,
-            enter = fadeIn(tween(90)) + scaleIn(tween(90), initialScale = 0.8f), exit = fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = with(density) { -(size.toDp() * 0.42f) }),
+    val colors = listOf(Color(0xFFFFD36B), Color(0xFFFF8A80), Color(0xFF82B1FF), Color(0xFFB9F6CA), Color.White)
+    Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+        if (t.value < 1f) {
+            Canvas(Modifier.fillMaxSize()) {
+                pieces.forEachIndexed { k, (x, speed, c) ->
+                    val y = (t.value * speed * 1.4f - 0.15f) * size.height
+                    val sway = sin((t.value * 8 + k) * 1.3f) * 14f
+                    drawRect(colors[c].copy(alpha = 1f - t.value), topLeft = Offset(x * size.width + sway, y), size = androidx.compose.ui.geometry.Size(9f, 14f))
+                }
+            }
+        }
+        Row(
+            Modifier.padding(top = if (small) 40.dp else 52.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFD36B)).padding(horizontal = 12.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val c = change ?: 0
-            Text(
-                if (c > 0) "+$c" else "−${-c}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 8.dp, vertical = 1.dp),
-            )
+            TableIcon(TI.Trophy, null, Color(0xFF2A2006), Modifier.size(18.dp))
+            Text("Winner", color = Color(0xFF2A2006), fontSize = 17.sp, style = TableName.copy(shadow = null), modifier = Modifier.padding(start = 5.dp))
         }
     }
 }
 
-/** Little labels for whatever counters a player has: poison, commander damage, energy... */
+/** A die or coin tumbling in the roller's panel, then the result, facing them. */
 @Composable
-private fun CounterStrip(p: Player, g: GameState, small: Boolean) {
-    val items = buildList {
-        if (p.poison > 0) add("Poison ${p.poison}" to (p.poison >= 7))
-        if (g.commander) {
-            val worst = p.commanderDamage.values.maxOrNull() ?: 0
-            if (worst > 0) add("Cmdr ${worst}" to (worst >= 15))
+private fun RollShow(roll: Roll, reduced: Boolean, modifier: Modifier) {
+    var face by remember(roll.id) { mutableStateOf(if (reduced) roll.result else "") }
+    val spin = remember(roll.id) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(roll.id) {
+        if (reduced) return@LaunchedEffect
+        launch { spin.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+        val faces = when (roll.kind) {
+            "d6" -> (1..6).map { "$it" }
+            "d20" -> (1..20).map { "$it" }
+            else -> listOf("Heads", "Tails")
         }
-        CounterKind.entries.filter { it != CounterKind.POISON }.forEach { k ->
-            val v = p.counter(k)
-            if (v > 0) add((if (k == CounterKind.TAX) "Tax ${v * 2}" else "${k.short} $v") to false)
-        }
-        if (p.ring > 0) add("Ring ${p.ring.coerceAtMost(4)}" to false)
-        if (p.blessing) add("Blessing" to false)
+        repeat(8) { face = faces.random(); delay(40L + it * 10) }
+        face = roll.result
     }
-    if (items.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        items.take(if (small) 3 else 5).forEach { (text, warn) ->
-            Text(
-                text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (warn) Color(0xCC8E1D1D) else Color.Black.copy(alpha = 0.3f)).padding(horizontal = 7.dp, vertical = 2.dp),
-            )
-        }
-        if (items.size > (if (small) 3 else 5)) Text("+${items.size - (if (small) 3 else 5)}", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-    }
-}
-
-/** Whose turn it is: the clock and the button to pass. */
-@Composable
-private fun TurnPill(g: GameState, now: Long, small: Boolean, onAction: (CounterAction) -> Unit) {
-    val haptic = LocalHapticFeedback.current
-    Row(
-        Modifier.height(if (small) 34.dp else 40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)
-            .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onAction(CounterAction.PassTurn) }
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val icon = when (roll.kind) { "d6" -> TI.D6; "d20" -> TI.D20; else -> TI.Coin }
+    Box(
+        modifier.widthIn(min = 150.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 22.dp, vertical = 12.dp),
+        Alignment.Center,
     ) {
-        if (g.clock) {
-            Text(clockText(turnTime(g, now)), color = Color(0xFF15171D), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(14.dp).background(Color(0x3315171D)))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            TableIcon(
+                icon, null, Color.White.copy(alpha = 0.85f),
+                Modifier.size(34.dp).graphicsLayer {
+                    rotationZ = spin.value * 720f
+                    // A coin flips over
+                    if (roll.kind == "coin") scaleX = abs(cos(spin.value * Math.PI.toFloat() * 4))
+                },
+            )
+            Text(face, color = Color.White, fontSize = if (face.length > 2) 34.sp else 56.sp, style = LifeDigits, lineHeight = 58.sp)
         }
-        Text("Pass turn", color = Color(0xFF15171D), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(" ›", color = Color(0xFF15171D), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -456,3 +809,4 @@ fun rememberNow(running: Boolean): Long {
     }
     return now
 }
+

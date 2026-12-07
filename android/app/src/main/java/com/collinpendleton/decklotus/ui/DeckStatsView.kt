@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.deckRefOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ fun DeckStatsView(deck: DeckState, onOpen: (DeckCard) -> Unit) {
     LaunchedEffect(detail.id, cardIds) { runCatching { api.deckTokens(detail.id) }.onSuccess { tokens = it } }
 
     val table = appDeps().table
+    val myName = appDeps().auth.account?.username
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         item(key = "summary") {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -68,8 +70,7 @@ fun DeckStatsView(deck: DeckState, onOpen: (DeckCard) -> Unit) {
         // Below the tiles: it loads after them, and the list keeps the top in place
         item(key = "games") {
             DeckGamesCard(detail.id, onPlay = {
-                val art = detail.cards.firstOrNull { it.commander }?.imageUrl
-                table.playDeck(detail.id, detail.name, artCrop(art), hasCommander(detail.format))
+                table.playDeck(deckRefOf(detail), myName)
             })
         }
         if (stats.spells > 0) item(key = "curve") {

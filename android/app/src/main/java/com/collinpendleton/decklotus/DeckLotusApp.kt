@@ -53,7 +53,7 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     }
     /** The life counter's game and logged games waiting to be sent. */
     val table by lazy {
-        TableStore(File(filesDir, "table.json"), GameLogQueue(File(filesDir, "pending-games.json")) { id, g -> api.logGame(id, g) }, auth, changes, appScope)
+        TableStore(File(filesDir, "table.json"), GameLogQueue(File(filesDir, "pending-games.json")) { id, g -> api.logGame(id, g).id }, api, auth, changes, appScope)
     }
     val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, cache, appScope) }
 

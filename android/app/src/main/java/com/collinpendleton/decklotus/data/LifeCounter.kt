@@ -45,6 +45,9 @@ const val LOG_LOOKBACK = 4
 const val UNDO_LIMIT = 60
 const val ARCHENEMY_LIFE = 40
 
+/** The archenemy's starting life: 40, or the table's if that's higher (the web's rule). */
+fun archenemyLife(start: Int) = maxOf(ARCHENEMY_LIFE, start)
+
 @Serializable
 enum class CounterKind(val label: String, val short: String) {
     POISON("Poison", "Poison"),
@@ -217,6 +220,8 @@ data class GameState(
     val teamSize: Int = 1,
     /** Chess clock: each player's time for the whole game; null for none. */
     val chessMs: Long? = null,
+    /** Chess clock: time given back to a player each time they pass (blitz). */
+    val chessIncrementMs: Long = 0,
     /** A player whose chess clock runs out is out. */
     val timeout: Boolean = false,
     /** The archenemy's seat, in an Archenemy game. */
@@ -344,7 +349,7 @@ fun reduce(g: GameState, action: CounterAction, now: Long): GameState {
             val (to, wrapped) = nextSeat(g, active)
             if (to == null) return g
             g.copy(
-                players = g.players.mapIndexed { i, p -> if (i == active) p.copy(clockMs = p.clockMs + turnTime(g, now)) else p },
+                players = g.players.mapIndexed { i, p -> if (i == active) p.copy(clockMs = p.clockMs + turnTime(g, now) - (if (g.chessMs != null) g.chessIncrementMs else 0)) else p },
                 active = to,
                 round = if (wrapped) g.round + 1 else g.round,
                 turnStartedAt = now,
@@ -608,6 +613,8 @@ data class Setup(
     val format: TableFormat = TableFormat.COMMANDER,
     /** Chess clock minutes per player; null for none. */
     val chessMinutes: Int? = null,
+    /** Seconds given back per pass on the chess clock. */
+    val chessIncrementSec: Int = 0,
     val timeout: Boolean = false,
     /** The archenemy's seat; null for a normal game. */
     val archenemy: Int? = null,
@@ -642,7 +649,15 @@ data class Setup(
 val LIFE_PRESETS = listOf(20 to "Standard", 25 to "Brawl", 30 to "Two-Headed Giant", 40 to "Commander")
 
 /** Chess clock presets: minutes per player. Blitz is 5 minutes each. */
-val CLOCK_PRESETS = listOf(5 to "Blitz", 10 to "Rapid", 25 to "Standard", 50 to "Long")
+data class ClockPreset(val key: String, val label: String, val minutes: Int, val incrementSec: Int)
+
+/** The web's CLOCK_PRESETS: total time each and the time given back per pass. */
+val CLOCK_PRESETS = listOf(
+    ClockPreset("blitz3", "Blitz 3+2", 3, 2),
+    ClockPreset("blitz5", "Blitz 5+3", 5, 3),
+    ClockPreset("rapid15", "Rapid 15+5", 15, 5),
+    ClockPreset("casual25", "25 minutes", 25, 0),
+)
 
 /** A fresh game from [setup]. [myName] names the user's seat when it has no name of its own. */
 fun newGame(setup: Setup, now: Long, myName: String? = null, matchId: String? = null): GameState {
@@ -654,7 +669,7 @@ fun newGame(setup: Setup, now: Long, myName: String? = null, matchId: String? = 
             Player(
                 name = s.nameOf(i, myName),
                 color = seat.color,
-                life = if (i == s.archenemy) ARCHENEMY_LIFE else s.life,
+                life = if (i == s.archenemy) archenemyLife(s.life) else s.life,
                 partner = s.commander && seat.partner,
                 deck = if (mine) s.deckName.orEmpty() else seat.deck.trim(),
                 deckColors = if (mine) s.deckColors else seat.deckColors,
@@ -672,6 +687,7 @@ fun newGame(setup: Setup, now: Long, myName: String? = null, matchId: String? = 
         poisonOut = s.format.poison,
         teamSize = s.format.teamSize,
         chessMs = s.chessMinutes?.let { it * 60_000L },
+        chessIncrementMs = if (s.chessMinutes != null) s.chessIncrementSec.coerceIn(0, 600) * 1000L else 0,
         timeout = s.chessMinutes != null && s.timeout,
         archenemy = s.archenemy,
         planechase = s.planechase,
@@ -701,7 +717,7 @@ fun setupFrom(g: GameState, base: Setup): Setup {
         deckArt = if (mine != null) (if (mine.deckId != null) base.deckArt else null) else base.deckArt,
         deckColors = mine?.deckColors ?: base.deckColors,
         format = g.format, archenemy = g.archenemy, planechase = g.planechase,
-        chessMinutes = g.chessMs?.let { (it / 60_000L).toInt() }, timeout = g.timeout,
+        chessMinutes = g.chessMs?.let { (it / 60_000L).toInt() }, chessIncrementSec = (g.chessIncrementMs / 1000).toInt(), timeout = g.timeout,
         clock = g.clock && g.chessMs == null,
     )
 }
@@ -721,7 +737,7 @@ fun nextGame(g: GameState, now: Long): GameState {
     val fresh = g.copy(
         players = g.players.mapIndexed { i, it ->
             Player(
-                name = it.name, color = it.color, life = if (i == g.archenemy) ARCHENEMY_LIFE else g.startingLife,
+                name = it.name, color = it.color, life = if (i == g.archenemy) archenemyLife(g.startingLife) else g.startingLife,
                 partner = it.partner, deck = it.deck, deckColors = it.deckColors, deckId = it.deckId, art = it.art,
             )
         },
@@ -879,7 +895,7 @@ fun summarize(g: GameState): GameSummary? {
         format = g.format.logFormat ?: if (g.commander) "commander" else null,
         startedAt = g.startedAt,
         durationSeconds = (((g.endedAt ?: g.startedAt) - g.startedAt + 500) / 1000).coerceAtLeast(0),
-        lifeLog = lifeLog(g.startingLife, g.players.map { it.name }, g.log),
+        lifeLog = lifeLog(g.startingLife, g.players.map { it.name }, g.log, starts = g.archenemy?.let { a -> g.players.indices.map { if (it == a) archenemyLife(g.startingLife) else g.startingLife } }),
         matchId = g.match?.id,
         gameNumber = g.match?.game,
         clientRef = gameRef(g),
@@ -912,10 +928,64 @@ fun durationText(seconds: Long): String {
 fun lifeSeries(g: GameState): List<List<Pair<Long, Int>>> {
     val end = (((g.endedAt ?: g.startedAt) - g.startedAt) / 1000).coerceAtLeast(0)
     return g.players.indices.map { i ->
-        val start = if (i == g.archenemy) ARCHENEMY_LIFE else g.startingLife
+        val start = if (i == g.archenemy) archenemyLife(g.startingLife) else g.startingLife
         val points = mutableListOf(0L to start)
         g.log.filter { it.player == i && it.kind == "life" }.forEach { points += (it.at / 1000) to it.value }
         points += maxOf(end, points.last().first) to g.players[i].life
         points
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the panels say and look like (shared/lifeCounter.js KO_LINES, IDENTITY_TONES, lifeHistory)
+// ---------------------------------------------------------------------------------------------
+
+/** What a knocked-out panel says, by reason: the web's KO_LINES. */
+val KO_LINES = mapOf(
+    "life" to listOf("Buried", "Gone to the graveyard", "Bonked", "Flatlined", "Turned to dust", "Taken out back", "Composted"),
+    "commander" to listOf("Commandeered", "Twenty-one and done", "Bonked by a commander", "Voltroned", "Generaled"),
+    "poison" to listOf("Poisoned", "Compleated", "Phyrexianized", "Went green round the gills", "Ten too many"),
+    "concede" to listOf("Scooped", "White flag", "Rage-quit", "Walked off the table", "Gone for snacks"),
+    "manual" to listOf("Knocked out", "Mana screwed into the void", "Exiled", "Milled to nothing", "Bonked"),
+    "time" to listOf("Out of time", "Flagged", "Too slow", "The clock won"),
+)
+
+/** The line [i]'s panel shows while they're out: picked by player and moment, so it stays put. */
+fun koLine(g: GameState, i: Int): String {
+    val p = g.players.getOrNull(i) ?: return ""
+    val reason = when (p.out ?: return "") {
+        OutReason.LIFE -> "life"
+        OutReason.COMMANDER -> "commander"
+        OutReason.POISON -> "poison"
+        OutReason.CONCEDED -> "concede"
+        OutReason.TIME -> "time"
+    }
+    val lines = KO_LINES.getValue(reason)
+    val key = "p${i + 1}:${g.startedAt}:${p.outRound ?: 0}:${g.log.size}"
+    var h = 0L
+    key.forEach { h = (h * 31 + it.code) and 0xFFFFFFFFL }
+    return lines[(h % lines.size).toInt()]
+}
+
+/** Muted tones for a panel with no art, one per identity color (C: colorless or unknown): the web's IDENTITY_TONES. */
+val IDENTITY_TONES = mapOf('W' to 0xFFB8A77A, 'U' to 0xFF2C5A86, 'B' to 0xFF4A3D55, 'R' to 0xFF9A3B2C, 'G' to 0xFF2E6A45, 'C' to 0xFF5D6470)
+
+/** The tones (ARGB) for a color identity, WUBRG order, at least one. */
+fun identityTones(colors: String): List<Long> {
+    val set = colors.uppercase().toSet()
+    return "WUBRG".filter { it in set }.map { IDENTITY_TONES.getValue(it) }.ifEmpty { listOf(IDENTITY_TONES.getValue('C')) }
+}
+
+/** A recent life change: the total before it and the change. */
+data class LifeStep(val from: Int, val delta: Int)
+
+/** [i]'s last [limit] life changes, oldest first (taps close together are one change). */
+fun lifeHistory(g: GameState, i: Int, limit: Int = 4): List<LifeStep> {
+    val out = ArrayList<LifeStep>(limit)
+    for (j in g.log.indices.reversed()) {
+        val e = g.log[j]
+        if (e.kind == "life" && e.player == i) out += LifeStep(e.value - e.delta, e.delta)
+        if (out.size >= limit) break
+    }
+    return out.asReversed()
 }

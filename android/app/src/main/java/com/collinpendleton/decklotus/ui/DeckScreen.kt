@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.deckRefOf
 import androidx.compose.foundation.layout.size
 
 import androidx.compose.material.icons.filled.Edit
@@ -97,6 +98,7 @@ fun DeckScreen(route: Route.Deck) {
     val store = appDeps().decks
     val shopping = appDeps().shopping
     val table = appDeps().table
+    val myName = appDeps().auth.account?.username
     val api = appDeps().api
     val tabs = LocalTabs.current
     val nav = nav
@@ -154,15 +156,21 @@ fun DeckScreen(route: Route.Deck) {
         backdrop = artCrop(previewArt),
         actions = {
                 if (detail != null) {
+                    // Play: the life counter with this deck at your seat; the game logs to it
+                    if (noun == "deck") {
+                        Row(
+                            Modifier.padding(end = 4.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Lotus.gold)
+                                .clickable { table.playDeck(deckRefOf(detail), myName) }.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TableIcon(TI.Play, null, Lotus.onGold, Modifier.size(16.dp))
+                            Text("Play", color = Lotus.onGold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 5.dp))
+                        }
+                    }
                     IconButton(onClick = { nav.push(Route.AddCards(route.id, name)) }) { Icon(Icons.Default.Add, "Add cards", tint = Lotus.text) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2, shape = RoundedCornerShape(14.dp)) {
-                            // The life counter, with this deck as yours; the game is logged to it
-                            if (noun == "deck") DropdownMenuItem(text = { Text("Play this deck") }, leadingIcon = { Icon(LotusIcons.Heart, null) }, onClick = {
-                                menu = false
-                                table.playDeck(route.id, name, artCrop(previewArt), hasCommander(detail.format))
-                            })
                             DropdownMenuItem(text = { Text("Pull list") }, leadingIcon = { Icon(LotusIcons.Pull, null) }, enabled = detail.cards.isNotEmpty(), onClick = { menu = false; nav.push(Route.PullList(route.id, name)) })
                             if (noun == "deck") DropdownMenuItem(text = { Text("Sample hand") }, leadingIcon = { Icon(LotusIcons.Hand, null) }, enabled = detail.cards.any { it.board == "mainboard" }, onClick = {
                                 menu = false

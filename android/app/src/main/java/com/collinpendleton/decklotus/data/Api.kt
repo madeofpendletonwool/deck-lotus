@@ -706,6 +706,20 @@ class Api(private val auth: AuthStore) {
     /** The deck's games, newest first. */
     suspend fun deckGames(deckId: Int): List<LoggedGame> = call<DeckGames>(get("/api/decks/$deckId/games")).games
 
+    /** Changes a logged game; only the fields given change. */
+    suspend fun updateGame(deckId: Int, gameId: Int, fields: JsonObject): LoggedGame =
+        call<LoggedGameResponse>(put("/api/decks/$deckId/games/$gameId", fields)).game
+
+    suspend fun deleteGame(deckId: Int, gameId: Int) {
+        call<JsonObject>(delete("/api/decks/$deckId/games/$gameId"))
+    }
+
+    /** Every game logged and every deck, for records against opponents and the last deck played. */
+    suspend fun playHistory(): PlayHistory = call(get("/api/play/games"))
+
+    /** The plane deck ("planes": planes and phenomena) or scheme deck ("schemes") for Planechase and Archenemy. */
+    suspend fun variantCards(kind: String): List<VariantCard> = call<VariantCards>(get("/api/cards/variant/$kind")).cards
+
     /** Opponent names ([kind] "name") or decks and commanders ("deck") matching [query]. */
     suspend fun playSuggestions(query: String, kind: String): List<PlaySuggestion> {
         val u = url(server(), "/api/play/suggest").toHttpUrlOrNull()!!.newBuilder()

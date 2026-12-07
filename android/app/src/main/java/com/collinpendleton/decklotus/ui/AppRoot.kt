@@ -272,7 +272,10 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
                 enter = slideInVertically(tween(280, easing = Emphasized)) { it },
                 exit = slideOutVertically(tween(220, easing = Emphasized)) { it },
             ) {
-                LifeCounterScreen()
+                LifeCounterScreen(onOpenDeck = { id, name ->
+                    tab = Tab.DECKS.ordinal
+                    navs.getValue(Tab.DECKS).push(Route.Deck(id, name))
+                })
             }
         }
     }

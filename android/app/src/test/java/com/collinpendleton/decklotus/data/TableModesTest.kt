@@ -144,6 +144,41 @@ class TableModesTest {
     }
 
     @Test
+    fun blitzGivesTimeBackOnEachPass() {
+        val p = CLOCK_PRESETS.first { it.key == "blitz5" }
+        val g = newGame(Setup(count = 2, chessMinutes = p.minutes, chessIncrementSec = p.incrementSec, timeout = true), t0).act(CounterAction.FirstPlayer(0), at = t0)
+        val passed = reduce(g, CounterAction.PassTurn, t0 + 10_000)
+        // 5:00 − 10 s + 3 s
+        assertEquals(293_000L, passed.chessLeft(0, t0 + 10_000))
+        assertEquals(3, setupFrom(passed, Setup()).chessIncrementSec)
+    }
+
+    @Test
+    fun archenemyLogsEachStartingLife() {
+        val g = newGame(Setup(count = 3, life = 20, commander = false, me = 1, archenemy = 0), t0, "Collin")
+            .act(CounterAction.Life(0, -40))
+        val log = summarize(g)!!.lifeLog
+        assertEquals(listOf(40, 20, 20), log.starts)
+        // Higher than 40 keeps the table's life
+        assertEquals(50, newGame(Setup(count = 3, life = 50, archenemy = 0), t0).players[0].life)
+        // Without an archenemy there's nothing extra
+        assertNull(summarize(newGame(Setup(count = 2, life = 20), t0).act(CounterAction.Life(1, -20)))!!.lifeLog.starts)
+    }
+
+    @Test
+    fun knockOutLinesAndTones() {
+        val g = newGame(Setup(count = 3), t0).act(CounterAction.Count(1, CounterKind.POISON, 10))
+        val line = koLine(g, 1)
+        assertTrue(line in KO_LINES.getValue("poison"))
+        assertEquals(line, koLine(g, 1))
+        assertEquals("", koLine(g, 0))
+        assertEquals(listOf(0xFF2C5A86, 0xFF9A3B2C), identityTones("ru"))
+        assertEquals(listOf(0xFF5D6470), identityTones(""))
+        val h = newGame(Setup(count = 2, life = 20), t0).act(CounterAction.Life(1, -3), at = t0 + 1000).act(CounterAction.Life(1, 2), at = t0 + 9000)
+        assertEquals(listOf(LifeStep(20, -3), LifeStep(17, 2)), lifeHistory(h, 1))
+    }
+
+    @Test
     fun lifeOverTimeForTheChart() {
         val g = newGame(Setup(count = 2, life = 20, commander = false), t0)
             .act(CounterAction.Life(1, -5), at = t0 + 30_000).act(CounterAction.Life(1, -15), at = t0 + 90_000)

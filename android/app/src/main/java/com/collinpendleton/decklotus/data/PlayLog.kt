@@ -33,12 +33,15 @@ data class LifeLog(
     val start: Int,
     val players: List<String>,
     val events: List<JsonArray>,
+    /** Per-player starting life, when they differ (Archenemy). */
+    val starts: List<Int>? = null,
 )
 
 /** [events] (the counter's log) in the web's compact form. */
-fun lifeLog(start: Int, players: List<String>, events: List<LifeEvent>): LifeLog = LifeLog(
+fun lifeLog(start: Int, players: List<String>, events: List<LifeEvent>, starts: List<Int>? = null): LifeLog = LifeLog(
     v = 1,
     start = start,
+    starts = starts,
     players = players,
     events = events.map { e ->
         buildJsonArray {
@@ -174,6 +177,42 @@ data class Record(val wins: Int, val losses: Int, val draws: Int) {
 
 fun record(games: List<LoggedGame>) = Record(games.count { it.result == "win" }, games.count { it.result == "loss" }, games.count { it.result == "draw" })
 
+/** GET /api/play/games: every game logged, and the decks they were logged to. */
+@Serializable
+data class PlayHistory(val decks: List<PlayDeck> = emptyList(), val games: List<LoggedGame> = emptyList())
+
+@Serializable
+data class PlayDeck(val id: Int, val name: String, val format: String? = null, @SerialName("image_url") val imageUrl: String? = null)
+
+/** A plane, phenomenon or scheme from /api/cards/variant/:kind. [event]: an Unknown Event or joke plane, left out of the deck. */
+@Serializable
+data class VariantCard(
+    val id: Int,
+    val name: String,
+    @SerialName("type_line") val typeLine: String? = null,
+    @SerialName("oracle_text") val oracleText: String? = null,
+    val phenomenon: Boolean = false,
+    val ongoing: Boolean = false,
+    val event: Boolean = false,
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("large_image_url") val largeImageUrl: String? = null,
+    @SerialName("art_crop_url") val artCropUrl: String? = null,
+) {
+    fun toTableCard() = TableCard(id, name, typeLine.orEmpty(), oracleText.orEmpty(), largeImageUrl ?: imageUrl, artCropUrl)
+}
+
+@Serializable
+internal data class VariantCards(val cards: List<VariantCard> = emptyList())
+
+/** Your record against one opponent (by name), from your logged games. */
+data class VersusRecord(val name: String, val wins: Int, val losses: Int, val draws: Int)
+
+/** Records against each of [names] in [games], matched without regard to case. */
+fun versus(games: List<LoggedGame>, names: List<String>): List<VersusRecord> = names.filter { it.isNotBlank() }.distinct().map { n ->
+    val met = games.filter { g -> g.opponents.any { it.name.equals(n, ignoreCase = true) } }
+    VersusRecord(n, met.count { it.result == "win" }, met.count { it.result == "loss" }, met.count { it.result == "draw" })
+}
+
 // ---- Games waiting to be sent ----
 
 /**
@@ -189,14 +228,20 @@ data class PendingGame(val id: String, val deckId: Int, val deckName: String, va
         get() = (request["opponents"] as? JsonArray).orEmpty().mapNotNull { o ->
             (o as? JsonObject)?.let { OpponentSummary(it.text("name"), it.text("deck"), it.text("colors")) }
         }
+    /** The counter's id for the game (client_ref), when it came from the counter. */
+    val clientRef: String? get() = request.text("client_ref").ifEmpty { null }
 }
 
 private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
 sealed interface GameSend {
-    /** Every game went; [sent] of them (by deck id). [dropped] ones the server refused for good. */
-    data class Done(val sent: List<PendingGame>, val dropped: List<Pair<PendingGame, String>>) : GameSend
-    data class Waiting(val message: String, val sent: List<PendingGame> = emptyList()) : GameSend
+    /** The games that went. [ids] maps each one's client_ref to the server's game id. */
+    val sent: List<PendingGame>
+    val ids: Map<String, Int>
+
+    /** Every game went; [dropped] ones the server refused for good. */
+    data class Done(override val sent: List<PendingGame>, val dropped: List<Pair<PendingGame, String>>, override val ids: Map<String, Int> = emptyMap()) : GameSend
+    data class Waiting(val message: String, override val sent: List<PendingGame> = emptyList(), override val ids: Map<String, Int> = emptyMap()) : GameSend
 }
 
 /**
@@ -204,7 +249,7 @@ sealed interface GameSend {
  * logged offline (or with the app killed mid-send) goes later. A game the server refuses outright
  * (its deck was deleted, say) is dropped rather than retried forever.
  */
-class GameLogQueue(private val file: File, private val send: suspend (deckId: Int, JsonObject) -> Unit) {
+class GameLogQueue(private val file: File, private val send: suspend (deckId: Int, JsonObject) -> Int?) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
     private val lock = Mutex()
     private val _pending = MutableStateFlow(read())
@@ -237,25 +282,43 @@ class GameLogQueue(private val file: File, private val send: suspend (deckId: In
         g
     }
 
+    /** Takes a game that hasn't gone yet back out of the queue (logging undone). True if it was there. */
+    suspend fun remove(clientRef: String): Boolean = lock.withLock {
+        val all = read()
+        val left = all.filterNot { it.clientRef == clientRef }
+        if (left.size != all.size) write(left)
+        left.size != all.size
+    }
+
+    /** Adds [fields] (details added after the game) to a game still waiting. True if it was there. */
+    suspend fun update(clientRef: String, fields: JsonObject): Boolean = lock.withLock {
+        val all = read()
+        if (all.none { it.clientRef == clientRef }) return false
+        write(all.map { if (it.clientRef == clientRef) it.copy(request = JsonObject(it.request + fields)) else it })
+        true
+    }
+
     /** Sends every waiting game, oldest first; stops at the first one that can't go yet. */
     suspend fun flush(owner: String): GameSend = lock.withLock {
         val sent = mutableListOf<PendingGame>()
+        val ids = mutableMapOf<String, Int>()
         val dropped = mutableListOf<Pair<PendingGame, String>>()
         for (g in read().filter { it.owner == owner }) {
             try {
-                send(g.deckId, g.request)
+                val id = send(g.deckId, g.request)
                 sent += g
+                if (id != null) g.clientRef?.let { ids[it] = id }
             } catch (e: ApiException) {
                 // Signed out, or the server is busy or broken: try later
                 if (e.code == 401 || e.code == 408 || e.code == 429 || e.code >= 500 || e.code == 0) {
-                    return GameSend.Waiting(e.message ?: "Server error", sent)
+                    return GameSend.Waiting(e.message ?: "Server error", sent, ids)
                 }
                 dropped += g to (e.message ?: "Refused")
             } catch (e: IOException) {
-                return GameSend.Waiting(OFFLINE_MESSAGE, sent)
+                return GameSend.Waiting(OFFLINE_MESSAGE, sent, ids)
             }
             write(read().filterNot { it.id == g.id })
         }
-        GameSend.Done(sent, dropped)
+        GameSend.Done(sent, dropped, ids)
     }
 }

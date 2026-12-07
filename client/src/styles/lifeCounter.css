@@ -1,0 +1,207 @@
+/* Life counter (/table). The setup page and the sheets use the app's theme tokens; the table
+   itself is a black board with each player's own high-contrast color, whatever the theme. */
+
+/* ── Setup ─────────────────────────────────────────────────────────────────────────────── */
+.lc-setup { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-4); padding-bottom: var(--space-7); }
+.lc-setup input[type='text'], .lc-setup input[type='number'], .lc-setup select,
+.lc-sheet-inner input[type='text'], .lc-sheet-inner textarea {
+  width: 100%; min-width: 0; min-height: 40px; padding: 0.45rem 0.6rem; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-md); color: var(--text); font: inherit; font-size: 0.95rem;
+}
+.lc-setup select { padding-right: 2.25rem; }
+.lc-setup input:focus, .lc-setup select:focus, .lc-sheet-inner input:focus, .lc-sheet-inner textarea:focus { outline: none; border-color: var(--primary); }
+.lc-setup-section h3 .muted { font-weight: 400; font-size: 0.8rem; margin-left: var(--space-2); }
+.lc-setup-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+.lc-setup-row .pl-label { min-width: 6.5rem; color: var(--text-secondary); font-size: 0.85rem; }
+.lc-seg { flex-wrap: wrap; }
+.lc-seg .seg-btn { height: 34px; font-size: 0.85rem; padding: 0 0.75rem; }
+.lc-seg .seg-btn.active { background: var(--primary); color: var(--on-primary); }
+.lc-setup-row input.lc-life-input { width: 5.5rem; flex: none; }
+.lc-inline { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: 0.85rem; }
+.lc-inline input[type="number"] { width: 5rem; flex: none; }
+.lc-checks { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.lc-checks label { display: inline-flex; gap: var(--space-2); align-items: center; color: var(--text-secondary); }
+.lc-setup-players { display: flex; flex-direction: column; gap: var(--space-2); }
+.lc-setup-player {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "sw name me" "sw deck deck";
+  gap: 6px var(--space-2); padding: var(--space-2); align-items: center;
+  border: 1px solid var(--border); border-left: 5px solid var(--pc); border-radius: var(--radius-lg); background: var(--bg-secondary);
+}
+.lc-setup-player .lc-swatch { grid-area: sw; align-self: stretch; }
+.lc-setup-player > input[type="text"] { grid-area: name; min-width: 0; }
+.lc-me { grid-area: me; display: inline-flex; gap: 4px; align-items: center; font-size: 0.85rem; color: var(--text-secondary); white-space: nowrap; }
+.lc-setup-deck { grid-area: deck; display: flex; gap: var(--space-2); align-items: center; min-width: 0; }
+.lc-setup-deck > input, .lc-setup-deck > select { flex: 1; min-width: 0; }
+.lc-setup-pips { white-space: nowrap; }
+.lc-partner { display: inline-flex; gap: 4px; align-items: center; font-size: 0.8rem; color: var(--text-secondary); white-space: nowrap; }
+.lc-swatch { width: 40px; min-height: 36px; border-radius: var(--radius-md); border: 2px solid var(--border-strong); background: var(--pc); cursor: pointer; }
+.lc-swatch.on { outline: 3px solid var(--text); outline-offset: 1px; }
+.lc-setup-go { position: sticky; bottom: var(--space-3); display: flex; justify-content: center; }
+.lc-start { min-width: 220px; min-height: 52px; font-size: 1.1rem; border-radius: var(--radius-full); }
+.lc-resume { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between;
+  padding: var(--space-3); border: 1px solid var(--primary); border-radius: var(--radius-lg); background: var(--bg-secondary); }
+
+/* ── Playing: the board takes the whole screen ─────────────────────────────────────────── */
+body.lc-playing { overflow: hidden; overscroll-behavior: none; }
+body.lc-playing #navbar, body.lc-playing #nav-drawer, body.lc-playing #nav-scrim { display: none !important; }
+#table-root.lc-root-playing { position: fixed; inset: 0; z-index: calc(var(--z-modal) - 10); background: #050506; }
+
+.lc-table {
+  position: absolute; inset: 0; display: grid; gap: 5px;
+  padding: max(5px, env(safe-area-inset-top)) max(5px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left));
+  background: #050506; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent; font-family: var(--font-sans);
+}
+.lc-seat { position: relative; container-type: size; overflow: hidden; border-radius: 16px; background: var(--pc); transition: filter 0.2s; }
+.lc-seat.is-active { box-shadow: inset 0 0 0 4px #fff; }
+.lc-seat.is-out { filter: grayscale(0.85) brightness(0.55); }
+.lc-face { position: absolute; left: 50%; top: 50%; width: 100cqw; height: 100cqh; transform: translate(-50%, -50%) rotate(var(--r, 0deg)); }
+.lc-face[data-rot="90"] { --r: 90deg; width: 100cqh; height: 100cqw; }
+.lc-face[data-rot="180"] { --r: 180deg; }
+.lc-face[data-rot="270"] { --r: 270deg; width: 100cqh; height: 100cqw; }
+.lc-art { position: absolute; inset: 0; background-size: cover; background-position: center 25%; opacity: 0.5; }
+.lc-art::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.55)); }
+
+.lc-zone {
+  position: absolute; top: 0; bottom: 0; width: 50%; margin: 0; padding: 0 5%; border: 0; background: transparent;
+  color: rgba(255, 255, 255, 0.4); font: 700 clamp(18px, 13cqmin, 64px) / 1 var(--font-sans); display: flex; align-items: center;
+  cursor: pointer; touch-action: none; transition: background 0.12s;
+}
+.lc-minus { left: 0; justify-content: flex-start; }
+.lc-plus { right: 0; justify-content: flex-end; }
+.lc-zone.pressed { background: rgba(255, 255, 255, 0.12); }
+.lc-zone:focus-visible { outline: 3px solid #fff; outline-offset: -6px; }
+
+.lc-info {
+  position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center;
+  color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); padding: 2.5% 4%;
+}
+.lc-info button { pointer-events: auto; }
+.lc-top { width: 100%; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 0; position: relative; }
+.lc-name { font-weight: 700; font-size: clamp(12px, 7cqmin, 26px); max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-menu-btn {
+  flex: none; margin-left: 4px;
+  width: clamp(36px, 15cqmin, 54px); height: clamp(36px, 15cqmin, 54px); border-radius: 50%;
+  border: 0; background: rgba(0, 0, 0, 0.35); color: #fff; font-size: clamp(16px, 7cqmin, 26px); cursor: pointer;
+  display: grid; place-items: center;
+}
+.lc-mid { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; min-height: 0; }
+.lc-life { font-weight: 800; font-size: clamp(36px, 36cqmin, 220px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.lc-delta { position: absolute; left: 100%; top: 10%; margin-left: 4px; font-weight: 700; font-size: clamp(14px, 9cqmin, 44px); opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
+.lc-delta.on { opacity: 1; }
+.lc-bottom { display: flex; flex-wrap: wrap; gap: 4px 6px; justify-content: center; align-items: center; font-size: clamp(11px, 5.5cqmin, 20px); max-width: 100%; }
+.lc-badge { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.4); font-weight: 700; font-variant-numeric: tabular-nums; }
+.lc-badge.lc-flag { background: #f5c542; color: #2a1d00; text-shadow: none; }
+.lc-badge.lc-danger, .lc-clock.lc-danger { background: #fff; color: #b3261e; text-shadow: none; }
+.lc-deckname { opacity: 0.85; font-size: 0.85em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-deckname .ms { font-size: 0.85em; }
+.lc-turn { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-weight: 700; font-size: clamp(11px, 5.5cqmin, 20px); }
+.lc-clock { padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.4); font-variant-numeric: tabular-nums; }
+.lc-pass {
+  border: 0; border-radius: 999px; padding: 0 clamp(10px, 4cqmin, 18px); min-height: clamp(34px, 13cqmin, 52px);
+  background: #fff; color: #111; font: 700 clamp(12px, 5.5cqmin, 20px) var(--font-sans); cursor: pointer; text-shadow: none;
+}
+.lc-chosen-tag { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: #fff; color: #111; font-weight: 800; text-shadow: none; animation: lc-pop 0.5s ease-out; white-space: nowrap; font-size: clamp(12px, 6cqmin, 22px); }
+@keyframes lc-pop { from { transform: translateX(-50%) scale(0.4); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+.lc-out-cover {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: rgba(0, 0, 0, 0.5); font-size: clamp(12px, 6cqmin, 22px); pointer-events: none; text-align: center;
+}
+.lc-seat.is-out .lc-mid, .lc-seat.is-out .lc-bottom { opacity: 0.2; }
+.lc-revive { border: 2px solid #fff; border-radius: 999px; background: rgba(0, 0, 0, 0.5); color: #fff; padding: 4px 12px; font: 700 clamp(12px, 5cqmin, 18px) var(--font-sans); cursor: pointer; min-height: 36px; }
+
+.lc-hub {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2;
+  display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: rgba(8, 8, 10, 0.94); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+.lc-hub-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #2a2b30; color: #fff; font-size: 20px; display: grid; place-items: center; cursor: pointer; }
+.lc-hub-btn:disabled { opacity: 0.35; }
+.lc-hub-main { width: 52px; height: 52px; margin: -4px 0; background: #fff; color: #111; }
+.lc-hub-turn { font-weight: 800; font-size: 16px; }
+
+/* ── Sheets (themed), turned to face the player they belong to ─────────────────────────── */
+.lc-sheet { position: fixed; inset: 0; z-index: calc(var(--z-modal) - 5); background: rgba(0, 0, 0, 0.55); }
+.lc-sheet-body {
+  position: absolute; left: 50%; top: 50%; width: 100vw; height: 100dvh; transform: translate(-50%, -50%) rotate(var(--r, 0deg));
+  display: flex; align-items: flex-end; justify-content: center; pointer-events: none;
+}
+.lc-sheet-body[data-rot="90"] { --r: 90deg; width: 100dvh; height: 100vw; }
+.lc-sheet-body[data-rot="180"] { --r: 180deg; }
+.lc-sheet-body[data-rot="270"] { --r: 270deg; width: 100dvh; height: 100vw; }
+.lc-sheet-inner {
+  pointer-events: auto; width: min(600px, 100%); max-height: 94%; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg-secondary); color: var(--text); border: 1px solid var(--border); border-bottom: 0;
+  border-radius: 18px 18px 0 0; padding: var(--space-3) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.45); user-select: none; -webkit-user-select: none;
+}
+.lc-sheet-inner input, .lc-sheet-inner textarea { user-select: text; -webkit-user-select: text; }
+.lc-sheet-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.lc-sheet-head h3 { margin: 0; font-size: 1.1rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-sheet-life { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.lc-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--pc); flex: none; }
+.lc-x { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text); display: grid; place-items: center; cursor: pointer; flex: none; }
+.lc-sheet-sub { margin: var(--space-3) 0 var(--space-2); font-size: 0.85rem; color: var(--text-secondary); font-weight: 600; }
+.lc-sheet-sub small { font-weight: 400; color: var(--text-muted); }
+.lc-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px var(--space-3); }
+.lc-step { display: grid; grid-template-columns: minmax(0, 1fr) 44px 2.6rem 44px; align-items: center; gap: 4px; }
+.lc-step-label { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-step-label i { color: var(--text-muted); margin-right: 4px; }
+.lc-step-label small { color: var(--text-muted); }
+.lc-step-btn { height: 44px; border-radius: var(--radius-lg); border: 1px solid var(--border-strong); background: var(--bg-tertiary); color: var(--text); font-size: 1.4rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.lc-step-btn:active { background: var(--bg-hover); }
+.lc-step-value { text-align: center; font-weight: 800; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.lc-toggles, .lc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lc-toggles { margin-bottom: var(--space-3); }
+.lc-toggle, .lc-chip {
+  min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--border-strong);
+  background: var(--bg-tertiary); color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.lc-toggle.on, .lc-chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.lc-chip-sm { min-height: 32px; font-size: 0.8rem; padding: 0 var(--space-2); }
+.lc-sheet-actions, .lc-menu-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.lc-menu-row .btn { min-height: 44px; }
+.lc-edit { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3); }
+.lc-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--text-secondary); }
+.lc-edit .lc-inline { flex-direction: row; }
+.lc-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.lc-swatches .lc-swatch { width: 40px; height: 40px; }
+.lc-menu-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.lc-tool {
+  min-height: 64px; border-radius: var(--radius-lg); border: 1px solid var(--border-strong); background: var(--bg-tertiary); color: var(--text);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+.lc-tool i { font-size: 1.4rem; color: var(--primary); }
+.lc-tool:disabled { opacity: 0.4; }
+.lc-roll { margin-top: var(--space-3); display: flex; align-items: baseline; justify-content: center; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-tertiary); }
+.lc-roll strong { font-size: 2.6rem; line-height: 1; color: var(--primary); animation: lc-roll 0.35s ease-out; }
+@keyframes lc-roll { from { transform: rotate(-25deg) scale(0.5); opacity: 0; } to { transform: none; opacity: 1; } }
+.lc-match-line { margin: 0 0 var(--space-2); font-weight: 600; color: var(--text-secondary); }
+.lc-winners { display: flex; flex-direction: column; gap: 6px; margin-top: var(--space-3); }
+.lc-winner { min-height: 48px; border-radius: var(--radius-lg); border: 1px solid var(--border-strong); border-left: 6px solid var(--pc); background: var(--bg-tertiary); color: var(--text); font: inherit; font-weight: 600; text-align: left; padding: 0 var(--space-3); cursor: pointer; display: flex; align-items: center; gap: var(--space-2); }
+.lc-winner small { color: var(--text-muted); font-weight: 400; }
+.lc-draw { border-left-color: var(--text-muted); }
+.lc-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: 0.9rem; }
+.lc-history li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--space-2); padding: 6px 0; border-bottom: 1px solid var(--border); }
+.lc-history time { color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: 0.8rem; padding-top: 2px; }
+
+.lc-over-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
+.lc-over-head > i { font-size: 2.4rem; color: var(--pc); }
+.lc-over-head > div { flex: 1; min-width: 0; }
+.lc-over-head h2 { margin: 0; font-size: 1.5rem; }
+.lc-over-head p { margin: 2px 0 0; color: var(--text-secondary); font-size: 0.9rem; }
+.lc-log { margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-tertiary); border: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--space-2); }
+.lc-log .lc-sheet-sub { margin: 0; }
+.lc-log-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.lc-log-opps { margin: 0; font-size: 0.85rem; }
+.lc-log-how { width: 100%; }
+.lc-log-more summary { cursor: pointer; color: var(--text-secondary); font-size: 0.85rem; padding: 4px 0; }
+.lc-log-more[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+.lc-log-more input, .lc-log-more textarea { width: 100%; }
+.lc-log-go { display: flex; gap: var(--space-2); }
+.lc-save { flex: 1; min-height: 52px; font-size: 1.05rem; }
+.lc-logged { margin-top: var(--space-3); display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-tertiary); }
+.lc-logged i { font-size: 1.4rem; color: var(--success); }
+.lc-over-next { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+
+/* Logged by the counter, in the play-log views */
+.lc-source { color: var(--primary); margin-left: 4px; font-size: 0.95em; vertical-align: -1px; }

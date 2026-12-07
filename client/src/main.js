@@ -27,6 +27,7 @@ import { setupLending } from './components/lendDialog.js';
 import { setupExchangeSettings } from './components/exchangeSettings.js';
 import { setupValuePage } from './components/valuePage.js';
 import { setupCopyDetails } from './components/copyDetails.js';
+import { setupLifeCounter } from './components/lifeCounter.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -48,6 +49,7 @@ const PAGE_TITLES = {
   value: 'Collection value',
   'inventory-locations': 'Storage locations',
   'pull-list': 'Pull list',
+  table: 'Life counter',
 };
 
 // Pages that live under another nav entry light up their parent's
@@ -87,6 +89,19 @@ class App {
     if (path.startsWith('/share/')) {
       const token = path.split('/share/')[1];
       await loadSharedDeck(token);
+      return;
+    }
+
+    // The life counter opens straight away, signed in or not and online or not: a game in
+    // progress must survive a reload at a table with no signal
+    if (/^\/table\/?$/.test(path)) {
+      document.getElementById('auth-page').classList.add('hidden');
+      this.showPage('table');
+      if (api.token) {
+        api.getProfile().then(() => this.showApp()).catch(() => {
+          // Offline: keep the session for logging later (a 401 already signed out)
+        });
+      }
       return;
     }
 
@@ -226,6 +241,11 @@ class App {
     });
 
     window.addEventListener('auth:expired', () => {
+      // Don't pull a game in progress out from under the table
+      if (this.currentPage === 'table') {
+        showToast('Signed out: sign in again to log games', 'warning', 5000);
+        return;
+      }
       this.showAuthPage();
       showToast('Your session expired. Please log in again.', 'warning', 5000);
     });
@@ -259,6 +279,7 @@ class App {
     setupLending();
     setupExchangeSettings();
     setupCopyDetails();
+    setupLifeCounter();
   }
 }
 

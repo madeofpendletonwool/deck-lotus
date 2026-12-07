@@ -385,7 +385,20 @@ class TableStore(
         val owner = owner() ?: return
         if (queue.pending.value.none { it.owner == owner }) return
         scope.launch {
+            val before = _state.value.sentIds
             val r = withContext(Dispatchers.IO) { queue.flush(owner) }
+            // A game logged again after an undo whose delete never reached the server: the server
+            // answers with the game it already has (same client_ref), so bring that one up to date
+            r.sent.forEach { p ->
+                val ref = p.clientRef ?: return@forEach
+                val id = r.ids[ref] ?: return@forEach
+                if (before[ref] == id && ref !in unlogged) {
+                    try {
+                        api.updateGame(p.deckId, id, p.request)
+                    } catch (_: IOException) {
+                    }
+                }
+            }
             if (r.ids.isNotEmpty()) _state.update { s -> s.copy(sentIds = (s.sentIds + r.ids).entries.toList().takeLast(30).associate { it.toPair() }) }
             r.sent.map { it.deckId }.distinct().forEach { changes.emit(Change.Deck(it, emptyMap())) }
             // Undone while it was on its way

@@ -31,6 +31,8 @@ const val MAX_SEATS = 8
 const val MIN_SEATS = 2
 /** Taps on the same thing within this long count as one change, for undo and the history. */
 const val MERGE_MS = 3_000L
+/** How far back in the history a change looks for an entry to fold into (the web looks four back). */
+const val LOG_LOOKBACK = 4
 const val UNDO_LIMIT = 60
 
 @Serializable
@@ -45,7 +47,7 @@ enum class CounterKind(val label: String, val short: String) {
 
 @Serializable
 enum class OutReason(val label: String, val tag: String?) {
-    LIFE("life", "combat"),
+    LIFE("life", null),
     POISON("poison", "poison"),
     COMMANDER("commander damage", "commander-damage"),
     CONCEDED("conceded", "concede"),
@@ -215,6 +217,7 @@ fun reduce(g: GameState, action: CounterAction, now: Long): GameState {
                 life = if (action.lifeToo) p.life - change else p.life,
             )
             g.withPlayer(action.player, hit).logged(now, action.player, "commander", change, value, action.from, action.which)
+                .let { if (action.lifeToo) it.logged(now, action.player, "life", -change, hit.life) else it }
         }
         is CounterAction.Monarch -> if (action.player == null || ok(action.player)) g.copy(monarch = action.player) else return g
         is CounterAction.Initiative -> if (action.player == null || ok(action.player)) g.copy(initiative = action.player) else return g
@@ -280,14 +283,22 @@ fun nextSeat(g: GameState, from: Int): Pair<Int?, Boolean> {
 
 private fun GameState.withPlayer(i: Int, p: Player) = copy(players = players.toMutableList().also { it[i] = p })
 
-/** Adds a history entry, folding it into the last one when it's the same thing, moments later. */
+/**
+ * Adds a history entry, folding it into a recent one (within [MERGE_MS], among the last
+ * [LOG_LOOKBACK]) about the same thing. Commander damage logs a life entry after it, so a run of
+ * hits stays two entries, as on the web.
+ */
 private fun GameState.logged(now: Long, player: Int, kind: String, delta: Int, value: Int, from: Int? = null, which: Int? = null): GameState {
     val at = (now - startedAt).coerceAtLeast(0)
-    val last = log.lastOrNull()
-    return if (last != null && last.player == player && last.kind == kind && last.from == from && last.which == which && at - last.at < MERGE_MS) {
-        val merged = last.copy(at = at, delta = last.delta + delta, value = value)
-        copy(log = if (merged.delta == 0) log.dropLast(1) else log.dropLast(1) + merged)
-    } else copy(log = log + LifeEvent(at, player, kind, delta, value, from, which))
+    for (j in log.indices.reversed().take(LOG_LOOKBACK)) {
+        val e = log[j]
+        if (at - e.at >= MERGE_MS) break
+        if (e.player == player && e.kind == kind && e.from == from && e.which == which) {
+            val merged = e.copy(at = at, delta = e.delta + delta, value = value)
+            return copy(log = if (merged.delta == 0) log.filterIndexed { k, _ -> k != j } else log.toMutableList().also { it[j] = merged })
+        }
+    }
+    return copy(log = log + LifeEvent(at, player, kind, delta, value, from, which))
 }
 
 /** Why [p] is out of the game, or null if they're still in; with the commander that did it. */
@@ -328,16 +339,19 @@ fun settle(g: GameState, now: Long): GameState {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A state to go back to. The history only ever grows at the end or changes its last entry, so
- * a step keeps its length and last entry rather than a copy of the whole history.
+ * A state to go back to. The history only ever grows at the end or changes one of its last
+ * [LOG_LOOKBACK] entries, so a step keeps its length and those entries rather than a copy of the
+ * whole history (the web's { logLen, logTail }). [logTail] is the single entry older saves kept.
  */
 @Serializable
-data class UndoStep(val game: GameState, val logSize: Int, val logTail: LifeEvent? = null) {
-    fun restore(current: List<LifeEvent>): GameState =
-        game.copy(log = if (logSize == 0) emptyList() else current.take(logSize - 1) + listOfNotNull(logTail))
+data class UndoStep(val game: GameState, val logSize: Int, val logTail: LifeEvent? = null, val tail: List<LifeEvent> = emptyList()) {
+    fun restore(current: List<LifeEvent>): GameState {
+        val kept = tail.ifEmpty { listOfNotNull(logTail) }
+        return game.copy(log = current.take((logSize - kept.size).coerceAtLeast(0)) + kept)
+    }
 
     companion object {
-        fun of(g: GameState) = UndoStep(g.copy(log = emptyList()), g.log.size, g.log.lastOrNull())
+        fun of(g: GameState) = UndoStep(g.copy(log = emptyList()), g.log.size, tail = g.log.takeLast(LOG_LOOKBACK))
     }
 }
 
@@ -462,7 +476,11 @@ fun newGame(setup: Setup, now: Long, myName: String? = null, matchId: String? = 
  */
 fun nextGame(g: GameState, now: Long): GameState {
     val lastWinner = g.ending?.winner
-    val match = g.match?.let { m -> if (g.over) m.copy(game = m.game + 1, winners = m.winners + lastWinner) else m }
+    val match = g.match?.let { m ->
+        // A decided match starts over as a new one (the rematch)
+        if (g.matchSoFar()?.finished == true) Match(id = "m$now", bestOf = m.bestOf)
+        else if (g.over) m.copy(game = m.game + 1, winners = m.winners + lastWinner) else m
+    }
     val fresh = g.copy(
         players = g.players.map {
             Player(name = it.name, color = it.color, life = g.startingLife, partner = it.partner, deck = it.deck, deckColors = it.deckColors, deckId = it.deckId, art = it.art)
@@ -474,6 +492,9 @@ fun nextGame(g: GameState, now: Long): GameState {
     val loser = if (match != null && g.players.size == 2 && lastWinner != null) 1 - lastWinner else null
     return if (loser != null) reduce(fresh, CounterAction.FirstPlayer(loser), now) else fresh
 }
+
+/** The match with this game counted once it's over: whether the match is decided, and by whom. */
+fun GameState.matchSoFar(): Match? = match?.let { if (over) it.copy(winners = it.winners + ending?.winner) else it }
 
 /** A random player still in, to go first. */
 fun randomFirst(g: GameState, random: Random): Int = g.alive.ifEmpty { g.players.indices.toList() }.random(random)
@@ -530,81 +551,97 @@ fun hubY(n: Int): Float {
 @Serializable
 data class OpponentSummary(val name: String, val deck: String = "", val colors: String = "")
 
-/** A finished game from the user's side, ready to log. */
+/** A finished game from the user's side, ready to log: the fields of shared/lifeCounter.js `summarize()`. */
 data class GameSummary(
     val result: String,
     val players: Int,
     /** 1-based place in turn order; null when nobody was picked to go first. */
     val seat: Int?,
+    /** The other players in turn order, from the first player (or from the user when nobody was picked). */
     val opponents: List<OpponentSummary>,
+    /** The table's round when the game ended; null before anyone was picked to go first. */
     val turns: Int?,
     val how: String,
     val tags: List<String>,
+    val format: String?,
+    val startedAt: Long,
     val durationSeconds: Long,
-    val lifeLog: List<LifeEvent>,
+    val lifeLog: LifeLog,
     val matchId: String?,
     val gameNumber: Int?,
+    /** The game's id for the server, so sending it twice logs it once. */
+    val clientRef: String,
 )
 
-/** [g] summed up for the user's seat, or null when nobody is the user or it isn't over. */
+/** The id a game is logged under (client_ref): the phone's start time, unique enough per user. */
+fun gameRef(g: GameState): String = "and-${g.startedAt}"
+
+/**
+ * [g] summed up for the user's seat, or null when nobody is the user or it isn't over. The text
+ * and tags follow the web's: "Won on turn 7. Bob: commander damage (Alice, Edgar); Cy: poison."
+ */
 fun summarize(g: GameState): GameSummary? {
     val me = g.me ?: return null
     val ending = g.ending ?: return null
     val n = g.players.size
     val mine = g.players.getOrNull(me) ?: return null
     val result = when {
-        ending.draw -> "draw"
+        ending.draw || ending.winner == null -> "draw"
         ending.winner == me -> "win"
         else -> "loss"
     }
     val seat = g.first?.let { f -> (me - f + n) % n + 1 }
-    fun name(i: Int?) = i?.let { g.players.getOrNull(it)?.name }
-    val outs = g.players.withIndex().filter { it.index != me && it.value.out != null }
-    val how = when (result) {
-        "draw" -> if (ending.manual) "Called a draw" else "Everyone went out at once"
-        "win" -> {
-            val each = outs.sortedBy { it.value.outRound ?: Int.MAX_VALUE }.joinToString(", ") { (_, p) ->
-                when (p.out) {
-                    OutReason.CONCEDED -> "${p.name} conceded"
-                    OutReason.COMMANDER -> "${p.name} to commander damage" + (if (p.outBy == me) "" else name(p.outBy)?.let { " from $it" }.orEmpty())
-                    else -> "${p.name} to ${p.out!!.label}"
-                }
-            }
-            when {
-                each.isNotEmpty() && ending.manual -> "Won. $each"
-                each.isNotEmpty() -> "Last one standing. $each"
-                else -> "Won"
-            }
-        }
-        else -> when (mine.out) {
-            OutReason.CONCEDED -> "Conceded"
-            OutReason.COMMANDER -> "Out to commander damage" + name(mine.outBy)?.let { " from $it" }.orEmpty()
-            OutReason.POISON -> "Out to poison"
-            OutReason.LIFE -> "Out of life"
-            null -> name(ending.winner)?.let { "$it won" } ?: "Lost"
-        }
+    val from = g.first ?: me
+    val turns = g.round.takeIf { it > 0 }
+    val when_ = turns?.let { " on turn $it" }.orEmpty()
+    fun whoOut(p: Player): String = when (p.out) {
+        OutReason.CONCEDED -> "${p.name} conceded"
+        OutReason.COMMANDER -> "${p.name}: commander damage" + (p.outBy?.let { g.players.getOrNull(it) }?.let { by ->
+            " (" + by.name + (if (by.deck.isNotBlank()) ", ${by.deck}" else "") + ")"
+        }.orEmpty())
+        else -> "${p.name}: ${p.out?.label ?: "out"}"
     }
-    val tags = when (result) {
-        "win" -> outs.mapNotNull { it.value.out?.tag }
-        "loss" -> listOfNotNull(mine.out?.tag)
-        else -> emptyList()
-    }.distinct()
-    val turns = (if (result == "loss") mine.outRound else null) ?: g.round.takeIf { it > 0 }
+    val parts = mutableListOf<String>()
+    val tags = linkedSetOf<String>()
+    val outs = g.players.withIndex().filter { it.value.out != null }.sortedBy { it.value.outRound ?: Int.MAX_VALUE }
+    when (result) {
+        "win" -> {
+            parts += "Won$when_."
+            outs.forEach { it.value.out?.tag?.let(tags::add) }
+        }
+        "loss" -> {
+            val out = mine.out
+            parts += when (out) {
+                OutReason.CONCEDED -> "Conceded$when_."
+                null -> "Lost$when_."
+                else -> "Lost$when_ to ${out.label}."
+            }
+            out?.tag?.let(tags::add)
+            g.players.getOrNull(ending.winner ?: -1)?.let { w -> parts += w.name + (if (w.deck.isNotBlank()) " (${w.deck})" else "") + " won." }
+        }
+        else -> parts += "Draw$when_."
+    }
+    val others = outs.filter { it.index != me }.map { whoOut(it.value) }
+    if (others.isNotEmpty()) parts += others.joinToString("; ") + "."
     return GameSummary(
         result = result,
         players = n,
         seat = seat,
         // "Player 3" is a seat nobody named, not a name to remember
-        opponents = g.players.withIndex().filter { it.index != me }.map { (i, p) ->
+        opponents = (0 until n).map { (from + it) % n }.filter { it != me }.map { i ->
+            val p = g.players[i]
             OpponentSummary(if (p.name == "Player ${i + 1}") "" else p.name, p.deck, p.deckColors)
         },
         turns = turns,
-        how = how,
-        tags = tags,
-        durationSeconds = (((g.endedAt ?: g.startedAt) - g.startedAt) / 1000).coerceAtLeast(0),
-        lifeLog = g.log,
+        how = parts.joinToString(" ").take(500),
+        tags = tags.toList(),
+        format = if (g.commander) "commander" else null,
+        startedAt = g.startedAt,
+        durationSeconds = (((g.endedAt ?: g.startedAt) - g.startedAt + 500) / 1000).coerceAtLeast(0),
+        lifeLog = lifeLog(g.startingLife, g.players.map { it.name }, g.log),
         matchId = g.match?.id,
         gameNumber = g.match?.game,
+        clientRef = gameRef(g),
     )
 }
 

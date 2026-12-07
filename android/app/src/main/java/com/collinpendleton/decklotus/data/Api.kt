@@ -700,6 +700,9 @@ class Api(private val auth: AuthStore) {
 
     suspend fun logGame(deckId: Int, game: GameRequest): LoggedGame = call<LoggedGameResponse>(post("/api/decks/$deckId/games", game)).game
 
+    /** The same, with the body as JSON (a queued game is sent exactly as it was saved). */
+    suspend fun logGame(deckId: Int, game: kotlinx.serialization.json.JsonObject): LoggedGame = call<LoggedGameResponse>(post("/api/decks/$deckId/games", game)).game
+
     /** The deck's games, newest first. */
     suspend fun deckGames(deckId: Int): List<LoggedGame> = call<DeckGames>(get("/api/decks/$deckId/games")).games
 

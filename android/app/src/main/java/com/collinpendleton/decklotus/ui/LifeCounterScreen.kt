@@ -138,7 +138,7 @@ fun LifeCounterScreen() {
                 onLog = { extras ->
                     val summary = summarize(g)
                     if (summary != null && deckId != null) {
-                        store.log(deckId, mine?.deck.orEmpty(), gameRequest(summary, extras, g.endedAt ?: System.currentTimeMillis()))
+                        store.log(deckId, mine?.deck.orEmpty(), gameRequest(summary, extras))
                     }
                 },
                 onSkip = store::skipLog,
@@ -179,6 +179,12 @@ private fun Immersive() {
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    // A fresh window (app restored, coming back from another app) shows the bars again
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        view.context.findActivity()?.window?.let { w ->
+            view.post { WindowCompat.getInsetsController(w, view).hide(WindowInsetsCompat.Type.systemBars()) }
+        }
     }
 }
 

@@ -8,28 +8,57 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.buildJsonArray
 import java.io.File
 import java.io.IOException
 import java.util.UUID
 
 // ---- Wire models for the play log (src/routes/playLogs.js) ----
 
-/** One entry of a game's life history, as sent in `life_log`. [t] is seconds into the game. */
+/**
+ * A game's timeline as sent in `life_log`, the shape shared/lifeCounter.js `lifeLog()` makes:
+ * `{ v: 1, start, players: [name], events: [[sec, playerIndex, kind, d, v, sourceIndex?, cmdIndex?]] }`.
+ * Kinds use the web's names: "life", the counter names, and "cmd" for commander damage.
+ */
 @Serializable
-data class LifeLogEntry(
-    val t: Long,
-    val player: Int,
-    val kind: String,
-    val delta: Int,
-    val value: Int,
-    val from: Int? = null,
-    val which: Int? = null,
+data class LifeLog(
+    /** Always 1 for now; no default, so it is always encoded. */
+    val v: Int,
+    val start: Int,
+    val players: List<String>,
+    val events: List<JsonArray>,
+)
+
+/** [events] (the counter's log) in the web's compact form. */
+fun lifeLog(start: Int, players: List<String>, events: List<LifeEvent>): LifeLog = LifeLog(
+    v = 1,
+    start = start,
+    players = players,
+    events = events.map { e ->
+        buildJsonArray {
+            add(JsonPrimitive((e.at + 500) / 1000))
+            add(JsonPrimitive(e.player))
+            add(JsonPrimitive(if (e.kind == "commander") "cmd" else e.kind))
+            add(JsonPrimitive(e.delta))
+            add(JsonPrimitive(e.value))
+            if (e.from != null) {
+                add(JsonPrimitive(e.from))
+                add(JsonPrimitive(e.which ?: 0))
+            }
+        }
+    },
 )
 
 /**
- * The body of `POST /api/decks/:id/games`. The server reads result through notes and ignores
- * the rest; source, duration_seconds, life_log, match_id and game_number are for servers that
- * know them (migration 041). Field names live here and in [gameRequest] only.
+ * The body of `POST /api/decks/:id/games`, the same as shared/lifeCounter.js `summarize()` sends.
+ * source through client_ref are the life counter fields (migration 041); servers without it
+ * ignore them. Field names live here and in [gameRequest] only.
  */
 @Serializable
 data class GameRequest(
@@ -43,15 +72,17 @@ data class GameRequest(
     val tags: List<String> = emptyList(),
     @SerialName("mvp_cards") val mvpCards: List<String> = emptyList(),
     val notes: String? = null,
-    /** ISO time the game ended, so a game sent late keeps its time. */
+    /** ISO time the game started, so a game sent late keeps its time. */
     @SerialName("played_at") val playedAt: String? = null,
     val format: String? = null,
     /** No default, so it's always sent (defaults aren't encoded). */
     val source: String,
     @SerialName("duration_seconds") val durationSeconds: Long? = null,
-    @SerialName("life_log") val lifeLog: List<LifeLogEntry>? = null,
+    @SerialName("life_log") val lifeLog: LifeLog? = null,
     @SerialName("match_id") val matchId: String? = null,
     @SerialName("game_number") val gameNumber: Int? = null,
+    /** The counter's id for the game: sending it again returns the game already logged, so a retry can't double up. */
+    @SerialName("client_ref") val clientRef: String? = null,
 )
 
 /** How a game was won or lost; the server keeps only these (shared/playStats.js GAME_TAGS). */
@@ -79,8 +110,8 @@ data class LogExtras(
     val notes: String = "",
 )
 
-/** The request for [summary] with the sheet's [extras], played (ended) at [endedAt] ms. */
-fun gameRequest(summary: GameSummary, extras: LogExtras, endedAt: Long, format: String? = null): GameRequest = GameRequest(
+/** The request for [summary] with the sheet's [extras]. */
+fun gameRequest(summary: GameSummary, extras: LogExtras): GameRequest = GameRequest(
     result = extras.result,
     players = summary.players,
     seat = summary.seat,
@@ -91,13 +122,14 @@ fun gameRequest(summary: GameSummary, extras: LogExtras, endedAt: Long, format: 
     tags = extras.tags,
     mvpCards = extras.mvp.map { it.trim() }.filter { it.isNotEmpty() },
     notes = extras.notes.trim().ifEmpty { null },
-    playedAt = java.time.Instant.ofEpochMilli(endedAt).toString(),
-    format = format,
+    playedAt = java.time.Instant.ofEpochMilli(summary.startedAt).toString(),
+    format = summary.format,
     source = "counter",
     durationSeconds = summary.durationSeconds,
-    lifeLog = summary.lifeLog.map { LifeLogEntry(it.at / 1000, it.player, it.kind, it.delta, it.value, it.from, it.which) },
+    lifeLog = summary.lifeLog,
     matchId = summary.matchId,
     gameNumber = summary.gameNumber,
+    clientRef = summary.clientRef,
 )
 
 @Serializable
@@ -115,6 +147,11 @@ data class LoggedGame(
     val how: String? = null,
     val tags: List<String> = emptyList(),
     val notes: String? = null,
+    /** Life counter games (migration 041); older servers leave these out. */
+    val source: String? = null,
+    @SerialName("duration_seconds") val durationSeconds: Long? = null,
+    @SerialName("match_id") val matchId: String? = null,
+    @SerialName("game_number") val gameNumber: Int? = null,
 )
 
 @Serializable
@@ -139,9 +176,22 @@ fun record(games: List<LoggedGame>) = Record(games.count { it.result == "win" },
 
 // ---- Games waiting to be sent ----
 
-/** A logged game not sent yet. [owner] is the server and account it belongs to ([cacheDirName]). */
+/**
+ * A logged game not sent yet. [owner] is the server and account it belongs to ([cacheDirName]).
+ * [request] is the exact body to POST, kept as JSON so a game queued by an older version of the
+ * app still reads (and goes) after the request model changes.
+ */
 @Serializable
-data class PendingGame(val id: String, val deckId: Int, val deckName: String, val request: GameRequest, val createdAt: Long, val owner: String = "")
+data class PendingGame(val id: String, val deckId: Int, val deckName: String, val request: JsonObject, val createdAt: Long, val owner: String = "") {
+    val result: String get() = (request["result"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val turns: Int? get() = (request["turns"] as? JsonPrimitive)?.intOrNull
+    val opponents: List<OpponentSummary>
+        get() = (request["opponents"] as? JsonArray).orEmpty().mapNotNull { o ->
+            (o as? JsonObject)?.let { OpponentSummary(it.text("name"), it.text("deck"), it.text("colors")) }
+        }
+}
+
+private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
 sealed interface GameSend {
     /** Every game went; [sent] of them (by deck id). [dropped] ones the server refused for good. */
@@ -154,7 +204,7 @@ sealed interface GameSend {
  * logged offline (or with the app killed mid-send) goes later. A game the server refuses outright
  * (its deck was deleted, say) is dropped rather than retried forever.
  */
-class GameLogQueue(private val file: File, private val send: suspend (deckId: Int, GameRequest) -> Unit) {
+class GameLogQueue(private val file: File, private val send: suspend (deckId: Int, JsonObject) -> Unit) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
     private val lock = Mutex()
     private val _pending = MutableStateFlow(read())
@@ -163,6 +213,8 @@ class GameLogQueue(private val file: File, private val send: suspend (deckId: In
     private fun read(): List<PendingGame> = try {
         if (file.exists()) json.decodeFromString<List<PendingGame>>(file.readText()) else emptyList()
     } catch (_: Exception) {
+        // Unreadable: set it aside rather than write over someone's games
+        file.renameTo(File(file.path + ".unreadable-" + System.currentTimeMillis()))
         emptyList()
     }
 
@@ -179,7 +231,8 @@ class GameLogQueue(private val file: File, private val send: suspend (deckId: In
     }
 
     suspend fun enqueue(owner: String, deckId: Int, deckName: String, request: GameRequest, now: Long = System.currentTimeMillis()): PendingGame = lock.withLock {
-        val g = PendingGame(UUID.randomUUID().toString(), deckId, deckName, request, now, owner)
+        val body = json.encodeToJsonElement(GameRequest.serializer(), request).jsonObject
+        val g = PendingGame(UUID.randomUUID().toString(), deckId, deckName, body, now, owner)
         write(read() + g)
         g
     }

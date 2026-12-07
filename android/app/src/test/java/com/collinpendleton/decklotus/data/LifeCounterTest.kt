@@ -223,9 +223,9 @@ class LifeCounterTest {
         assertEquals(1, next.first)
         assertEquals(20, next.players[1].life)
         assertNull(next.match!!.winner())
-        next = nextGame(next.act(CounterAction.Life(1, -20)), t0 + 200_000)
-        assertEquals(0, next.match!!.winner())
-        assertTrue(next.match!!.finished)
+        val decided = next.act(CounterAction.Life(1, -20))
+        assertEquals(0, decided.matchSoFar()!!.winner())
+        assertTrue(decided.matchSoFar()!!.finished)
         // Best of three is for two players only
         assertFalse(Setup(count = 3, bestOfThree = true).normalized().bestOfThree)
     }
@@ -281,11 +281,17 @@ class LifeCounterTest {
         assertEquals(1, s.turns)
         assertEquals(1800, s.durationSeconds)
         assertEquals(listOf("commander-damage", "poison", "concede"), s.tags)
-        assertTrue(s.how, s.how.startsWith("Last one standing"))
-        assertTrue(s.how, "Player 2 to commander damage" in s.how)
+        assertEquals("Won on turn 1. Player 2: commander damage (Collin, Atraxa); Player 3: poison; Player 4 conceded.", s.how)
+        assertEquals("commander", s.format)
+        assertEquals("and-$t0", s.clientRef)
         // Seats nobody named go without a name
         assertEquals(listOf("", "", ""), s.opponents.map { it.name })
         assertEquals("Atraxa", summarize(newGame(Setup(count = 2, me = 1, seats = List(MAX_SEATS) { SeatSetup("Bob", deck = "Atraxa") }), t0).act(CounterAction.End(1)))!!.opponents.single().deck)
+        // Opponents go in turn order from the first player, as on the web
+        val named = newGame(Setup(count = 4, me = 0, seats = listOf("Me", "Ann", "Bea", "Cy").map { SeatSetup(it) } + List(4) { SeatSetup() }), t0)
+            .act(CounterAction.FirstPlayer(2), CounterAction.End(0))
+        assertEquals(listOf("Bea", "Cy", "Ann"), summarize(named)!!.opponents.map { it.name })
+        assertEquals(3, summarize(named)!!.seat)
     }
 
     @Test
@@ -299,7 +305,7 @@ class LifeCounterTest {
         assertEquals("loss", s.result)
         assertEquals(1, s.seat)
         assertEquals(2, s.turns)
-        assertEquals("Out to commander damage from Player 3", s.how)
+        assertEquals("Lost on turn 2 to commander damage. Player 3 won. Player 2: life.", s.how)
         assertEquals(listOf("commander-damage"), s.tags)
         // Nobody to log for
         assertNull(summarize(game(me = null).act(CounterAction.End(1))))
@@ -312,23 +318,56 @@ class LifeCounterTest {
         g = reduce(g, CounterAction.Life(1, -7), t0 + 4_000)
         g = reduce(g, CounterAction.Life(1, -13), t0 + 60_000)
         val s = summarize(g)!!
-        val req = gameRequest(s, LogExtras("win", s.tags, s.how, mulligans = 1, mvp = listOf(" Sol Ring ", "")), g.endedAt!!)
+        val req = gameRequest(s, LogExtras("win", s.tags, s.how, mulligans = 1, mvp = listOf(" Sol Ring ", "")))
         val json = Json { explicitNulls = false }
         val o = json.parseToJsonElement(json.encodeToString(GameRequest.serializer(), req)).jsonObject
         assertEquals("win", o["result"]!!.jsonPrimitive.content)
         assertEquals("counter", o["source"]!!.jsonPrimitive.content)
         assertEquals("60", o["duration_seconds"]!!.jsonPrimitive.content)
         assertEquals(listOf("Sol Ring"), o["mvp_cards"]!!.jsonArray.map { it.jsonPrimitive.content })
-        val log = o["life_log"]!!.jsonArray
-        assertEquals(2, log.size)
-        assertEquals("-13", log[1].jsonObject["delta"]!!.jsonPrimitive.content)
-        assertEquals("0", log[1].jsonObject["value"]!!.jsonPrimitive.content)
-        assertEquals("60", log[1].jsonObject["t"]!!.jsonPrimitive.content)
+        // The web's compact timeline: { v, start, players, events: [[sec, player, kind, d, v]] }
+        val log = o["life_log"]!!.jsonObject
+        assertEquals("1", log["v"]!!.jsonPrimitive.content)
+        assertEquals("20", log["start"]!!.jsonPrimitive.content)
+        assertEquals(2, log["players"]!!.jsonArray.size)
+        val events = log["events"]!!.jsonArray
+        assertEquals(2, events.size)
+        assertEquals("[60,1,\"life\",-13,0]", events[1].toString())
+        assertEquals("and-$t0", o["client_ref"]!!.jsonPrimitive.content)
+        assertEquals(java.time.Instant.ofEpochMilli(t0).toString(), o["played_at"]!!.jsonPrimitive.content)
+        assertFalse("match_id" in o)
         assertEquals("1", o["mulligans"]!!.jsonPrimitive.content)
         assertNotNull(o["played_at"])
         // No seat without a first player; nothing sent for it
         assertFalse("seat" in o)
         assertFalse("notes" in o)
+    }
+
+    @Test
+    fun commanderDamageLogsAsCmd() {
+        // Commander damage, then the life it took (as the web logs it); repeated hits fold into both
+        val g = game().act(
+            CounterAction.CommanderDamage(1, from = 2, delta = 5, which = 1),
+            CounterAction.CommanderDamage(1, from = 2, delta = 2, which = 1),
+        )
+        val ev = lifeLog(40, g.players.map { it.name }, g.log).events.map { it.toString() }
+        assertEquals(listOf("[10,1,\"cmd\",7,7,2,1]", "[10,1,\"life\",-7,33]"), ev)
+        // Undo puts both entries back as they were
+        val t = Table(game()).apply(CounterAction.CommanderDamage(1, from = 2, delta = 5), t0).apply(CounterAction.Life(1, 3), t0 + 10_000)
+        assertEquals(3, t.game.log.size)
+        assertEquals(2, t.undo().game.log.size)
+    }
+
+    @Test
+    fun aDecidedMatchStartsANewOne() {
+        val setup = Setup(count = 2, life = 20, commander = false, me = 0, bestOfThree = true)
+        var g = newGame(setup, t0, matchId = "abc").act(CounterAction.Life(1, -20))
+        g = nextGame(g, t0 + 1).act(CounterAction.Life(1, -20))
+        assertEquals(0, g.matchSoFar()!!.winner())
+        val rematch = nextGame(g, t0 + 2)
+        assertEquals(1, rematch.match!!.game)
+        assertEquals(emptyList<Int?>(), rematch.match!!.winners)
+        assertFalse(rematch.match!!.id == "abc")
     }
 
     @Test

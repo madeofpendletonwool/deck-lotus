@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.collinpendleton.decklotus.data.Change
 import com.collinpendleton.decklotus.data.LoggedGame
 import com.collinpendleton.decklotus.data.OpponentSummary
+import com.collinpendleton.decklotus.data.durationText
 import com.collinpendleton.decklotus.data.record
 import kotlinx.coroutines.CancellationException
 import java.time.LocalDateTime
@@ -84,8 +85,16 @@ fun DeckGamesCard(deckId: Int, onPlay: () -> Unit) {
                 }
             }
         }
-        pending.forEach { p -> GameRow(p.request.result, p.request.opponents, "Waiting to send", p.request.turns, waiting = true) }
-        list.orEmpty().take(5).forEach { g -> GameRow(g.result, g.opponents, dateLabel(g.playedAt), g.turns) }
+        pending.forEach { p -> GameRow(p.result, p.opponents, "Waiting to send", p.turns, waiting = true) }
+        list.orEmpty().take(5).forEach { g ->
+            val line = listOfNotNull(
+                dateLabel(g.playedAt),
+                g.turns?.let { "turn $it" },
+                g.durationSeconds?.takeIf { it > 0 }?.let { durationText(it) },
+                g.gameNumber?.takeIf { g.matchId != null }?.let { "game $it of a match" },
+            )
+            GameRow(g.result, g.opponents, line.joinToString(" · "), turns = null)
+        }
         if (failed && list == null) Text("Can't reach the server for this deck's games.", color = Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         TextButton(onClick = onPlay, modifier = Modifier.padding(top = 4.dp)) { Text("Play this deck") }
     }

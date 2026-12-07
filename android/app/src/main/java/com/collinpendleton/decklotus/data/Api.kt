@@ -696,6 +696,22 @@ class Api(private val auth: AuthStore) {
     /** Adds copies to the collection, each in the printing given. */
     suspend fun bulkAdd(items: List<BulkAddItem>): BulkAddResult = call(post("/api/inventory/bulk-add", BulkAddBody(items)))
 
+    // ---- Play log ----
+
+    suspend fun logGame(deckId: Int, game: GameRequest): LoggedGame = call<LoggedGameResponse>(post("/api/decks/$deckId/games", game)).game
+
+    /** The deck's games, newest first. */
+    suspend fun deckGames(deckId: Int): List<LoggedGame> = call<DeckGames>(get("/api/decks/$deckId/games")).games
+
+    /** Opponent names ([kind] "name") or decks and commanders ("deck") matching [query]. */
+    suspend fun playSuggestions(query: String, kind: String): List<PlaySuggestion> {
+        val u = url(server(), "/api/play/suggest").toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("q", query.trim())
+            .addQueryParameter("kind", kind)
+            .build()
+        return call<PlaySuggestions>(Request.Builder().url(u).get().build()).suggestions
+    }
+
     companion object {
         private const val USER_AGENT = "DeckLotus-Android"
 

@@ -332,8 +332,13 @@ export function opponentSuggestions(userId, query = '', kind = 'deck') {
       [like, `${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`]
     );
     for (const r of rows) {
+      // A deck met before under a commander's name takes the card's colors if it has none
+      const met = out.find((o) => o.value.toLowerCase() === r.name.toLowerCase());
+      if (met) {
+        if (!met.colors) met.colors = wubrg(r.color_identity);
+        continue;
+      }
       if (out.length >= 12) break;
-      if (out.some((o) => o.value.toLowerCase() === r.name.toLowerCase())) continue;
       out.push({ value: r.name, colors: wubrg(r.color_identity), count: 0, logged: false });
     }
   }

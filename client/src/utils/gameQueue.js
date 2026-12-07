@@ -44,6 +44,23 @@ export function createGameQueue({ storage, send, key = QUEUE_KEY }) {
       list.push({ ...entry, queuedAt: Date.now(), tries: 0 });
       write(list.slice(-MAX_QUEUED));
     },
+    /** Take a game back out before it was sent (its log was undone). True if it was queued. */
+    remove(clientRef) {
+      const list = read();
+      const left = list.filter((e) => e.body?.client_ref !== clientRef);
+      write(left);
+      return left.length !== list.length;
+    },
+    /** Change a queued game's body (details added while offline). True if it was queued. */
+    update(clientRef, patch) {
+      let found = false;
+      write(read().map((e) => {
+        if (e.body?.client_ref !== clientRef) return e;
+        found = true;
+        return { ...e, body: { ...e.body, ...patch } };
+      }));
+      return found;
+    },
     /**
      * Send everything queued, oldest first. Resolves to { sent: [entry], failed: [{ entry, error }],
      * left } where failed entries were refused by the server (dropped) and `left` are still queued.

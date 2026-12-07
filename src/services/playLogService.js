@@ -317,7 +317,9 @@ export function opponentSuggestions(userId, query = '', kind = 'deck') {
       const key = value.toLowerCase();
       const prev = seen.get(key);
       if (prev) prev.count++;
-      else seen.set(key, { value, colors: kind === 'name' ? '' : o.colors || '', count: 1, logged: true });
+      // A player comes with the deck they played most recently, so the counter can seat them with it
+      else if (kind === 'name') seen.set(key, { value, colors: o.colors || '', deck: o.deck || '', count: 1, logged: true });
+      else seen.set(key, { value, colors: o.colors || '', count: 1, logged: true });
     }
   }
   const out = [...seen.values()].sort((a, b) => b.count - a.count).slice(0, 8);

@@ -66,3 +66,16 @@ test('one flush at a time', async () => {
   await a;
   assert.equal(calls, 1);
 });
+
+test('a queued game can be changed or taken back before it is sent', () => {
+  const q = createGameQueue({ storage: memoryStorage(), send: async () => {} });
+  q.add({ deckId: 1, body: { client_ref: 'a', result: 'win' } });
+  q.add({ deckId: 1, body: { client_ref: 'b', result: 'loss' } });
+  assert.equal(q.update('a', { notes: 'Top-decked it' }), true);
+  assert.equal(q.list()[0].body.notes, 'Top-decked it');
+  assert.equal(q.list()[0].body.result, 'win');
+  assert.equal(q.update('zzz', { notes: 'x' }), false);
+  assert.equal(q.remove('a'), true);
+  assert.equal(q.remove('a'), false);
+  assert.deepEqual(q.list().map((e) => e.body.client_ref), ['b']);
+});

@@ -5,7 +5,7 @@
  * Network first, cache as the fallback: online you always get the current build, offline the
  * last one that loaded. API calls are never cached (the counter queues game logs itself).
  */
-const CACHE = 'dl-table-v1';
+const CACHE = 'dl-table-v2';
 const SHELL = '/table';
 
 self.addEventListener('install', (event) => {
@@ -18,6 +18,15 @@ self.addEventListener('install', (event) => {
         // The page's own scripts and styles, so a reload works offline from the first visit
         const html = await res.text();
         const urls = [...html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css|woff2?|png|ico))"/g)].map((m) => m[1]);
+        // and the fonts and icons the stylesheets point at (the counter's own font among them)
+        for (const css of urls.filter((u) => u.endsWith('.css'))) {
+          try {
+            const text = await (await fetch(css)).text();
+            for (const m of text.matchAll(/url\(["']?(\/[^"')]+\.(?:woff2?|svg|png))["']?\)/g)) urls.push(m[1]);
+          } catch {
+            // Offline mid-install: the next visit fills the cache
+          }
+        }
         await Promise.all([...new Set(urls)].map((u) => cache.add(u).catch(() => {})));
       }
     } catch {

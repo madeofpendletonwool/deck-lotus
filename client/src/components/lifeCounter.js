@@ -1015,18 +1015,23 @@ function change(pid, d) {
   if (cmdMode && !g.result) {
     if (pid === cmdMode.target) return;
     const target = cmdMode.target;
+    // Marked as coalescing before the redraw, so the history column leaves this change out
+    const had = pend.has(target);
+    if (!had) pend.set(target, null);
     if (act({ type: 'cmd', p: target, from: pid, i: cmdMode.which?.[pid] || 0, d })) {
       if (d > 0) flashFrom(target, pid);
       holdDelta(target);
       vibrate(10);
-    }
+    } else if (!had) pend.delete(target);
     return;
   }
+  const had = pend.has(pid);
+  if (!had) pend.set(pid, null);
   if (act({ type: 'life', p: pid, d })) {
     bump(pid, d);
     holdDelta(pid);
     vibrate(Math.abs(d) >= 10 ? 25 : 8);
-  }
+  } else if (!had) pend.delete(pid);
 }
 
 // ── Sheets ───────────────────────────────────────────────────────────────────────────────

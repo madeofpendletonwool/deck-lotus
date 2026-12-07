@@ -7,7 +7,8 @@
  * `par`, the average of 1 / players over its games, and "doing better" means clearing par, not 50%.
  *
  * games: [{ id, deck_id, version_id, played_at, format, result, players, seat, opponents: [{ name,
- *          deck, colors }], mulligans, turns, how, tags: [], mvp_cards: [], weak_cards: [] }]
+ *          deck, colors }], mulligans, turns, how, tags: [], mvp_cards: [], weak_cards: [],
+ *          source ('manual' | 'counter'), duration_seconds, match_id, game_number }]
  */
 import { emptyRecord, addResult, finish, shrink } from './winRates.js';
 
@@ -186,7 +187,56 @@ export function deckPlayStats(games, versions = []) {
     lossTags: tagCounts('loss'),
     mvp: tally(list, 'mvp_cards'),
     weak: tally(list, 'weak_cards'),
+    length: gameLength(list),
+    matches: matchRecord(list),
+    fromCounter: list.filter((g) => g.source === 'counter').length,
   };
+}
+
+/**
+ * How long games take, from games with a recorded length (the life counter records it):
+ * { games, avg, win, loss } in seconds, null where there's nothing to average.
+ */
+export function gameLength(games) {
+  const timed = (games || []).filter((g) => Number(g.duration_seconds) > 0);
+  const avg = (list) => (list.length ? list.reduce((s, g) => s + Number(g.duration_seconds), 0) / list.length : null);
+  return {
+    games: timed.length,
+    avg: avg(timed),
+    win: avg(timed.filter((g) => g.result === 'win')),
+    loss: avg(timed.filter((g) => g.result === 'loss')),
+  };
+}
+
+/**
+ * Best-of-three matches, from games that share a match_id: a match is won at two game wins,
+ * lost at two losses, and otherwise unfinished (draws, or games that weren't all logged).
+ */
+export function matchRecord(games) {
+  const byMatch = new Map();
+  for (const g of games || []) {
+    if (!g.match_id) continue;
+    if (!byMatch.has(g.match_id)) byMatch.set(g.match_id, []);
+    byMatch.get(g.match_id).push(g);
+  }
+  const out = { matches: byMatch.size, won: 0, lost: 0, unfinished: 0, games: 0 };
+  for (const list of byMatch.values()) {
+    out.games += list.length;
+    const wins = list.filter((g) => g.result === 'win').length;
+    const losses = list.filter((g) => g.result === 'loss').length;
+    if (wins >= 2 && wins > losses) out.won++;
+    else if (losses >= 2 && losses > wins) out.lost++;
+    else out.unfinished++;
+  }
+  return out;
+}
+
+/** "34 min", "1 h 5 min" */
+export function durationLabel(seconds) {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '–';
+  const m = Math.round(Number(seconds) / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
 export function ordinal(n) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordOf, deckPlayStats, leaderboard, playgroup, versionVerdict, parOf, ordinal, groupBy, parseTime } from './playStats.js';
+import { recordOf, deckPlayStats, leaderboard, playgroup, versionVerdict, parOf, ordinal, groupBy, parseTime, gameLength, matchRecord, durationLabel } from './playStats.js';
 
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
@@ -138,4 +138,30 @@ test('helpers', () => {
   assert.equal(parseTime('garbage'), null);
   const rows = groupBy([game({ format: 'a' }), game({ format: 'a' }), game({ format: null })], (g) => g.format);
   assert.deepEqual(rows.map((r) => [r.key, r.games]), [['a', 2]]);
+});
+
+test('game length and best-of-three matches from counter games', () => {
+  const games = [
+    game({ result: 'win', duration_seconds: 1800, source: 'counter', match_id: 'm1', game_number: 1 }),
+    game({ result: 'loss', duration_seconds: 2400, source: 'counter', match_id: 'm1', game_number: 2 }),
+    game({ result: 'win', duration_seconds: 1200, source: 'counter', match_id: 'm1', game_number: 3 }),
+    game({ result: 'loss', source: 'counter', match_id: 'm2', game_number: 1 }),
+    game({ result: 'loss', match_id: 'm2', game_number: 2 }),
+    game({ result: 'win', match_id: 'm3' }),
+    game({ result: 'draw', duration_seconds: 0 }),
+  ];
+  const len = gameLength(games);
+  assert.equal(len.games, 3);
+  assert.equal(len.avg, 1800);
+  assert.equal(len.win, 1500);
+  assert.equal(len.loss, 2400);
+  assert.deepEqual(matchRecord(games), { matches: 3, won: 1, lost: 1, unfinished: 1, games: 6 });
+  assert.equal(durationLabel(1800), '30 min');
+  assert.equal(durationLabel(3900), '1 h 5 min');
+  assert.equal(durationLabel(null), '–');
+  const s = deckPlayStats(games);
+  assert.equal(s.fromCounter, 4);
+  assert.equal(s.length.avg, 1800);
+  assert.equal(s.matches.won, 1);
+  assert.equal(gameLength([]).avg, null);
 });

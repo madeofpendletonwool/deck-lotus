@@ -542,8 +542,8 @@ function seatInfo(p, g) {
   return `
     <div class="lc-top">
       <span class="lc-name">${escapeHtml(p.name)}${p.me ? ' <i class="ph-fill ph-user-circle" title="You"></i>' : ''}</span>
-      <button type="button" class="lc-menu-btn" data-lc-player="${p.id}" aria-label="${escapeHtml(p.name)}: counters and more"><i class="ph ph-dots-three-outline"></i></button>
     </div>
+    <button type="button" class="lc-menu-btn" data-lc-player="${p.id}" aria-label="${escapeHtml(p.name)}: counters and more"><i class="ph ph-dots-three-outline"></i></button>
     <div class="lc-mid">
       <span class="lc-life" aria-live="polite">${p.life}</span>
       <span class="lc-delta${delta ? ' on' : ''}">${delta > 0 ? `+${delta}` : delta < 0 ? `−${-delta}` : ''}</span>

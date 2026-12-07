@@ -879,6 +879,8 @@ function renderDeckCards() {
   const mainboard = document.getElementById('mainboard');
   const sideboard = document.getElementById('sideboard');
   const maybeboard = document.getElementById('maybeboard');
+  const deckFilterSearch = document.getElementById('deck-filter-search');
+  const deckFilterClear = document.getElementById('deck-filter-clear');
 
   // Filter cards by board type (board_type authoritative, is_sideboard legacy fallback)
   let mainboardCards = currentDeck.cards.filter(isMainboardCard);
@@ -944,6 +946,9 @@ function renderDeckCards() {
       currentFilter.cmc = null;
       currentFilter.color = null;
       currentFilter.ownership = null;
+      deckFilterSearch.value = '';
+      deckFilterQuery = '';
+      deckFilterClear.classList.add('hidden');
       renderDeckCards();
       // Re-render stats to clear highlighted segments
       loadDeckStats();

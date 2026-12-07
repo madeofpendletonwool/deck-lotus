@@ -105,6 +105,46 @@ function withImageSizes(row) {
   };
 }
 
+/** Sets that only print joke or event cards: planes from them are left out of a Planechase deck by default. */
+const EVENT_SETS = new Set(['OUNK', 'PSSC']);
+
+/**
+ * The cards of a casual variant's own deck, for the life counter: 'planes' (planes and phenomena,
+ * for Planechase) or 'schemes' (for Archenemy). One entry per card with its default printing's
+ * images. `event` marks cards printed only for events or as jokes (Unknown Event, Secret Lair).
+ */
+export function variantCards(kind) {
+  const where = kind === 'schemes'
+    ? "c.layout = 'scheme'"
+    : "c.layout = 'planar' AND (c.type_line LIKE '%Plane %' OR c.type_line LIKE '%Phenomenon%')";
+  const rows = statement(
+    `SELECT c.id, c.name, c.type_line, c.oracle_text, GROUP_CONCAT(DISTINCT p.set_code) AS sets
+     FROM cards c JOIN printings p ON p.card_id = c.id
+     WHERE ${where}
+     GROUP BY c.id ORDER BY c.name COLLATE NOCASE`
+  ).all();
+  const printingQuery = statement(
+    `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
+     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+  );
+  return rows.map((c) => {
+    const sets = String(c.sets || '').split(',').filter(Boolean);
+    const { image_url, large_image_url, art_crop_url } = withImageSizes(printingQuery.get(c.id));
+    return {
+      id: c.id,
+      name: c.name,
+      type_line: c.type_line,
+      oracle_text: c.oracle_text || '',
+      phenomenon: /Phenomenon/.test(c.type_line || ''),
+      ongoing: /Ongoing/.test(c.type_line || ''),
+      event: sets.length > 0 && sets.every((s) => EVENT_SETS.has(s)),
+      image_url: image_url || null,
+      large_image_url,
+      art_crop_url,
+    };
+  });
+}
+
 /**
  * Get card by ID with all printings and prices
  */

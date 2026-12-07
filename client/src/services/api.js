@@ -137,6 +137,11 @@ class ApiClient {
   }
 
   // Card methods
+  /** Planechase planes or Archenemy schemes: kind 'planes' | 'schemes'. */
+  async getVariantCards(kind) {
+    return this.request(`/cards/variant/${kind}`);
+  }
+
   async searchCards(query, limit = 20, type = null, { signal } = {}) {
     const params = new URLSearchParams({ q: query, limit });
     if (type) params.append('type', type);

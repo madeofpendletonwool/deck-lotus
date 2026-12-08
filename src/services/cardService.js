@@ -145,6 +145,41 @@ export function variantCards(kind) {
   });
 }
 
+let popularCache = null;
+
+/**
+ * The most played commanders, for the life counter's commander picker before anything is typed:
+ * legendary creatures by EDHREC rank, each with its default printing's art. Worked out once and
+ * kept, as the ranks only change with a card data update.
+ */
+export function popularCommanders(limit = 18) {
+  if (!popularCache || Date.now() - popularCache.at > 6 * 3600000) {
+    const rows = statement(
+      `SELECT c.id, c.name, c.color_identity FROM cards c
+       WHERE c.edhrec_rank IS NOT NULL AND c.type_line LIKE 'Legendary%Creature%'
+         AND (c.layout IS NULL OR c.layout NOT IN ('art_series', 'token', 'double_faced_token', 'emblem'))
+       ORDER BY c.edhrec_rank LIMIT 60`
+    ).all();
+    const printingQuery = statement(
+      `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
+       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+    );
+    const seen = new Set();
+    const cards = [];
+    for (const r of rows) {
+      if (seen.has(r.name)) continue;
+      seen.add(r.name);
+      const { art_crop_url } = withImageSizes(printingQuery.get(r.id));
+      if (!art_crop_url) continue;
+      const colors = ['W', 'U', 'B', 'R', 'G'].filter((x) => String(r.color_identity || '').includes(x)).join('');
+      cards.push({ name: r.name, colors, art_crop_url });
+      if (cards.length >= 36) break;
+    }
+    popularCache = { at: Date.now(), cards };
+  }
+  return popularCache.cards.slice(0, limit);
+}
+
 /**
  * Get card by ID with all printings and prices
  */

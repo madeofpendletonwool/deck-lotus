@@ -18,6 +18,7 @@ import {
   getCardOwnershipAndUsage,
   resolveCardNames,
   variantCards,
+  popularCommanders,
 } from '../services/cardService.js';
 import { parseDeckList } from '../services/importService.js';
 import { authenticate } from '../middleware/auth.js';
@@ -76,6 +77,19 @@ router.get('/search', authenticate, (req, res, next) => {
   }
 });
 
+
+/**
+ * GET /api/cards/commanders/popular?limit=18
+ * The most played commanders, for the life counter's picker: { cards: [{ name, colors, art_crop_url }] }
+ */
+router.get('/commanders/popular', authenticate, (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.json({ cards: popularCommanders(Math.min(36, Number(req.query.limit) || 18)) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * GET /api/cards/variant/:kind

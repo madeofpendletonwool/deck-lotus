@@ -19,6 +19,7 @@ import {
   resolveCardNames,
   variantCards,
   popularCommanders,
+  commanderArt,
 } from '../services/cardService.js';
 import { parseDeckList } from '../services/importService.js';
 import { authenticate } from '../middleware/auth.js';
@@ -86,6 +87,19 @@ router.get('/commanders/popular', authenticate, (req, res, next) => {
   try {
     res.set('Cache-Control', 'private, max-age=3600');
     res.json({ cards: popularCommanders(Math.min(36, Number(req.query.limit) || 18)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/cards/commander-art  { names: [string] } (up to 40)
+ * Art and colors for commanders known by name: { cards: { [name]: { name, colors, art_crop_url } } }
+ */
+router.post('/commander-art', authenticate, (req, res, next) => {
+  try {
+    const names = Array.isArray(req.body?.names) ? req.body.names.filter((n) => typeof n === 'string').slice(0, 40) : [];
+    res.json({ cards: commanderArt(names) });
   } catch (error) {
     next(error);
   }

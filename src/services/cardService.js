@@ -181,6 +181,39 @@ export function popularCommanders(limit = 18) {
 }
 
 /**
+ * Art and colors for commanders known only by name (typed in, remembered, or from the play log),
+ * for the life counter's panels: the exact card, then a double-faced card's front, then the most
+ * played legendary whose name starts with or contains what was given ("Krenko" finds Krenko, Mob
+ * Boss). Returns { [given name]: { name, colors, art_crop_url } } for the names it found.
+ */
+export function commanderArt(names) {
+  const out = {};
+  const printingQuery = statement(
+    `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
+     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+  );
+  const legendary = "(c.type_line LIKE 'Legendary%' OR c.oracle_text LIKE '%can be your commander%')";
+  const tries = [
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name = ? COLLATE NOCASE ORDER BY ${BY_POPULARITY} LIMIT 1`),
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name LIKE ? || ' // %' ORDER BY ${BY_POPULARITY} LIMIT 1`),
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name LIKE ? || '%' AND ${legendary} ORDER BY ${BY_POPULARITY} LIMIT 1`),
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name LIKE '%' || ? || '%' AND ${legendary} ORDER BY ${BY_POPULARITY} LIMIT 1`),
+  ];
+  for (const given of names) {
+    const name = String(given || '').trim();
+    if (name.length < 2 || out[given]) continue;
+    const like = name.replace(/[%_]/g, ' ');
+    let row = null;
+    for (let i = 0; i < tries.length && !row; i++) row = tries[i].get(i === 0 ? name : like) || null;
+    if (!row) continue;
+    const { art_crop_url } = withImageSizes(printingQuery.get(row.id));
+    const colors = ['W', 'U', 'B', 'R', 'G'].filter((x) => String(row.color_identity || '').includes(x)).join('');
+    out[given] = { name: row.name, colors, art_crop_url: art_crop_url || null };
+  }
+  return out;
+}
+
+/**
  * Get card by ID with all printings and prices
  */
 export function getCardById(cardId) {

@@ -138,6 +138,10 @@ class ApiClient {
 
   // Card methods
   /** Planechase planes or Archenemy schemes: kind 'planes' | 'schemes'. */
+  async getCommanderArt(names) {
+    return this.request('/cards/commander-art', { method: 'POST', body: JSON.stringify({ names }) });
+  }
+
   async getPopularCommanders(limit = 18) {
     return this.request(`/cards/commanders/popular?limit=${limit}`);
   }

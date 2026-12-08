@@ -196,7 +196,7 @@ fun panelModels(table: Table): List<PanelModel> {
             history = lifeHistory(g, i),
             burst = g.log.lastOrNull { it.player == i && (it.kind == "life" || it.kind == "commander") },
             hit = g.log.lastOrNull { it.player == i && it.kind == "commander" },
-            startedAt = g.startedAt,
+            startedAt = g.startedAt + g.pausedMs,
             ko = koLine(g, i),
             commander = g.commander, poisonOut = g.poisonOut,
             canRevive = !p.alive && before?.players?.getOrNull(i)?.alive == true,

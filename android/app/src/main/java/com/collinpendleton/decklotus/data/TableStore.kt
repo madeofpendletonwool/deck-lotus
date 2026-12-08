@@ -163,6 +163,8 @@ class TableStore(
             s.copy(open = true, setup = setup, table = s.table ?: Table(newGame(setup, now(), myName)))
         }
         afterChange()
+        retryArt()
+        loadPopular()
     }
 
     fun close() {
@@ -500,6 +502,113 @@ class TableStore(
     private val cardPools = mutableMapOf<String, List<TableCard>>()
     private val decks = mutableMapOf<String, ArrayDeque<TableCard>>()
     private val cardDir = File(file.parentFile, "table-cards")
+
+    // ---- Commanders ----
+
+    /** Commanders still waiting for their art: (seat, name, partner?). */
+    private val artWanted = java.util.Collections.synchronizedSet(mutableSetOf<Triple<Int, String, Boolean>>())
+
+    /**
+     * Looks up art for every commander at the table that has none (unless "No art" was chosen):
+     * ones picked offline, typed in, or remembered without art.
+     */
+    fun retryArt() {
+        val g = _state.value.table?.game ?: return
+        val wanted = artWanted.toSet() + g.players.flatMapIndexed { i, p ->
+            if (i == g.me || p.artOff) emptyList()
+            else listOfNotNull(
+                Triple(i, p.deck, false).takeIf { p.deck.isNotBlank() && p.art == null },
+                Triple(i, p.partnerDeck, true).takeIf { p.partner && p.partnerDeck.isNotBlank() && p.partnerArt == null },
+            )
+        }
+        wanted.forEach { (i, name, second) -> findArt(i, name, second) }
+    }
+
+    private val _popular = MutableStateFlow<List<CommanderPick>>(emptyList())
+    /** The most played commanders, with art: from the server, kept on the phone for offline. Empty until known. */
+    val popular: StateFlow<List<CommanderPick>> = _popular.asStateFlow()
+
+    /** Loads [popular]: the copy on the phone first, then the server's. */
+    fun loadPopular() {
+        if (_popular.value.isNotEmpty()) return
+        scope.launch {
+            val cache = File(cardDir, "popular-commanders.json")
+            val serializer = ListSerializer(PopularCommander.serializer())
+            withContext(Dispatchers.IO) { runCatching { json.decodeFromString(serializer, cache.readText()) }.getOrNull() }
+                ?.let { list -> _popular.value = list.map { CommanderPick(it.name, it.colors, it.art) } }
+            try {
+                val fresh = withContext(Dispatchers.IO) { api.popularCommanders(24) }
+                if (fresh.isNotEmpty()) {
+                    _popular.value = fresh.map { CommanderPick(it.name, it.colors, it.art) }
+                    withContext(Dispatchers.IO) {
+                        cardDir.mkdirs()
+                        cache.writeText(json.encodeToString(serializer, fresh))
+                    }
+                }
+            } catch (_: Exception) {
+                // Offline, or a server without the list: the copy on the phone (or the picker's own) does
+            }
+        }
+    }
+
+    /**
+     * Seat [i] plays [pick] (and its partner, if it came as a pair). However it was picked (a
+     * search, a typed name, someone's usual, a suggestion), a commander without art gets its art
+     * from the card data as soon as there's a connection.
+     */
+    fun setCommander(i: Int, pick: CommanderPick) {
+        val commanderFormat = _state.value.table?.game?.commander == true
+        edit(i) {
+            val pair = pick.partner
+            // A photo of their own stays; another card's art goes with the old commander
+            it.copy(deck = pick.name, deckColors = pick.colors, art = pick.art ?: it.art?.takeIf { a -> !a.startsWith("http") }, artOff = false).let { q ->
+                if (pair == null) q else q.copy(partner = commanderFormat, partnerDeck = pair.name, partnerColors = pair.colors, partnerArt = pair.art)
+            }
+        }
+        if (pick.art == null || pick.colors.isEmpty()) findArt(i, pick.name, second = false)
+        pick.partner?.let { if (it.art == null || it.colors.isEmpty()) findArt(i, it.name, second = true) }
+    }
+
+    /** The second of seat [i]'s partner commanders; null takes it away. */
+    fun setPartner(i: Int, pick: CommanderPick?) {
+        edit(i) { it.copy(partnerDeck = pick?.name.orEmpty(), partnerColors = pick?.colors.orEmpty(), partnerArt = pick?.art) }
+        if (pick != null && (pick.art == null || pick.colors.isEmpty())) findArt(i, pick.name, second = true)
+    }
+
+    /** Looks [name] up in the card data and fills in seat [i]'s art and colors, if it still plays it. */
+    private fun findArt(i: Int, name: String, second: Boolean) {
+        val want = Triple(i, name, second)
+        artWanted += want
+        scope.launch {
+            val hit = try {
+                withContext(Dispatchers.IO) { commanderCard(name) }
+            } catch (_: Exception) {
+                // No connection: tried again when the counter opens or games are sent
+                return@launch
+            }
+            artWanted -= want
+            if (hit == null) return@launch
+            val art = hit.imageUrl?.let { u -> if ("/normal/" in u) u.replace("/normal/", "/art_crop/") else u }
+            val colors = costColors(hit.colors ?: hit.manaCost)
+            // "atraxa" typed and entered becomes Atraxa, Praetors' Voice
+            val full = if (hit.name.contains(name.trim(), ignoreCase = true)) hit.name else name
+            edit(i) { p ->
+                when {
+                    !second && p.deck.equals(name, true) -> p.copy(deck = full, art = p.art ?: art, deckColors = p.deckColors.ifEmpty { colors })
+                    second && p.partnerDeck.equals(name, true) -> p.copy(partnerDeck = full, partnerArt = p.partnerArt ?: art, partnerColors = p.partnerColors.ifEmpty { colors })
+                    else -> p
+                }
+            }
+        }
+    }
+
+    /** The card called [name] (exactly, if there is one; otherwise the best legendary match), with an image. */
+    suspend fun commanderCard(name: String): CardSearchHit? {
+        val legendary = api.searchCards(name, 8, type = "Legendary").filter { it.imageUrl != null }
+        legendary.firstOrNull { it.name.equals(name, true) }?.let { return it }
+        val any = api.searchCards(name, 8).filter { it.imageUrl != null }
+        return any.firstOrNull { it.name.equals(name, true) } ?: legendary.firstOrNull() ?: any.firstOrNull()
+    }
 
     /** Planes and phenomena (Planechase) or schemes (Archenemy), from the card data; cached on the phone. */
     private suspend fun pool(kind: String): List<TableCard> {

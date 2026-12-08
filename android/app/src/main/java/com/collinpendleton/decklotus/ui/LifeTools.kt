@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -66,6 +68,7 @@ import com.collinpendleton.decklotus.data.TableFormat
 import com.collinpendleton.decklotus.data.clockText
 import com.collinpendleton.decklotus.data.commanderKey
 import com.collinpendleton.decklotus.data.durationText
+import com.collinpendleton.decklotus.data.playedMs
 import com.collinpendleton.decklotus.data.matchSoFar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -82,7 +85,10 @@ fun FacingSheet(rotation: Int, onClose: () -> Unit, content: @Composable ColumnS
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
     ) {
-        Rotated(rotation) {
+        // The keyboard only comes upright: while it's up, the sheet turns to face it (and sits above it)
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        val typing = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+        Rotated(if (typing) 0 else rotation, if (typing) Modifier.imePadding() else Modifier) {
             Box(Modifier.fillMaxSize().padding(12.dp), Alignment.Center) {
                 Column(
                     Modifier.widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Lotus.surface)
@@ -304,7 +310,7 @@ fun TableMenu(table: Table, setup: Setup, a: TableMenuActions) {
                         g.format.label,
                         "${g.players.size * g.teamSize} players",
                         g.round.takeIf { it > 0 }?.let { "round $it" },
-                        durationText(((g.endedAt ?: now) - g.startedAt) / 1000),
+                        durationText(g.playedMs(g.endedAt ?: now) / 1000),
                         g.match?.let { "game ${it.game} of ${it.bestOf}" },
                     ).joinToString(" · "),
                     color = Lotus.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

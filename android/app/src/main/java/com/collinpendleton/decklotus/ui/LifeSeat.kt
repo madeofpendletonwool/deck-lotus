@@ -132,7 +132,7 @@ fun SeatSheet(i: Int, g: GameState, rotation: Int, known: List<KnownOpponent>, a
             CommanderPicker(
                 current = p.deck, focus = p.deck.isBlank(), legendary = g.commander,
                 usual = usual, usualLabel = theirs?.let { "${it.name} played" },
-                popular = if (g.commander) POPULAR_COMMANDERS else emptyList(),
+                popular = g.commander,
                 onPick = { a.deck(i, it) },
             )
             if (g.commander) {
@@ -149,7 +149,7 @@ fun SeatSheet(i: Int, g: GameState, rotation: Int, known: List<KnownOpponent>, a
                     CommanderPicker(
                         current = p.partnerDeck, focus = false, legendary = true,
                         usual = usual.mapNotNull { it.partner }.distinctBy { it.name }, usualLabel = theirs?.let { "${it.name}'s partners" },
-                        popular = emptyList(), clearable = p.partnerDeck.isNotBlank(),
+                        popular = false, clearable = p.partnerDeck.isNotBlank(),
                         onPick = { a.second(i, it.copy(partner = null)) }, onClear = { a.second(i, null) },
                     )
                 }
@@ -326,7 +326,7 @@ private fun CardSearchHit.toPick() = CommanderPick(name, costColors(colors ?: ma
  */
 @Composable
 private fun CommanderPicker(
-    current: String, focus: Boolean, legendary: Boolean, usual: List<CommanderPick>, usualLabel: String?, popular: List<String>,
+    current: String, focus: Boolean, legendary: Boolean, usual: List<CommanderPick>, usualLabel: String?, popular: Boolean,
     clearable: Boolean = false, onClear: () -> Unit = {}, onPick: (CommanderPick) -> Unit,
 ) {
     val api = appDeps().api
@@ -357,8 +357,15 @@ private fun CommanderPicker(
             failed = true
         }
     }
+    // Enter takes the best match; offline, the name as typed (its art comes when there's a connection)
+    val enter = {
+        val typed = q.trim()
+        val best = hits.firstOrNull { it.name.equals(typed, true) } ?: hits.firstOrNull()
+        if (best != null) onPick(best.toPick()) else if (typed.length >= 2) onPick(CommanderPick(typed, "", null))
+        q = ""
+    }
     SearchField(
-        q, { q = it }, if (current.isBlank()) "Search commanders" else "Change from $current", words = true, focusRequester = focuser,
+        q, { q = it }, if (current.isBlank()) "Search commanders" else "Change from $current", words = true, focusRequester = focuser, onSearch = enter,
         trailing = if (clearable && q.isEmpty()) ({ Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClear), Alignment.Center) { TableIcon(TI.Close, "Remove", Lotus.text2, Modifier.size(18.dp)) } }) else null,
     )
     if (failed) Text("Can't search cards right now", color = Lotus.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
@@ -366,12 +373,26 @@ private fun CommanderPicker(
         if (hits.isNotEmpty()) PickStrip(null, hits.map { it.toPick() }, current, onPick)
         return
     }
-    if (usual.isNotEmpty()) PickStrip(usualLabel, usual, current, onPick)
-    if (popular.isNotEmpty()) {
-        val names = popular.filterNot { n -> usual.any { it.name.equals(n, true) } }
-        rememberCards(names)
-        val picks = names.map { n -> CardArt.found[n]?.toPick() ?: CommanderPick(n, "", null) }
-        PickStrip("Popular", picks, current, onPick)
+    if (usual.isNotEmpty()) {
+        // Remembered from the play log, where there's no art: look it up, so a pick has it
+        rememberCards((usual + usual.mapNotNull { it.partner }).filter { it.art == null }.map { it.name })
+        fun filled(pk: CommanderPick): CommanderPick {
+            if (pk.art != null) return pk
+            val found = CardArt.found[pk.name]?.toPick() ?: return pk
+            return pk.copy(art = found.art, colors = pk.colors.ifEmpty { found.colors })
+        }
+        PickStrip(usualLabel, usual.map { filled(it).copy(partner = it.partner?.let(::filled)) }, current, onPick)
+    }
+    if (popular) {
+        // The server's most played (kept on the phone for offline), or a short list of our own
+        val store = appDeps().table
+        val served by store.popular.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { store.loadPopular() }
+        val fallback = if (served.isEmpty()) POPULAR_COMMANDERS else emptyList()
+        rememberCards(fallback)
+        val picks = served.ifEmpty { fallback.map { n -> CardArt.found[n]?.toPick() ?: CommanderPick(n, "", null) } }
+            .filterNot { pk -> usual.any { it.name.equals(pk.name, true) } }
+        PickStrip("Most played", picks, current, onPick)
     }
 }
 

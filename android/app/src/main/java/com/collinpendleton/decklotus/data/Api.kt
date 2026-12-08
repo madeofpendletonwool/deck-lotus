@@ -718,6 +718,10 @@ class Api(private val auth: AuthStore) {
     /** Every game logged and every deck, for records against opponents and the last deck played. */
     suspend fun playHistory(): PlayHistory = call(get("/api/play/games"))
 
+    /** The most played commanders (by EDHREC rank), with art, for the life counter's picker. */
+    suspend fun popularCommanders(limit: Int = 24): List<PopularCommander> =
+        call<PopularCommanders>(get("/api/cards/commanders/popular?limit=$limit")).cards
+
     /** The plane deck ("planes": planes and phenomena) or scheme deck ("schemes") for Planechase and Archenemy. */
     suspend fun variantCards(kind: String): List<VariantCard> = call<VariantCards>(get("/api/cards/variant/$kind")).cards
 

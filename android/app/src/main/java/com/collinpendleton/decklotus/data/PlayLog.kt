@@ -204,6 +204,13 @@ data class VariantCard(
 @Serializable
 internal data class VariantCards(val cards: List<VariantCard> = emptyList())
 
+/** One of the most played commanders: its name, color identity (WUBRG letters) and art. */
+@Serializable
+data class PopularCommander(val name: String, val colors: String = "", @SerialName("art_crop_url") val art: String? = null)
+
+@Serializable
+internal data class PopularCommanders(val cards: List<PopularCommander> = emptyList())
+
 /** Your record against one opponent (by name), from your logged games. */
 data class VersusRecord(val name: String, val wins: Int, val losses: Int, val draws: Int)
 

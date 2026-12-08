@@ -272,14 +272,14 @@ class LifeCounterTest {
         var g = game().act(CounterAction.FirstPlayer(1), at = t0)
         g = g.act(CounterAction.CommanderDamage(1, from = 0, delta = 21))
         g = g.act(CounterAction.Count(2, CounterKind.POISON, 10))
-        g = reduce(g, CounterAction.Concede(3), t0 + 1_800_000)
+        g = reduce(g, CounterAction.Concede(3), t0 + 600_000)
         val s = summarize(g)!!
         assertEquals("win", s.result)
         assertEquals(4, s.players)
         // Player 1 went first, so seat 0 is fourth
         assertEquals(4, s.seat)
         assertEquals(1, s.turns)
-        assertEquals(1800, s.durationSeconds)
+        assertEquals(600, s.durationSeconds)
         assertEquals(listOf("commander-damage", "poison", "concede"), s.tags)
         assertEquals("Won on turn 1. Player 2: commander damage (Collin, Atraxa); Player 3: poison; Player 4 conceded.", s.how)
         assertEquals("commander", s.format)

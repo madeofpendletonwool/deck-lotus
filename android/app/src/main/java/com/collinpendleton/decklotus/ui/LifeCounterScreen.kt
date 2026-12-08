@@ -65,11 +65,26 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { store.saveNow() }
+    // In the background the game's clock stops (its length, the turn and chess clocks), and picks up
+    // where it was on the way back; a pause the players chose themselves stays theirs to end
+    var backgrounded by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (st.table?.pausedAt == null && st.table?.game?.over == false) {
+            store.pause()
+            backgrounded = true
+        }
+        store.saveNow()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (backgrounded) store.resume()
+        backgrounded = false
+    }
     // Anything logged earlier and still waiting goes now if it can; records load for the end screen
     LaunchedEffect(Unit) {
         store.flush()
         store.loadHistory()
+        store.loadPopular()
+        store.retryArt()
     }
 
     val table = st.table
@@ -179,17 +194,10 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
                 i, g, seats.getOrNull(i)?.rotation ?: 0, st.known,
                 SeatActions(
                     rename = { p, n -> store.edit(p) { it.copy(name = n) } },
-                    deck = { p, pick ->
-                        store.edit(p) {
-                            val pair = pick.partner
-                            it.copy(deck = pick.name, deckColors = pick.colors, art = pick.art ?: it.art).let { q ->
-                                if (pair == null) q else q.copy(partner = g.commander, partnerDeck = pair.name, partnerColors = pair.colors, partnerArt = pair.art)
-                            }
-                        }
-                    },
-                    second = { p, pick -> store.edit(p) { it.copy(partnerDeck = pick?.name.orEmpty(), partnerColors = pick?.colors.orEmpty(), partnerArt = pick?.art) } },
+                    deck = store::setCommander,
+                    second = store::setPartner,
                     myDeck = { id, name, commander -> store.pickMyDeck(id, name, commander, open = false, myName = myName) },
-                    art = { p, art -> store.edit(p) { it.copy(art = art) } },
+                    art = { p, art -> store.edit(p) { it.copy(art = art, artOff = art == null) } },
                     partner = { p, on -> store.edit(p) { it.copy(partner = on) } },
                     swap = { a, b -> store.dispatch(CounterAction.Swap(a, b)) },
                 ),
@@ -240,17 +248,40 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
 @Composable
 private fun Immersive() {
     val view = LocalView.current
+    // The system shows the bars again on its own: coming back to the app or from recents, the window
+    // getting focus back after the photo picker or a permission dialog, the keyboard going away, or
+    // the theme's edge-to-edge setup running again. So rather than hiding them once, hide them
+    // whenever they come back while the counter is up.
     DisposableEffect(view) {
         val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val hide = Runnable {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        hide.run()
+        val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { has -> if (has) view.post(hide) }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+        val decor = window?.decorView
+        // Bars that came back for good (not a swipe's transient peek, which isn't reported as visible)
+        decor?.let { d ->
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(d) { v, insets ->
+                if (insets.isVisible(WindowInsetsCompat.Type.statusBars()) || insets.isVisible(WindowInsetsCompat.Type.navigationBars())) {
+                    v.removeCallbacks(hide)
+                    v.postDelayed(hide, 250)
+                }
+                androidx.core.view.ViewCompat.onApplyWindowInsets(v, insets)
+            }
+        }
+        onDispose {
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
+            decor?.let { androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(it, null); it.removeCallbacks(hide) }
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
-    // A fresh window (app restored, coming back from another app) shows the bars again
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         view.context.findActivity()?.window?.let { w ->
-            view.post { WindowCompat.getInsetsController(w, view).hide(WindowInsetsCompat.Type.systemBars()) }
+            view.post { WindowCompat.getInsetsController(w, w.decorView).hide(WindowInsetsCompat.Type.systemBars()) }
         }
     }
 }

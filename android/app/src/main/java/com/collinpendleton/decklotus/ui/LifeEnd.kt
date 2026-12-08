@@ -64,6 +64,7 @@ import com.collinpendleton.decklotus.data.LogStatus
 import com.collinpendleton.decklotus.data.LoggedGame
 import com.collinpendleton.decklotus.data.Table
 import com.collinpendleton.decklotus.data.durationText
+import com.collinpendleton.decklotus.data.playedMs
 import com.collinpendleton.decklotus.data.lifeSeries
 import com.collinpendleton.decklotus.data.matchSoFar
 import com.collinpendleton.decklotus.data.summarize
@@ -127,7 +128,7 @@ fun GameOverCard(table: Table, status: LogStatus?, history: List<LoggedGame>, re
                     Text(
                         listOfNotNull(
                             g.round.takeIf { it > 0 }?.let { "Round $it" },
-                            durationText(((g.endedAt ?: g.startedAt) - g.startedAt) / 1000),
+                            durationText(g.playedMs(g.endedAt ?: g.startedAt) / 1000),
                             // The match line below says which game
                             g.format.label,
                         ).joinToString(" · "),

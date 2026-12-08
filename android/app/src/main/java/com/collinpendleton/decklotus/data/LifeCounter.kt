@@ -145,6 +145,8 @@ data class Player(
     val partnerDeck: String = "",
     val partnerColors: String = "",
     val partnerArt: String? = null,
+    /** "No art" was chosen: the colors stay, and no art is looked up for the commander. */
+    val artOff: Boolean = false,
 ) {
     /** The colors of everything they're playing: both partners together. */
     val identity get() = if (partner && partnerColors.isNotEmpty()) "WUBRG".filter { it in deckColors || it in partnerColors } else deckColors
@@ -212,6 +214,10 @@ data class GameState(
     val me: Int? = null,
     val startedAt: Long,
     val endedAt: Long? = null,
+    /** Time that doesn't count toward the game: paused, in the background, or the table left idle. */
+    val pausedMs: Long = 0,
+    /** When the game last changed, for spotting a table left idle. */
+    val activeAt: Long? = null,
     /** 0 until a first player is chosen. */
     val round: Int = 0,
     val active: Int? = null,
@@ -299,8 +305,23 @@ sealed interface CounterAction {
     data class Swap(val a: Int, val b: Int) : CounterAction
 }
 
-/** [action] applied to [g] at [now] (ms). Returns [g] itself when nothing changes. */
+/** A table left alone longer than this is idle: only this much of the gap counts toward the game's length. */
+const val IDLE_CAP_MS = 10 * 60_000L
+
+/**
+ * [action] applied to [g] at [now] (ms). Returns [g] itself when nothing changes. A long gap since
+ * the last change (the table left out overnight) mostly doesn't count toward the game's length.
+ */
 fun reduce(g: GameState, action: CounterAction, now: Long): GameState {
+    val last = g.activeAt
+    val idle = if (last != null && !g.over) (now - last - IDLE_CAP_MS).coerceAtLeast(0) else 0
+    val base = if (idle > 0) g.copy(pausedMs = g.pausedMs + idle) else g
+    val next = step(base, action, now)
+    if (next === base) return g
+    return next.copy(activeAt = now)
+}
+
+private fun step(g: GameState, action: CounterAction, now: Long): GameState {
     if (g.over && action !is CounterAction.Swap) return g
     val n = g.players.size
     fun ok(p: Int) = p in 0 until n
@@ -433,7 +454,7 @@ private fun GameState.withPlayer(i: Int, p: Player) = copy(players = players.toM
  * hits stays two entries, as on the web.
  */
 private fun GameState.logged(now: Long, player: Int, kind: String, delta: Int, value: Int, from: Int? = null, which: Int? = null): GameState {
-    val at = (now - startedAt).coerceAtLeast(0)
+    val at = (now - startedAt - pausedMs).coerceAtLeast(0)
     for (j in log.indices.reversed().take(LOG_LOOKBACK)) {
         val e = log[j]
         if (at - e.at >= MERGE_MS) break
@@ -535,6 +556,9 @@ data class UndoStep(val game: GameState, val logSize: Int, val logTail: LifeEven
     }
 }
 
+/** How long the game has been played at [now]: time paused, in the background or idle left out. */
+fun GameState.playedMs(now: Long): Long = (now - startedAt - pausedMs).coerceAtLeast(0)
+
 /** A game and the states it can go back to. [pausedAt] is set while the pause menu is open. */
 @Serializable
 data class Table(
@@ -580,7 +604,8 @@ data class Table(
     fun resume(now: Long): Table {
         val at = pausedAt ?: return this
         val away = (now - at).coerceAtLeast(0)
-        return copy(pausedAt = null, game = game.copy(turnStartedAt = game.turnStartedAt?.plus(away)))
+        if (game.over) return copy(pausedAt = null)
+        return copy(pausedAt = null, game = game.copy(turnStartedAt = game.turnStartedAt?.plus(away), pausedMs = game.pausedMs + away, activeAt = game.activeAt?.plus(away)))
     }
 }
 
@@ -604,6 +629,7 @@ data class SeatSetup(
     val partnerDeck: String = "",
     val partnerColors: String = "",
     val partnerArt: String? = null,
+    val artOff: Boolean = false,
 )
 
 /**
@@ -694,6 +720,7 @@ fun newGame(setup: Setup, now: Long, myName: String? = null, matchId: String? = 
                 partnerDeck = if (mine) "" else seat.partnerDeck.trim(),
                 partnerColors = if (mine) "" else seat.partnerColors,
                 partnerArt = if (mine) null else seat.partnerArt,
+                artOff = seat.artOff,
             )
         },
         startingLife = s.life,
@@ -726,7 +753,7 @@ fun setupFrom(g: GameState, base: Setup): Setup {
             color = p.color, partner = p.partner, art = p.art,
             deck = if (i == g.me) seats[i].deck else p.deck,
             deckColors = if (i == g.me) seats[i].deckColors else p.deckColors,
-            partnerDeck = p.partnerDeck, partnerColors = p.partnerColors, partnerArt = p.partnerArt,
+            partnerDeck = p.partnerDeck, partnerColors = p.partnerColors, partnerArt = p.partnerArt, artOff = p.artOff,
         )
     }
     val mine = g.me?.let { g.players.getOrNull(it) }
@@ -759,10 +786,10 @@ fun nextGame(g: GameState, now: Long): GameState {
             Player(
                 name = it.name, color = it.color, life = if (i == g.archenemy) archenemyLife(g.startingLife) else g.startingLife,
                 partner = it.partner, deck = it.deck, deckColors = it.deckColors, deckId = it.deckId, art = it.art,
-                partnerDeck = it.partnerDeck, partnerColors = it.partnerColors, partnerArt = it.partnerArt,
+                partnerDeck = it.partnerDeck, partnerColors = it.partnerColors, partnerArt = it.partnerArt, artOff = it.artOff,
             )
         },
-        startedAt = now, endedAt = null, round = 0, active = null, first = null, turnStartedAt = null,
+        startedAt = now, endedAt = null, pausedMs = 0, activeAt = null, round = 0, active = null, first = null, turnStartedAt = null,
         monarch = null, initiative = null, dayNight = null, storm = 0, ending = null, log = emptyList(),
         match = match, plane = null, planarRolls = 0, scheme = null, ongoing = emptyList(),
     )
@@ -915,7 +942,7 @@ fun summarize(g: GameState): GameSummary? {
         tags = tags.toList(),
         format = g.format.logFormat ?: if (g.commander) "commander" else null,
         startedAt = g.startedAt,
-        durationSeconds = (((g.endedAt ?: g.startedAt) - g.startedAt + 500) / 1000).coerceAtLeast(0),
+        durationSeconds = (g.playedMs(g.endedAt ?: g.startedAt) + 500) / 1000,
         lifeLog = lifeLog(g.startingLife, g.players.map { it.name }, g.log, starts = g.archenemy?.let { a -> g.players.indices.map { if (it == a) archenemyLife(g.startingLife) else g.startingLife } }),
         matchId = g.match?.id,
         gameNumber = g.match?.game,
@@ -947,7 +974,7 @@ fun durationText(seconds: Long): String {
  * the start through every life change to the end.
  */
 fun lifeSeries(g: GameState): List<List<Pair<Long, Int>>> {
-    val end = (((g.endedAt ?: g.startedAt) - g.startedAt) / 1000).coerceAtLeast(0)
+    val end = g.playedMs(g.endedAt ?: g.startedAt) / 1000
     return g.players.indices.map { i ->
         val start = if (i == g.archenemy) archenemyLife(g.startingLife) else g.startingLife
         val points = mutableListOf(0L to start)

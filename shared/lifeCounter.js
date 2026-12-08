@@ -31,7 +31,10 @@
  *     name: string,
  *     color: string,                 // a PLAYER_COLORS key
  *     art: string | null,            // background image URL (commander art crop)
- *     deck: { id?: number, name: string, colors: string } | null,  // id only for the user's own deck; colors WUBRG letters
+ *     art2?: string,                 // the partner commander's art (the panel splits)
+ *     deck: { id?: number, name: string, colors: string, commanders?: [string, string?] } | null,
+ *                                    // id only for the user's own deck; colors WUBRG letters;
+ *                                    // commanders: the commander names (a partner second)
  *     me: boolean,                   // the signed-in user (at most one)
  *     partner: boolean,              // two commanders: commander damage counts per commander
  *     archenemy?: boolean,           // the archenemy (only with config.archenemy)
@@ -242,13 +245,26 @@ export function shuffle(list, rand = Math.random) {
   return a;
 }
 
+function cleanDeck(d) {
+  if (!d) return null;
+  const commanders = Array.isArray(d.commanders) ? d.commanders.map((n) => String(n || '').trim().slice(0, 141)).filter(Boolean).slice(0, 2) : [];
+  return { ...(d.id != null ? { id: d.id } : {}), name: String(d.name || ''), colors: String(d.colors || ''), ...(commanders.length ? { commanders } : {}) };
+}
+
+/** A player's commander names: the chosen ones, or the deck's name when none were named. */
+export function commanderNames(p) {
+  if (p?.deck?.commanders?.length) return [...p.deck.commanders];
+  return p?.deck?.name ? [p.deck.name] : [];
+}
+
 function freshPlayer(p, i, config) {
   return {
     id: p.id || `p${i + 1}`,
     name: String(p.name || '').trim().slice(0, 40) || `Player ${i + 1}`,
     color: PLAYER_COLORS[p.color] ? p.color : PLAYER_COLOR_KEYS[i % PLAYER_COLOR_KEYS.length],
     art: p.art || null,
-    deck: p.deck ? { ...(p.deck.id != null ? { id: p.deck.id } : {}), name: String(p.deck.name || ''), colors: String(p.deck.colors || '') } : null,
+    ...(p.art2 ? { art2: p.art2 } : {}),
+    deck: cleanDeck(p.deck),
     me: !!p.me,
     partner: !!p.partner,
     ...(config.archenemy && p.archenemy ? { archenemy: true } : {}),
@@ -749,7 +765,11 @@ export function reduce(prev, action) {
       if (patch.name !== undefined) player.name = String(patch.name || '').trim().slice(0, 40) || player.name;
       if (patch.color && PLAYER_COLORS[patch.color]) player.color = patch.color;
       if (patch.art !== undefined) player.art = patch.art || null;
-      if (patch.deck !== undefined) player.deck = patch.deck ? { ...(patch.deck.id != null ? { id: patch.deck.id } : {}), name: String(patch.deck.name || ''), colors: String(patch.deck.colors || '') } : null;
+      if (patch.art2 !== undefined) {
+        if (patch.art2) player.art2 = patch.art2;
+        else delete player.art2;
+      }
+      if (patch.deck !== undefined) player.deck = cleanDeck(patch.deck);
       if (patch.partner !== undefined) player.partner = !!patch.partner;
       if (patch.me !== undefined) {
         for (const p of state.players) p.me = false;
@@ -937,7 +957,7 @@ export function seatLayout(count, { landscape = false, rotate = true } = {}) {
 
 // ── Next game of a match ──────────────────────────────────────────────────────────────────
 
-const carryPlayers = (state) => state.players.map(({ id: pid, name, color, art, deck, me, partner, archenemy }) => ({ id: pid, name, color, art, deck, me, partner, archenemy }));
+const carryPlayers = (state) => state.players.map(({ id: pid, name, color, art, art2, deck, me, partner, archenemy }) => ({ id: pid, name, color, art, art2, deck, me, partner, archenemy }));
 const carryClock = ({ clock: c }) => ({ mode: c.mode, budgetMs: c.budgetMs, incrementMs: c.incrementMs || 0, timeout: !!c.timeout });
 
 /**

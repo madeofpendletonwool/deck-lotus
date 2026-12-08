@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   configFor, newGame, reduce, dispatch, undo, newTable, canUndo, seatOf, lossReason, summarize, nextGame, rematch,
   matchScore, seatLayout, clockTimes, randomPlayer, rollDie, flipCoin, lifeLog, durationSeconds, alivePlayers, COALESCE_MS,
-  koLine, KO_LINES, lifeHistory, lifeSeries, rollPlanarDie, currentPlane, planarCost, currentScheme, archenemyOf, shuffle,
+  koLine, KO_LINES, commanderNames, lifeHistory, lifeSeries, rollPlanarDie, currentPlane, planarCost, currentScheme, archenemyOf, shuffle,
 } from './lifeCounter.js';
 
 const T0 = Date.UTC(2026, 11, 6, 19, 0, 0);
@@ -493,4 +493,20 @@ test('shuffle keeps every card', () => {
   const out = shuffle(list, seq(0.9, 0.1, 0.5, 0.3));
   assert.deepEqual([...out].sort(), list);
   assert.deepEqual(list, [1, 2, 3, 4, 5]);
+});
+
+test('partner commanders: names and the second art are kept, carried to the next game and cleared', () => {
+  let t = newTable(commanderGame(), { at: T0 });
+  t = dispatch(t, { type: 'player', p: 'p3', patch: { partner: true, deck: { name: 'Thrasios, Triton Hero & Tymna the Weaver', colors: 'WUBG', commanders: ['Thrasios, Triton Hero', 'Tymna the Weaver', 'Extra'] }, art: 'a.jpg', art2: 'b.jpg' } }, { at: T0 + 1000 });
+  const p = t.game.players[2];
+  assert.deepEqual(commanderNames(p), ['Thrasios, Triton Hero', 'Tymna the Weaver']);
+  assert.equal(p.art2, 'b.jpg');
+  assert.deepEqual(commanderNames(t.game.players[1]), ['Krenko, Mob Boss'], 'a deck without named commanders goes by its name');
+  const next = rematch(t.game, { at: T0 + 5000 });
+  assert.equal(next.players[2].art2, 'b.jpg');
+  assert.deepEqual(next.players[2].deck.commanders, ['Thrasios, Triton Hero', 'Tymna the Weaver']);
+  t = dispatch(t, { type: 'player', p: 'p3', patch: { art2: null, deck: { name: 'Thrasios, Triton Hero', colors: 'UG' } } }, { at: T0 + 2000 });
+  assert.equal('art2' in t.game.players[2], false);
+  assert.deepEqual(commanderNames(t.game.players[2]), ['Thrasios, Triton Hero']);
+  assert.deepEqual(commanderNames({ deck: null }), []);
 });

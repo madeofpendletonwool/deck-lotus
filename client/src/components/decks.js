@@ -312,6 +312,7 @@ function renderDecks() {
             </div>
           </div>
         </a>
+        ${cube ? '' : `<a class="deck-card-play" href="/table?deck=${deck.id}" data-nav-link title="Play: open the life counter with this deck" aria-label="Play ${escapeHtml(deck.name)}"><i class="ph-fill ph-play"></i></a>`}
         <button class="icon-btn btn-delete" data-deck-id="${deck.id}" title="Delete ${cube ? 'cube' : 'deck'}" aria-label="Delete ${escapeHtml(deck.name)}">
           <i class="ph ph-trash"></i>
         </button>

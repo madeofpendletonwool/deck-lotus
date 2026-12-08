@@ -1015,6 +1015,10 @@ function applyFormatMode() {
   const def = getFormat(format);
   document.querySelector('#deck-builder-page .deck-builder').classList.toggle('is-cube', cube);
   document.getElementById('deck-format-options-btn').classList.toggle('hidden', !def?.baseFormat);
+  // Play: straight to the life counter with this deck in your seat (not for cubes)
+  const play = document.getElementById('play-deck-btn');
+  play.classList.toggle('hidden', cube || !currentDeck?.id);
+  if (currentDeck?.id) play.setAttribute('href', `/table?deck=${currentDeck.id}`);
   const mainTab = document.querySelector('#deck-builder-page .tab-btn[data-tab="mainboard"]');
   if (mainTab?.firstChild) mainTab.firstChild.textContent = cube ? 'Cube ' : 'Main ';
   document.querySelector('#deck-builder-page .tab-btn[data-tab="sideboard"]')?.classList.toggle('hidden', cube && !(currentDeck?.cards || []).some(isSideboardCard));

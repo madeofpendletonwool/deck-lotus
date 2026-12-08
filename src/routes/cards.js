@@ -17,6 +17,9 @@ import {
   parseFinish,
   getCardOwnershipAndUsage,
   resolveCardNames,
+  variantCards,
+  popularCommanders,
+  commanderArt,
 } from '../services/cardService.js';
 import { parseDeckList } from '../services/importService.js';
 import { authenticate } from '../middleware/auth.js';
@@ -75,6 +78,50 @@ router.get('/search', authenticate, (req, res, next) => {
   }
 });
 
+
+/**
+ * GET /api/cards/commanders/popular?limit=18
+ * The most played commanders, for the life counter's picker: { cards: [{ name, colors, art_crop_url }] }
+ */
+router.get('/commanders/popular', authenticate, (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.json({ cards: popularCommanders(Math.min(36, Number(req.query.limit) || 18)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/cards/commander-art  { names: [string] } (up to 40)
+ * Art and colors for commanders known by name: { cards: { [name]: { name, colors, art_crop_url } } }
+ */
+router.post('/commander-art', authenticate, (req, res, next) => {
+  try {
+    const names = Array.isArray(req.body?.names) ? req.body.names.filter((n) => typeof n === 'string').slice(0, 40) : [];
+    res.json({ cards: commanderArt(names) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /api/cards/variant/:kind
+ * The plane deck (kind = planes: planes and phenomena) or scheme deck (kind = schemes) for
+ * Planechase and Archenemy in the life counter: { cards: [{ id, name, type_line, oracle_text,
+ * phenomenon, ongoing, event, image_url, large_image_url, art_crop_url }] }
+ */
+router.get('/variant/:kind', authenticate, (req, res, next) => {
+  try {
+    const { kind } = req.params;
+    if (kind !== 'planes' && kind !== 'schemes') return res.status(404).json({ error: 'Unknown variant' });
+    // Card data only changes with an MTGJSON update
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.json({ cards: variantCards(kind) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * GET /api/cards/random

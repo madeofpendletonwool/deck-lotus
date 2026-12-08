@@ -44,7 +44,7 @@ edit the script, not the SVGs. **Names are stable: don't rename a file, add a ne
 | `end-game` | end the game (checkered flag) |
 | `swap-seats` | swap two seats |
 | `plus`, `minus`, `close`, `check`, `edit`, `pause`, `play` | controls |
-| `deck`, `art`, `log`, `stats` | pick a deck, pick art, logged game, stats |
+| `deck`, `commander`, `art`, `log`, `stats` | pick a deck, choose a commander, pick art, logged game, stats |
 
 ## Planechase and Archenemy
 | name | use |

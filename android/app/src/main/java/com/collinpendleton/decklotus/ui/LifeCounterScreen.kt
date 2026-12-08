@@ -179,7 +179,15 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
                 i, g, seats.getOrNull(i)?.rotation ?: 0, st.known,
                 SeatActions(
                     rename = { p, n -> store.edit(p) { it.copy(name = n) } },
-                    deck = { p, name, colors, art -> store.edit(p) { it.copy(deck = name, deckColors = colors, art = art ?: it.art) } },
+                    deck = { p, pick ->
+                        store.edit(p) {
+                            val pair = pick.partner
+                            it.copy(deck = pick.name, deckColors = pick.colors, art = pick.art ?: it.art).let { q ->
+                                if (pair == null) q else q.copy(partner = g.commander, partnerDeck = pair.name, partnerColors = pair.colors, partnerArt = pair.art)
+                            }
+                        }
+                    },
+                    second = { p, pick -> store.edit(p) { it.copy(partnerDeck = pick?.name.orEmpty(), partnerColors = pick?.colors.orEmpty(), partnerArt = pick?.art) } },
                     myDeck = { id, name, commander -> store.pickMyDeck(id, name, commander, open = false, myName = myName) },
                     art = { p, art -> store.edit(p) { it.copy(art = art) } },
                     partner = { p, on -> store.edit(p) { it.copy(partner = on) } },

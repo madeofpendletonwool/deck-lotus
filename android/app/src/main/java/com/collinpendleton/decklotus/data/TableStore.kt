@@ -38,7 +38,20 @@ data class KnownOpponent(
     val art: Map<String, String> = emptyMap(),
     val games: Int = 0,
     val last: Long = 0,
-)
+    /** The partner each of [decks] was played with, when it was a pair (its colors and art are in [colors] and [art]). */
+    val partners: Map<String, String> = emptyMap(),
+) {
+    /** Their last commander (and partner), for when they sit down again. */
+    val usual: CommanderPick? get() = decks.firstOrNull()?.let(::pick)
+
+    fun pick(deck: String): CommanderPick {
+        val partner = partners[deck]
+        return CommanderPick(deck, colors[deck].orEmpty(), art[deck], partner?.let { CommanderPick(it, colors[it].orEmpty(), art[it]) })
+    }
+}
+
+/** A commander chosen for a seat: its name, colors and art, and the partner played with it. */
+data class CommanderPick(val name: String, val colors: String, val art: String?, val partner: CommanderPick? = null)
 
 /** One of your decks, as the counter needs it. */
 @Serializable
@@ -442,7 +455,10 @@ class TableStore(
             var known = s.known
             g.players.forEachIndexed { i, p ->
                 if (i == me || p.name.isBlank() || p.name == "Player ${i + 1}") return@forEachIndexed
-                known = known.learn(p.name, p.deck, p.deckColors, p.art?.takeIf { it.startsWith("http") }, now())
+                known = known.learn(
+                    p.name, p.deck, p.deckColors, p.art?.takeIf { it.startsWith("http") }, now(),
+                    partner = if (p.partner) p.commanderName(1)?.let { CommanderPick(it, p.partnerColors, p.partnerArt?.takeIf { a -> a.startsWith("http") }) } else null,
+                )
             }
             val mine = g.players[me]
             val last = mine.deckId?.let { DeckRef(it, mine.deck, mine.art?.takeIf { a -> a.startsWith("http") } ?: s.lastDeck?.art, mine.deckColors, g.commander) }
@@ -571,16 +587,30 @@ fun Setup.myDeck(deck: DeckRef): Setup =
 private val PLACEHOLDER_NAME = Regex("Player \\d+")
 
 /** [this] list knowing [name] played [deck], most recently met first. */
-fun List<KnownOpponent>.learn(name: String, deck: String, colors: String, art: String?, at: Long, count: Boolean = true): List<KnownOpponent> {
+fun List<KnownOpponent>.learn(
+    name: String, deck: String, colors: String, art: String?, at: Long, count: Boolean = true, partner: CommanderPick? = null,
+): List<KnownOpponent> {
     val n = name.trim()
     // "Player 3" is a seat nobody named, not someone to remember
     if (n.isEmpty() || PLACEHOLDER_NAME.matches(n)) return this
     val old = firstOrNull { it.name.equals(n, ignoreCase = true) } ?: KnownOpponent(n)
-    val d = deck.trim()
+    // A logged pair reads "Tymna the Weaver & Thrasios, Triton Hero"
+    val split = deck.split(" & ").map { it.trim() }.filter { it.isNotEmpty() }
+    val d = if (partner == null && split.size == 2) split[0] else deck.trim()
+    val second = partner ?: if (split.size == 2 && d == split[0]) CommanderPick(split[1], "", null) else null
+    // A pair's logged colors are both partners' together: no good for the first alone, unless nothing better is known
+    val ownColors = partner != null || split.size != 2 || old.colors[d] == null
+    var colorMap = if (d.isNotEmpty() && colors.isNotBlank() && ownColors) old.colors + (d to colors) else old.colors
+    var artMap = if (d.isNotEmpty() && art != null) old.art + (d to art) else old.art
+    second?.let { s ->
+        if (s.colors.isNotBlank()) colorMap = colorMap + (s.name to s.colors)
+        s.art?.let { artMap = artMap + (s.name to it) }
+    }
     val updated = old.copy(
         decks = if (d.isEmpty()) old.decks else (listOf(d) + old.decks.filterNot { it.equals(d, true) }).take(6),
-        colors = if (d.isNotEmpty() && colors.isNotBlank()) old.colors + (d to colors) else old.colors,
-        art = if (d.isNotEmpty() && art != null) old.art + (d to art) else old.art,
+        colors = colorMap,
+        art = artMap,
+        partners = if (d.isEmpty()) old.partners else if (second != null) old.partners + (d to second.name) else old.partners - d,
         games = old.games + if (count) 1 else 0,
         last = maxOf(old.last, at),
     )

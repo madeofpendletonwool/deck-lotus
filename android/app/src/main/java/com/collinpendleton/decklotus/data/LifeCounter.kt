@@ -141,7 +141,20 @@ data class Player(
     val art: String? = null,
     /** Time spent on their own turns, for the clock. */
     val clockMs: Long = 0,
+    /** The second of partner commanders: its name, colors and art (shown beside [art]). */
+    val partnerDeck: String = "",
+    val partnerColors: String = "",
+    val partnerArt: String? = null,
 ) {
+    /** The colors of everything they're playing: both partners together. */
+    val identity get() = if (partner && partnerColors.isNotEmpty()) "WUBRG".filter { it in deckColors || it in partnerColors } else deckColors
+
+    /** What they're playing, for the log: "Tymna the Weaver & Thrasios, Triton Hero" for partners. */
+    val deckLabel get() = if (partner && partnerDeck.isNotBlank() && deck.isNotBlank()) "$deck & $partnerDeck" else deck
+
+    /** The name of one of their commanders ([which] 1 for the partner), when known. */
+    fun commanderName(which: Int): String? = (if (which == 1) partnerDeck else deck).takeIf { it.isNotBlank() }
+
     val alive get() = out == null
     fun counter(kind: CounterKind) = counters[kind] ?: 0
     val poison get() = counter(CounterKind.POISON)
@@ -588,6 +601,9 @@ data class SeatSetup(
     val partner: Boolean = false,
     /** Art behind this seat's panel (a card's art crop, or a local photo). */
     val art: String? = null,
+    val partnerDeck: String = "",
+    val partnerColors: String = "",
+    val partnerArt: String? = null,
 )
 
 /**
@@ -675,6 +691,9 @@ fun newGame(setup: Setup, now: Long, myName: String? = null, matchId: String? = 
                 deckColors = if (mine) s.deckColors else seat.deckColors,
                 deckId = if (mine) s.deckId else null,
                 art = if (mine) (seat.art ?: s.deckArt) else seat.art,
+                partnerDeck = if (mine) "" else seat.partnerDeck.trim(),
+                partnerColors = if (mine) "" else seat.partnerColors,
+                partnerArt = if (mine) null else seat.partnerArt,
             )
         },
         startingLife = s.life,
@@ -707,6 +726,7 @@ fun setupFrom(g: GameState, base: Setup): Setup {
             color = p.color, partner = p.partner, art = p.art,
             deck = if (i == g.me) seats[i].deck else p.deck,
             deckColors = if (i == g.me) seats[i].deckColors else p.deckColors,
+            partnerDeck = p.partnerDeck, partnerColors = p.partnerColors, partnerArt = p.partnerArt,
         )
     }
     val mine = g.me?.let { g.players.getOrNull(it) }
@@ -739,6 +759,7 @@ fun nextGame(g: GameState, now: Long): GameState {
             Player(
                 name = it.name, color = it.color, life = if (i == g.archenemy) archenemyLife(g.startingLife) else g.startingLife,
                 partner = it.partner, deck = it.deck, deckColors = it.deckColors, deckId = it.deckId, art = it.art,
+                partnerDeck = it.partnerDeck, partnerColors = it.partnerColors, partnerArt = it.partnerArt,
             )
         },
         startedAt = now, endedAt = null, round = 0, active = null, first = null, turnStartedAt = null,
@@ -887,7 +908,7 @@ fun summarize(g: GameState): GameSummary? {
         // "Player 3" is a seat nobody named, not a name to remember
         opponents = (0 until n).map { (from + it) % n }.filter { it != me }.map { i ->
             val p = g.players[i]
-            OpponentSummary(if (p.name == "Player ${i + 1}") "" else p.name, p.deck, p.deckColors)
+            OpponentSummary(if (p.name == "Player ${i + 1}") "" else p.name, p.deckLabel, p.identity)
         },
         turns = turns,
         how = parts.joinToString(" ").take(500),

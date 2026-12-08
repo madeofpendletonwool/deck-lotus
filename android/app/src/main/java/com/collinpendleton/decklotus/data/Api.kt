@@ -546,10 +546,11 @@ class Api(private val auth: AuthStore) {
     suspend fun ownership(cardId: Int): CardOwnership = call(get("/api/cards/$cardId/ownership-usage"))
 
     /** Cards by name, best matches first; the server wants at least 2 characters. */
-    suspend fun searchCards(query: String, limit: Int = 30): List<CardSearchHit> {
+    suspend fun searchCards(query: String, limit: Int = 30, type: String? = null): List<CardSearchHit> {
         val u = url(server(), "/api/cards/search").toHttpUrlOrNull()!!.newBuilder()
             .addQueryParameter("q", query.trim())
             .addQueryParameter("limit", limit.toString())
+            .apply { if (type != null) addQueryParameter("type", type) }
             .build()
         return call<CardSearchResponse>(Request.Builder().url(u).get().build()).cards
     }

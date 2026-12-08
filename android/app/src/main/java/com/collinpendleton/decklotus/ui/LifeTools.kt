@@ -122,7 +122,7 @@ fun PlayerSheet(i: Int, g: GameState, rotation: Int, onAction: (CounterAction) -
     val p = g.players.getOrNull(i) ?: return
     var lifeToo by rememberSaveable { mutableStateOf(true) }
     FacingSheet(rotation, onClose) {
-        SheetHeader(p.name, "Life ${p.life}" + (p.deck.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), onClose)
+        SheetHeader(p.name, "Life ${p.life}" + (p.deckLabel.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), onClose)
 
         // Dice and a coin: the result shows in this panel
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,9 +145,9 @@ fun PlayerSheet(i: Int, g: GameState, rotation: Int, onAction: (CounterAction) -
                     val v = p.commanderDamage[commanderKey(from, which)] ?: 0
                     CountRow(
                         icon = TI.Commander,
-                        label = o.name + if (o.partner) (if (which == 0) " · first" else " · partner") else "",
-                        sub = o.deck.takeIf { it.isNotBlank() && which == 0 },
-                        value = v, tint = accentFor(o.deckColors), warn = v >= 15,
+                        label = o.name + if (o.partner && o.commanderName(which) == null) (if (which == 0) " · first" else " · partner") else "",
+                        sub = o.commanderName(which),
+                        value = v, tint = accentFor(if (which == 1 && o.partnerColors.isNotEmpty()) o.partnerColors else o.deckColors), warn = v >= 15,
                     ) { d -> onAction(CounterAction.CommanderDamage(i, from, which, d, lifeToo)) }
                 }
             }
@@ -489,7 +489,8 @@ fun eventText(g: GameState, e: LifeEvent): String {
         "life" -> "$who · life ${e.value}"
         "commander" -> {
             val from = e.from?.let { g.players.getOrNull(it) }
-            val whose = from?.let { "${it.name}'s ${if (it.partner && e.which == 1) "partner" else "commander"}" } ?: "a commander"
+            val which = if (from?.partner == true && e.which == 1) 1 else 0
+            val whose = from?.let { f -> f.commanderName(which)?.let { "${f.name}'s $it" } ?: "${f.name}'s ${if (which == 1) "partner" else "commander"}" } ?: "a commander"
             "$who · from $whose, ${e.value} total"
         }
         else -> "$who · ${CounterKind.entries.firstOrNull { it.name.lowercase() == e.kind }?.label?.lowercase() ?: e.kind} ${e.value}"

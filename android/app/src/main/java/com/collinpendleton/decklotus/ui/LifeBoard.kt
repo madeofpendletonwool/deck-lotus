@@ -65,7 +65,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,9 +77,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import com.collinpendleton.decklotus.data.CounterAction
 import com.collinpendleton.decklotus.data.CounterKind
 import com.collinpendleton.decklotus.data.DayNight
@@ -172,7 +168,21 @@ data class PanelModel(
     val paused: Boolean,
     val firstPicked: Boolean,
     val team: Boolean,
+    val mine: Boolean,
 )
+
+/** "Choose commander": a quiet pill under an empty seat's name, opening the picker. */
+@Composable
+private fun ChooseHint(label: String, icon: TI, small: Boolean) {
+    Row(
+        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.34f))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TableIcon(icon, null, Color.White.copy(alpha = 0.9f), Modifier.size(if (small) 14.dp else 16.dp))
+        Text(label, color = Color.White.copy(alpha = 0.92f), fontSize = if (small) 12.sp else 14.sp, maxLines = 1, style = TableName.copy(shadow = null), modifier = Modifier.padding(start = 5.dp))
+    }
+}
 
 fun panelModels(table: Table): List<PanelModel> {
     val g = table.game
@@ -191,7 +201,7 @@ fun panelModels(table: Table): List<PanelModel> {
             commander = g.commander, poisonOut = g.poisonOut,
             canRevive = !p.alive && before?.players?.getOrNull(i)?.alive == true,
             turnStartedAt = g.turnStartedAt, clock = g.clock, chessMs = g.chessMs, timeout = g.timeout,
-            paused = table.pausedAt != null, firstPicked = g.round > 0, team = g.teamSize > 1,
+            paused = table.pausedAt != null, firstPicked = g.round > 0, team = g.teamSize > 1, mine = g.me == i,
         )
     }
 }
@@ -371,21 +381,15 @@ private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boole
     val out = !p.alive
     val sink by animateFloatAsState(if (out && !m.over) 0.94f else 1f, if (reduced) tween(0) else spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "sink")
     val glow by animateFloatAsState(if (lit) 1f else if (m.active) 0.9f else 0f, tween(if (reduced) 0 else 260), label = "turn")
-    val accent = accentFor(p.deckColors)
+    val accent = accentFor(p.identity)
     BoxWithConstraints(
-        Modifier.fillMaxSize().graphicsLayer { scaleX = sink; scaleY = sink }.clip(PanelShape).background(toneBrush(p.deckColors)),
+        Modifier.fillMaxSize().graphicsLayer { scaleX = sink; scaleY = sink }.clip(PanelShape),
     ) {
         val small = maxHeight < 150.dp || maxWidth < 170.dp
         val sideways = m.rotation % 180 != 0
         val nameMax = (maxWidth / 2 - HUB * 1.75f).coerceAtLeast(90.dp)
-        if (p.art != null) {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            AsyncImage(
-                model = remember(p.art) { ImageRequest.Builder(context).data(p.art).crossfade(!reduced).build() },
-                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                colorFilter = if (out) ColorFilter.colorMatrix(Desaturate) else null,
-            )
-        }
+        // The commander's art (both, side by side, for partners) or the deck's color tones
+        SeatArt(p, Modifier.fillMaxSize(), colorFilter = if (out) ColorFilter.colorMatrix(Desaturate) else null, crossfade = !reduced)
         // Scrim and vignette, so white type reads on any art
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.26f), Color.Black.copy(alpha = 0.52f)))))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.5f)), radius = maxOf(constraints.maxWidth, constraints.maxHeight) * 0.75f)))
@@ -420,8 +424,10 @@ private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boole
             ) {
                 Text(p.name, color = Color.White, fontSize = if (small) 17.sp else 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
                 if (p.deck.isNotBlank() && !small) {
-                    Text(p.deck, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
+                    Text(p.deckLabel, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
                 }
+                // Nothing chosen yet: say so, right where they'll look
+                if (p.deck.isBlank() && !m.over && p.alive) ChooseHint(if (m.mine) "Choose deck" else if (m.commander) "Choose commander" else "Choose deck", if (m.mine) TI.Deck else TI.Commander, small)
             }
             if (!sideways) Spacer(Modifier.weight(1f))
             Box(Modifier.size(44.dp).clip(CircleShape).clickable { a.counters(m.i) }, Alignment.Center) {
@@ -755,8 +761,9 @@ private fun Winner(reduced: Boolean, small: Boolean) {
                 }
             }
         }
+        // Along the bottom edge, clear of the total on any shape of panel
         Row(
-            Modifier.padding(top = if (small) 40.dp else 52.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFD36B)).padding(horizontal = 12.dp, vertical = 3.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = if (small) 8.dp else 12.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFD36B)).padding(horizontal = 12.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TableIcon(TI.Trophy, null, Color(0xFF2A2006), Modifier.size(18.dp))

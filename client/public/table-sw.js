@@ -5,7 +5,7 @@
  * Network first, cache as the fallback: online you always get the current build, offline the
  * last one that loaded. API calls are never cached (the counter queues game logs itself).
  */
-const CACHE = 'dl-table-v2';
+const CACHE = 'dl-table-v3';
 const SHELL = '/table';
 
 self.addEventListener('install', (event) => {

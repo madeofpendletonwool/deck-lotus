@@ -510,3 +510,14 @@ test('partner commanders: names and the second art are kept, carried to the next
   assert.deepEqual(commanderNames(t.game.players[2]), ['Thrasios, Triton Hero']);
   assert.deepEqual(commanderNames({ deck: null }), []);
 });
+
+test('time nobody was looking is left out of the length and the clocks', () => {
+  let t = newTable(commanderGame(), { at: T0 });
+  t = dispatch(t, { type: 'clock', mode: 'chess', budgetMs: 25 * 60000 }, { at: T0 });
+  t = dispatch(t, { type: 'active', p: 'p1' }, { at: T0 + 60000 });
+  const before = clockTimes(t.game, T0 + 120000).p1.remaining;
+  t = dispatch(t, { type: 'idle', ms: 8 * 3600000 }, { at: T0 + 8 * 3600000 + 120000 });
+  assert.equal(durationSeconds(t.game, T0 + 8 * 3600000 + 120000), 120);
+  assert.equal(clockTimes(t.game, T0 + 8 * 3600000 + 120000).p1.remaining, before);
+  assert.equal(dispatch(t, { type: 'idle', ms: 0 }, { at: T0 }), t, 'nothing to leave out');
+});

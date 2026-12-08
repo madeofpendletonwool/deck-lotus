@@ -57,6 +57,7 @@
  *   turn: number,                    // the table's turn (round) number: goes up when play passes back
  *                                    // round to the first player; 0 before the first player is picked
  *   startedAt: number, endedAt: number | null,
+ *   idleMs?: number,                 // time the counter sat unseen (a tab left open overnight): not game time
  *   clock: { mode: 'off' | 'turn' | 'chess', budgetMs: number,  // chess: each player's total time
  *            incrementMs?: number,      // chess: time given back to a player each time they pass (blitz)
  *            timeout?: boolean,         // chess: running out of time knocks you out ('timeout' action)
@@ -120,6 +121,7 @@
  *   { type: 'planeswalk' }                    move to the next plane without a roll
  *   { type: 'scheme', ongoing }               the archenemy sets the next scheme in motion (ongoing: it stays)
  *   { type: 'abandon', card }                 an ongoing scheme is abandoned
+ *   { type: 'idle', ms }                      nobody was looking for ms: left out of the game's length and the clocks
  *
  * ── GAME SUMMARY (what gets logged) ───────────────────────────────────────────────────────────
  * summarize(state, { format }) returns null until the game has ended and one player is `me`;
@@ -458,7 +460,7 @@ export function turnElapsed(state, at) {
 
 /** Seconds from the start to the end (or to `at` while playing). */
 export function durationSeconds(state, at) {
-  return Math.max(0, Math.round(((state.endedAt ?? at) - state.startedAt) / 1000));
+  return Math.max(0, Math.round(((state.endedAt ?? at) - state.startedAt - (state.idleMs || 0)) / 1000));
 }
 
 /** Game wins per player id in the match so far, counting this game if it has ended. */
@@ -757,6 +759,15 @@ export function reduce(prev, action) {
         c.paused = false;
         if (!state.result) resumeClock(state, at);
       }
+      return state;
+    }
+    case 'idle': {
+      const ms = Math.max(0, Math.round(Number(action.ms) || 0));
+      if (!ms || state.result) return prev;
+      state.idleMs = (state.idleMs || 0) + ms;
+      // The clocks stood still too
+      if (state.clock.since != null) state.clock.since += ms;
+      if (state.clock.turnStartedAt != null) state.clock.turnStartedAt += ms;
       return state;
     }
     case 'player': {

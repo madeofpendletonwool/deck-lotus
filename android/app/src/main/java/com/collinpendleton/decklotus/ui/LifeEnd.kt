@@ -107,7 +107,8 @@ fun GameOverCard(table: Table, status: LogStatus?, history: List<LoggedGame>, re
     LaunchedEffect(Unit) { rise.animateTo(0f, tween(320, easing = FastOutSlowInEasing)) }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).systemBarsPadding()
+        // Dark enough that the totals behind don't read through or over the card
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)).systemBarsPadding()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         Alignment.BottomCenter,
     ) {
@@ -127,16 +128,17 @@ fun GameOverCard(table: Table, status: LogStatus?, history: List<LoggedGame>, re
                         listOfNotNull(
                             g.round.takeIf { it > 0 }?.let { "Round $it" },
                             durationText(((g.endedAt ?: g.startedAt) - g.startedAt) / 1000),
-                            m?.let { "game ${it.game}" },
+                            // The match line below says which game
                             g.format.label,
                         ).joinToString(" · "),
-                        color = Lotus.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = Lotus.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // Takes back the last change and plays on; the log card's Undo is about the log
                 if (table.canUndo) {
                     TextButton(onClick = a.undo) {
-                        TableIcon(TI.Undo, null, Lotus.gold, Modifier.size(18.dp))
-                        Text("Undo", color = Lotus.gold, modifier = Modifier.padding(start = 6.dp))
+                        TableIcon(TI.Play, null, Lotus.gold, Modifier.size(18.dp))
+                        Text("Reopen", color = Lotus.gold, modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
@@ -160,8 +162,10 @@ fun GameOverCard(table: Table, status: LogStatus?, history: List<LoggedGame>, re
             }
 
             SheetLabel("Life")
-            LifeChart(table, Modifier.fillMaxWidth().height(130.dp))
-            FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val changed = remember(g) { lifeSeries(g).any { s -> s.any { it.second != s.first().second } } }
+            if (changed) LifeChart(table, Modifier.fillMaxWidth().height(130.dp))
+            else Text("Nobody's life changed this game.", color = Lotus.muted, fontSize = 13.sp)
+            if (changed) FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 g.players.forEach { p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).clip(CircleShape).background(chartColor(p.deckColors, g.players.indexOf(p))))

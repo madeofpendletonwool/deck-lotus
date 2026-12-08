@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import com.collinpendleton.decklotus.data.hasCommander
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -93,6 +95,7 @@ fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
     LotusScaffold(
         title = if (cubes) "Cubes" else "Decks",
         subtitle = subtitle,
+        actions = { CounterButton() },
         floatingActionButton = {
             if (s.decks.isNotEmpty()) ExtendedFloatingActionButton(
                 onClick = { nav.push(Route.DeckForm(cube = cubes)) },
@@ -163,6 +166,28 @@ fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
     }
 }
 
+/** Opens the life counter; says so when a game is waiting. */
+@Composable
+private fun CounterButton() {
+    val deps = appDeps()
+    val table = deps.table
+    val myName = deps.auth.account?.username
+    val st by table.state.collectAsStateWithLifecycle()
+    val live = st.table?.game?.let { !it.over } == true
+    Row(
+        Modifier.padding(end = 8.dp).height(36.dp).clip(RoundedCornerShape(18.dp))
+            .background(if (live) Lotus.gold else Lotus.goldSoft)
+            .clickable { table.open(myName) }.padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TableIcon(TI.LifeOn, null, if (live) Lotus.onGold else Lotus.gold, Modifier.size(18.dp))
+        Text(
+            if (live) "Back to game" else "Life counter", color = if (live) Lotus.onGold else Lotus.gold,
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+}
+
 private fun count(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
 /** A deck as a card: its art, name, format and size, and how close you are to owning it. */
@@ -192,6 +217,20 @@ private fun DeckRow(d: DeckListItem, own: DeckOwnership?, showPrice: Boolean, mo
                 color = Lotus.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             OwnershipLine(own)
+        }
+        // Play: the life counter with this deck at your seat
+        if (!d.isCube) {
+            val deps = appDeps()
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).clickable {
+                    deps.table.pickMyDeck(d.id, d.name, hasCommander(d.format), open = true, myName = deps.auth.account?.username)
+                },
+                Alignment.Center,
+            ) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(Lotus.goldSoft), Alignment.Center) {
+                    TableIcon(TI.Play, "Play ${d.name}", Lotus.gold, Modifier.size(18.dp))
+                }
+            }
         }
     }
 }

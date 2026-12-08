@@ -1,6 +1,8 @@
 package com.collinpendleton.decklotus
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -11,6 +13,8 @@ import com.collinpendleton.decklotus.data.CardStore
 import com.collinpendleton.decklotus.data.Changes
 import com.collinpendleton.decklotus.data.CopyStore
 import com.collinpendleton.decklotus.data.DeckStore
+import com.collinpendleton.decklotus.data.GameLogQueue
+import com.collinpendleton.decklotus.data.TableStore
 import com.collinpendleton.decklotus.data.OfflineCache
 import com.collinpendleton.decklotus.data.PullTicks
 import com.collinpendleton.decklotus.data.Change
@@ -47,6 +51,10 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
             appScope.launch { flow.collect { prefs.edit().putString("theme", it.name).apply() } }
         }
     }
+    /** The life counter's game and logged games waiting to be sent. */
+    val table by lazy {
+        TableStore(File(filesDir, "table.json"), GameLogQueue(File(filesDir, "pending-games.json")) { id, g -> api.logGame(id, g).id }, api, auth, changes, appScope)
+    }
     val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, cache, appScope) }
 
     override fun onCreate() {
@@ -55,6 +63,12 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             changes.events.collect { if (it == Change.Session && auth.account == null) cache.clear() }
         }
+        // Games logged without a connection go as soon as there is one
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                appScope.launch { table.flush() }
+            }
+        })
     }
 
     /**

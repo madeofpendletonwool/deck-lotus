@@ -30,6 +30,8 @@ const OLD_SETUP_KEY = 'lifeCounter.setup';
 const DECKS_KEY = 'lifeCounter.decks';
 const LOGGED_KEY = 'lifeCounter.logged';
 const ME_KEY = 'lifeCounter.me';
+const OPPONENTS_KEY = 'lifeCounter.opponents';
+const POPULAR_KEY = 'lifeCounter.popular';
 const CATALOG_KEY = (kind) => `lifeCounter.catalog.${kind}`;
 const CATALOG_MAX_AGE = 7 * 86400000;
 const HOLD_MS = 450;
@@ -89,7 +91,10 @@ const pend = new Map(); // playerId → timer: a life change still coalescing
 let undoChipTimer = null;
 let record = null; // { deckId, text } the end screen's record against these opponents
 let suggestTimer = null;
-let searchResults = null; // { q, cards } commander search in the player sheet
+let searchResults = null; // { q, cards, slot } commander search in the player sheet (slot 1: the partner)
+let popular = []; // the most played commanders, for the picker before typing
+let tableDecks = []; // [{ value, colors }] decks played against before, most often first
+const cardInfo = new Map(); // lowercased card name → { colors, art } seen in a search or a pick
 let spinAfterSheet = false; // pick a first player once the settings sheet closes
 let swallowClick = false; // the tap that skipped the spin isn't also a tap on the table
 
@@ -192,8 +197,8 @@ function deckIds(kind) {
 }
 
 function playerSeed(p) {
-  const { id, name, color, art, deck, me: isMe, partner, archenemy } = p;
-  return { id, name, color, art, deck, me: isMe, partner, archenemy };
+  const { id, name, color, art, art2, deck, me: isMe, partner, archenemy } = p;
+  return { id, name, color, art, art2, deck, me: isMe, partner, archenemy };
 }
 
 /** Players for a table of `count`, keeping who's there and adding fresh seats. */
@@ -299,6 +304,74 @@ async function loadNameSuggestions() {
   }
 }
 
+/** Commanders for the picker before anything is typed: the most played, and those met before. */
+async function loadPickerSuggestions() {
+  const saved = readJson(POPULAR_KEY, null);
+  if (saved?.cards) popular = saved.cards;
+  try {
+    if (!saved || Date.now() - (saved.at || 0) > CATALOG_MAX_AGE) {
+      const { cards } = await api.getPopularCommanders(18);
+      popular = cards || [];
+      writeJson(POPULAR_KEY, { at: Date.now(), cards: popular });
+    }
+    const { suggestions } = await api.suggestOpponents('', 'deck');
+    tableDecks = suggestions.map((s) => ({ value: s.value, colors: s.colors || '' }));
+  } catch {
+    // Offline: what's remembered will do
+  }
+  for (const c of popular) cardInfo.set(c.name.toLowerCase(), { colors: c.colors, art: c.art_crop_url });
+  if (overlay?.kind === 'player') renderSearchResults();
+}
+
+/** The commanders each opponent last sat down with, by name, so they come back with them. */
+const opponentMemory = () => readJson(OPPONENTS_KEY, {});
+const placeholderName = (name) => /^(Player|Team) \d+$/.test(name);
+
+function rememberOpponent(pid) {
+  const p = table && LC.playerById(table.game, pid);
+  if (!p || p.me || !p.deck?.name || placeholderName(p.name)) return;
+  const all = opponentMemory();
+  all[p.name.toLowerCase()] = { deck: p.deck, art: p.art || null, art2: p.art2 || null, partner: !!p.partner, at: Date.now() };
+  const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+  for (const k of keys.slice(80)) delete all[k];
+  writeJson(OPPONENTS_KEY, all);
+}
+
+/** Seat a player with the commanders they had last time: remembered here, or from the play log. */
+function recallOpponent(pid, { force = false } = {}) {
+  const p = table && LC.playerById(table.game, pid);
+  if (!p || p.me || (p.deck && !force) || placeholderName(p.name)) return false;
+  const known = opponentMemory()[p.name.toLowerCase()];
+  if (known?.deck?.name) {
+    quietly({ type: 'player', p: pid, patch: { deck: known.deck, art: known.art, art2: known.art2 || null, partner: !!known.partner } });
+    return true;
+  }
+  const met = nameSuggestions.find((x) => x.value.toLowerCase() === p.name.toLowerCase());
+  if (met?.deck) {
+    seatCommander(pid, met.deck, { colors: met.colors, slot: 0, single: true });
+    return true;
+  }
+  return false;
+}
+
+/** A card's colors and art by name: from what's been seen, or one card search. */
+async function cardInfoFor(name) {
+  const key = name.toLowerCase();
+  if (cardInfo.get(key)?.art) return cardInfo.get(key);
+  try {
+    const { cards } = await api.searchCards(name, 1);
+    const card = cards?.find((c) => c.name.toLowerCase() === key) || cards?.[0];
+    if (card) {
+      const info = { colors: wubrg(card.colors), art: card.art_crop_url || null };
+      cardInfo.set(key, info);
+      return info;
+    }
+  } catch {
+    // Offline
+  }
+  return null;
+}
+
 /** Plane or scheme cards: from storage, refreshed from the server now and then. */
 async function loadCatalog(kind) {
   const saved = readJson(CATALOG_KEY(kind), null);
@@ -373,34 +446,56 @@ async function seatMyDeck(pid, deckId) {
     const cards = commanders.length ? commanders : (full.cards || []).filter((x) => x.board_type !== 'maybeboard');
     const colors = wubrg(cards.map((c) => c.color_identity || '').join(''));
     const art = commanders.find((c) => c.image_url)?.image_url;
+    const art2 = names.length >= 2 ? commanders.find((c) => c.name === names[1] && c.image_url)?.image_url : null;
     const p = table && LC.playerById(table.game, pid);
     if (!p || p.deck?.id !== deck.id) return;
-    quietly({ type: 'player', p: pid, patch: { deck: { id: deck.id, name: deck.name, colors }, partner: names.length >= 2, ...(art ? { art: artCrop(art) } : {}) } });
+    quietly({ type: 'player', p: pid, patch: {
+      deck: { id: deck.id, name: deck.name, colors, ...(names.length ? { commanders: names.slice(0, 2) } : {}) },
+      partner: names.length >= 2, art2: art2 ? artCrop(art2) : null, ...(art ? { art: artCrop(art) } : {}),
+    } });
     render();
   } catch {
     // Offline: name and cover art are enough
   }
 }
 
-/** Seat an opponent with a commander (or deck) by name: the card's art and colors when the database has it. */
-async function seatCommander(pid, name, { colors = '', art = null } = {}) {
+/**
+ * Seat an opponent with a commander (or deck) by name; slot 1 is the partner. The panel takes the
+ * card's art (the partner's on the other half) and the commanders' colors; the logged deck is the
+ * commanders' names together.
+ */
+async function seatCommander(pid, name, { colors = '', art = null, slot = 0, single = false } = {}) {
+  const before = table && LC.playerById(table.game, pid);
+  if (!before) return;
   const clean = String(name || '').trim();
-  quietly({ type: 'player', p: pid, patch: { deck: clean ? { name: clean, colors } : null, art: clean ? art || artForName(clean) : null } });
-  render();
-  if (!clean || art) return;
-  try {
-    const { cards } = await api.searchCards(clean, 1);
-    const card = cards?.find((c) => c.name.toLowerCase() === clean.toLowerCase()) || cards?.[0];
-    const p = table && LC.playerById(table.game, pid);
-    if (!card || p?.deck?.name !== clean) return;
-    quietly({ type: 'player', p: pid, patch: { deck: { name: clean, colors: colors || wubrg(card.colors) }, art: card.art_crop_url || p.art } });
+  if (clean && (art || colors)) cardInfo.set(clean.toLowerCase(), { ...cardInfo.get(clean.toLowerCase()), ...(colors ? { colors } : {}), ...(art ? { art } : {}) });
+  const names = single ? [] : LC.commanderNames(before);
+  names[slot] = clean;
+  if (slot === 0 && single) names.length = 1;
+  const list = (before.partner && !single ? names.slice(0, 2) : names.slice(0, 1)).filter(Boolean);
+  const apply = () => {
+    const infos = list.map((n) => cardInfo.get(n.toLowerCase()) || null);
+    const patch = list.length
+      ? {
+        deck: { name: list.join(' & '), colors: wubrg(infos.map((i) => i?.colors || '').join('')), commanders: list },
+        art: infos[0]?.art || artForName(list[0]),
+        art2: list[1] ? infos[1]?.art || artForName(list[1]) : null,
+      }
+      : { deck: null, art: null, art2: null };
+    if (single) patch.partner = false;
+    quietly({ type: 'player', p: pid, patch });
+    rememberOpponent(pid);
     render();
-  } catch {
-    // The Scryfall art stays
-  }
+  };
+  apply();
+  const missing = list.filter((n) => !cardInfo.get(n.toLowerCase())?.art);
+  if (!missing.length) return;
+  await Promise.all(missing.map(cardInfoFor));
+  const now = table && LC.playerById(table.game, pid);
+  if (now && LC.commanderNames(now).join('|') === list.join('|')) apply();
 }
 
-function searchCommanders(q) {
+function searchCommanders(q, slot = 0) {
   clearTimeout(suggestTimer);
   const query = q.trim();
   if (query.length < 2) {
@@ -410,9 +505,9 @@ function searchCommanders(q) {
   suggestTimer = setTimeout(async () => {
     try {
       const { cards } = await api.searchCards(query, 12, 'Legendary');
-      searchResults = { q: query, cards: (cards || []).filter((c) => c.art_crop_url) };
+      searchResults = { q: query, slot, cards: (cards || []).filter((c) => c.art_crop_url) };
     } catch {
-      searchResults = { q: query, cards: [], offline: true };
+      searchResults = { q: query, slot, cards: [], offline: true };
     }
     renderSearchResults();
   }, 200);
@@ -543,7 +638,7 @@ function backgroundStyle(p) {
   const a = tones[0];
   const b = tones[tones.length - 1];
   const c = tones[Math.floor(tones.length / 2)];
-  return `--t1:${a};--t2:${c};--t3:${b}${p.art ? `;--art:url('${escapeHtml(cssUrl(p.art))}')` : ''}`;
+  return `--t1:${a};--t2:${c};--t3:${b}${p.art ? `;--art:url('${escapeHtml(cssUrl(p.art))}')` : ''}${p.art && p.art2 ? `;--art2:url('${escapeHtml(cssUrl(p.art2))}')` : ''}`;
 }
 
 function pill(content, attrs = '', cls = '') {
@@ -614,9 +709,35 @@ function currentDelta(p, g) {
 function nameBar(p, g) {
   const active = g.active === p.id && !g.result && !p.out;
   return `<button type="button" class="lc-name" data-lc-player="${p.id}" aria-label="${escapeHtml(p.name)}: name, deck and counters">
-      ${p.me ? '<span class="lc-me-dot" aria-hidden="true"></span>' : ''}<span>${escapeHtml(p.name)}</span></button>
+      ${p.me ? '<span class="lc-me-dot" aria-hidden="true"></span>' : ''}<span>${escapeHtml(p.name)}</span></button>${chooseHtml(p, g)}
     ${active ? `<button type="button" class="lc-pass" data-lc-pass aria-label="End ${escapeHtml(p.name)}'s turn">End turn</button>` : ''}`;
 }
+
+/** A seat nobody has chosen a commander (or, for me, a deck) for says so, facing that player. */
+function chooseHtml(p, g) {
+  if (g.result || p.out || swapMode || cmdMode) return '';
+  let label = '';
+  let ico = 'commander';
+  if (p.me) {
+    if (p.deck || !myDecks?.length) return '';
+    label = 'Choose your deck';
+    ico = 'deck';
+  } else if (g.config.commanderDamageToLose) {
+    const names = LC.commanderNames(p);
+    if (!names.length) label = 'Choose commander';
+    else if (p.partner && names.length < 2) {
+      label = 'Choose partner';
+      ico = 'partner';
+    }
+  }
+  if (!label) return '';
+  const slot = label === 'Choose partner' ? 1 : 0;
+  const [verb, ...rest] = label.split(' ');
+  return `<button type="button" class="lc-choose" data-lc-choose="${p.id}" data-slot="${slot}" aria-label="${label}">${icon(ico)}<span><span class="lc-choose-verb">${verb} </span>${rest.join(' ')}</span></button>`;
+}
+
+/** A commander's short name for tight spaces: "Thrasios" for "Thrasios, Triton Hero". */
+const shortName = (name) => String(name || '').split(/,| \/\/ /)[0].trim();
 
 function coverHtml(p, g) {
   const now = Date.now();
@@ -634,7 +755,9 @@ function coverHtml(p, g) {
     }
     const which = cmdMode.which?.[p.id] || 0;
     const dmg = LC.commanderDamage(target, p.id, which);
-    const partnerChips = p.partner ? `<span class="lc-cmd-which">${[0, 1].map((i) => `<button type="button" class="lc-chip-dark${which === i ? ' is-on' : ''}" data-lc-cmd-which="${i}" data-p="${p.id}">${i ? '2nd' : '1st'} · ${LC.commanderDamage(target, p.id, i)}</button>`).join('')}</span>` : '';
+    const names = LC.commanderNames(p);
+    const partnerChips = p.partner ? `<span class="lc-cmd-which">${[0, 1].map((i) => `<button type="button" class="lc-chip-dark${which === i ? ' is-on' : ''}" data-lc-cmd-which="${i}" data-p="${p.id}"><span>${escapeHtml(shortName(names[i]) || (i ? '2nd' : '1st'))}</span> <b>${LC.commanderDamage(target, p.id, i)}</b></button>`).join('')}</span>`
+      : names[0] ? `<span class="lc-cmd-src">${escapeHtml(shortName(names[0]))}</span>` : '';
     return `<div class="lc-cover lc-cmd">
       <span class="lc-cmd-title">${icon('commander-damage')} to ${escapeHtml(target.name)}</span>
       <strong class="lc-cmd-num${dmg >= g.config.commanderDamageToLose - 5 ? ' is-danger' : ''}">${dmg}</strong>
@@ -672,6 +795,7 @@ function seatClasses(p, g) {
     g.active === p.id && !g.result && !p.out ? 'is-active' : '',
     winners.includes(p.id) ? 'is-winner' : '',
     p.art ? 'has-art' : '',
+    p.art && p.art2 ? 'has-art2' : '',
     cmdMode?.target === p.id ? 'is-cmd-target' : '',
     cmdMode && cmdMode.target !== p.id && !g.result ? 'is-cmd-source' : '',
     spin?.at === p.id ? 'is-spin' : '',
@@ -683,6 +807,7 @@ function seatHtml(p, cell, g) {
   return `<section class="${seatClasses(p, g)}" data-seat="${p.id}" style="grid-area:${cell.row + 1} / ${cell.col + 1} / span ${cell.rowSpan} / span ${cell.colSpan};${backgroundStyle(p)}">
     <div class="lc-face" data-rot="${cell.rotate}">
       <div class="lc-bg" aria-hidden="true"></div>
+      <div class="lc-bg2" aria-hidden="true"></div>
       <button type="button" class="lc-zone lc-minus" data-lc-life="-1" data-p="${p.id}" aria-label="${escapeHtml(p.name)}: lose life"><span class="lc-glyph">${icon('minus')}</span></button>
       <button type="button" class="lc-zone lc-plus" data-lc-life="1" data-p="${p.id}" aria-label="${escapeHtml(p.name)}: gain life"><span class="lc-glyph">${icon('plus')}</span></button>
       <div class="lc-info">
@@ -1056,17 +1181,76 @@ function stepper(label, value, attrs, { ico = '', sub = '' } = {}) {
 const toggle = (on, attrs, ico, label) => `<button type="button" class="lc-toggle${on ? ' is-on' : ''}" ${attrs} aria-pressed="${on}">${icon(on ? `${ico}-filled` : ico) || icon(ico)}<span>${label}</span></button>`;
 const chip = (on, attrs, label) => `<button type="button" class="lc-chip${on ? ' is-on' : ''}" ${attrs} aria-pressed="${on}">${label}</button>`;
 
-function searchResultsHtml(pid) {
-  if (!searchResults) return '';
-  if (searchResults.offline) return '<p class="lc-note">No connection: type the name and it\'s used as it is.</p>';
-  if (!searchResults.cards.length) return `<p class="lc-note">No commander called “${escapeHtml(searchResults.q)}”.</p>`;
-  return `<div class="lc-art-grid">${searchResults.cards.map((c) => `<button type="button" class="lc-art-pick" data-lc-pick-cmdr="${pid}" data-name="${escapeHtml(c.name)}" data-colors="${escapeHtml(wubrg(c.colors))}" data-art="${escapeHtml(c.art_crop_url)}">
-      <img src="${escapeHtml(c.art_crop_url)}" alt="" loading="lazy"><span>${escapeHtml(c.name)}</span></button>`).join('')}</div>`;
+const artTile = (pid, slot, { name, colors = '', art = null }, on = false) => {
+  const img = art || artForName(name);
+  return `<button type="button" class="lc-art-pick${on ? ' is-on' : ''}" data-lc-pick-cmdr="${pid}" data-slot="${slot}" data-name="${escapeHtml(name)}" data-colors="${escapeHtml(colors)}" data-art="${escapeHtml(art || '')}">
+    ${img ? `<img src="${escapeHtml(img)}" alt="" loading="lazy">` : `<span class="lc-deck-blank">${icon('commander')}</span>`}<span>${escapeHtml(name)}</span></button>`;
+};
+
+/** Before anything is typed: what this player had before, what's been played at your table, then the most played. */
+function pickerSuggestions(p, slot) {
+  const chosen = LC.commanderNames(p);
+  const seen = new Set(chosen.map((n) => n.toLowerCase()));
+  const take = (list, max) => {
+    const out = [];
+    for (const c of list) {
+      const key = c.name.toLowerCase();
+      if (!c.name || seen.has(key) || out.length >= max) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  };
+  const known = opponentMemory()[p.name.toLowerCase()];
+  const theirs = [];
+  if (!placeholderName(p.name)) {
+    if (known?.deck) {
+      const names = known.deck.commanders || [known.deck.name];
+      names.forEach((n, i) => theirs.push({ name: n, art: i ? known.art2 : known.art, colors: names.length === 1 ? known.deck.colors : cardInfo.get(n.toLowerCase())?.colors || '' }));
+    }
+    const met = nameSuggestions.find((x) => x.value.toLowerCase() === p.name.toLowerCase());
+    if (met?.deck) theirs.push({ name: met.deck, colors: met.colors, art: cardInfo.get(met.deck.toLowerCase())?.art || null });
+  }
+  const sections = [];
+  const current = chosen[slot] ? [{ name: chosen[slot], art: slot ? p.art2 : p.art, colors: cardInfo.get(chosen[slot].toLowerCase())?.colors || '' }] : [];
+  const mine = take(theirs, 4);
+  if (current.length || mine.length) sections.push([placeholderName(p.name) ? 'Chosen' : `${escapeHtml(p.name)} played`, current.map((c) => artTile(p.id, slot, c, true)).concat(mine.map((c) => artTile(p.id, slot, c))).join('')]);
+  if (slot === 0) {
+    const ours = take(tableDecks.map((d) => ({ name: d.value, colors: d.colors, art: cardInfo.get(d.value.toLowerCase())?.art || null })), 6);
+    if (ours.length) sections.push(['At your table', ours.map((c) => artTile(p.id, slot, c)).join('')]);
+    const top = take(popular.map((c) => ({ name: c.name, colors: c.colors, art: c.art_crop_url })), 12);
+    if (top.length) sections.push(['Most played', top.map((c) => artTile(p.id, slot, c)).join('')]);
+  }
+  return sections.map(([title, tiles]) => `<h5 class="lc-pick-title">${title}</h5><div class="lc-art-grid">${tiles}</div>`).join('');
+}
+
+function searchResultsHtml(pid, slot = 0) {
+  const p = LC.playerById(table.game, pid);
+  if (!p) return '';
+  if (!searchResults || searchResults.slot !== slot) return pickerSuggestions(p, slot);
+  if (searchResults.offline) return '<p class="lc-note">No connection: type the name and press Enter to use it as it is.</p>';
+  if (!searchResults.cards.length) return `<p class="lc-note">No commander called “${escapeHtml(searchResults.q)}”. Press Enter to use it as typed.</p>`;
+  for (const c of searchResults.cards) cardInfo.set(c.name.toLowerCase(), { colors: wubrg(c.colors), art: c.art_crop_url });
+  return `<div class="lc-art-grid">${searchResults.cards.map((c) => artTile(pid, slot, { name: c.name, colors: wubrg(c.colors), art: c.art_crop_url })).join('')}</div>`;
 }
 
 function renderSearchResults() {
-  const box = root.querySelector('[data-lc-results]');
-  if (box) box.innerHTML = searchResultsHtml(box.dataset.lcResults);
+  for (const box of root.querySelectorAll('[data-lc-results]')) box.innerHTML = searchResultsHtml(box.dataset.lcResults, Number(box.dataset.slot || 0));
+}
+
+/** The commander picker at the top of an opponent's sheet: search, then suggestions; a second for partners. */
+function commanderPicker(p, cfg) {
+  const names = LC.commanderNames(p);
+  const field = (slot) => `<div class="lc-search">${icon(slot ? 'partner' : 'commander')}
+      <input type="search" class="lc-input" data-lc-cmdr-q="${p.id}" data-slot="${slot}" value="" placeholder="${escapeHtml(names[slot] || (slot ? 'Search for the partner…' : cfg.commanderDamageToLose ? 'Search for a commander…' : 'Search for a deck\'s card or type its name…'))}" autocomplete="off" enterkeyhint="done" aria-label="${slot ? 'Partner commander' : 'Commander'}">
+      ${names[slot] ? `<button type="button" class="lc-search-clear" data-lc-clear-cmdr="${p.id}" data-slot="${slot}" aria-label="Clear">${icon('close')}</button>` : ''}</div>`;
+  return `<section class="lc-picker">
+    <h4 class="lc-sub">${cfg.commanderDamageToLose ? 'Commander' : 'Deck'} <small>its art becomes the panel</small>
+      ${cfg.commanderDamageToLose ? chip(p.partner, `data-lc-partner="${p.id}"`, `${icon('partner')} Partners`) : ''}</h4>
+    ${field(0)}
+    ${p.partner ? `<h4 class="lc-sub">Partner <small>the second commander</small></h4>${field(1)}<div data-lc-results="${p.id}" data-slot="1">${searchResultsHtml(p.id, 1)}</div>` : ''}
+    <div data-lc-results="${p.id}" data-slot="0">${searchResultsHtml(p.id, 0)}</div>
+  </section>`;
 }
 
 function playerSheet(pid) {
@@ -1074,21 +1258,21 @@ function playerSheet(pid) {
   const p = LC.playerById(g, pid);
   if (!p) return '';
   const cfg = g.config;
+  const pNames = LC.commanderNames(p);
   const counters = COUNTERS.filter((c) => (!c.commander || cfg.commanderDamageToLose) && (!c.partner || p.partner)).map((c) => {
     const v = p.counters[c.key];
     const sub = c.key === 'tax' || c.key === 'tax2' ? `tax +${v * 2}` : c.key === 'poison' ? `of ${cfg.poisonToLose}` : '';
-    return stepper(c.label, v, `data-lc-counter="${c.key}" data-p="${p.id}"`, { ico: c.icon, sub });
+    const label = p.partner && (c.key === 'tax' || c.key === 'tax2') && pNames[c.key === 'tax' ? 0 : 1] ? `${escapeHtml(shortName(pNames[c.key === 'tax' ? 0 : 1]))} casts` : c.label;
+    return stepper(label, v, `data-lc-counter="${c.key}" data-p="${p.id}"`, { ico: c.icon, sub });
   }).join('');
   const regulars = p.me ? [] : nameSuggestions.filter((s) => !g.players.some((o) => o.name.toLowerCase() === s.value.toLowerCase())).slice(0, 8);
   let deckBlock;
   if (p.me && myDecks?.length) {
-    deckBlock = `<h4 class="lc-sub">Your deck <small>logged when the game ends</small></h4>
+    deckBlock = `<h4 class="lc-sub lc-sub-first">Your deck <small>logged when the game ends</small></h4>
       <div class="lc-deck-list">${myDecks.map((d) => `<button type="button" class="lc-deck-pick${p.deck?.id === d.id ? ' is-on' : ''}" data-lc-my-deck="${d.id}" data-p="${p.id}">
         ${d.image ? `<img src="${escapeHtml(artCrop(d.image))}" alt="" loading="lazy">` : `<span class="lc-deck-blank">${icon('deck')}</span>`}<span>${escapeHtml(d.name)}</span></button>`).join('')}</div>`;
   } else {
-    deckBlock = `<h4 class="lc-sub">${cfg.commanderDamageToLose ? 'Commander' : 'Deck'} <small>its art becomes the panel</small></h4>
-      <input type="search" class="lc-input" data-lc-cmdr-q="${p.id}" value="${escapeHtml(p.deck?.name || '')}" placeholder="Search for a commander…" autocomplete="off" enterkeyhint="done" aria-label="Commander or deck">
-      <div data-lc-results="${p.id}">${searchResultsHtml(p.id)}</div>`;
+    deckBlock = commanderPicker(p, cfg);
   }
   const dice = ['d6', 'd20', 'coin'].map((k) => `<button type="button" class="lc-mini-tool" data-lc-roll="${k}" data-p="${p.id}" aria-label="Roll ${k === 'coin' ? 'a coin' : `a ${k}`} for ${escapeHtml(p.name)}">${icon(k)}</button>`).join('');
   return sheet(`
@@ -1097,11 +1281,11 @@ function playerSheet(pid) {
       <span class="lc-sheet-life">${p.life}</span>
       ${closeBtn()}
     </header>
-    ${regulars.length ? `<div class="lc-chips lc-regulars">${regulars.map((s) => `<button type="button" class="lc-chip" data-lc-regular="${escapeHtml(s.value)}" data-deck="${escapeHtml(s.deck)}" data-colors="${escapeHtml(s.colors)}" data-p="${p.id}">${icon('players')}<span>${escapeHtml(s.value)}${s.deck ? ` <small>${escapeHtml(s.deck)}</small>` : ''}</span></button>`).join('')}</div>` : ''}
     ${deckBlock}
+    ${regulars.length ? `<h4 class="lc-sub">Who's this? <small>players you've met</small></h4><div class="lc-chips lc-regulars">${regulars.map((s) => `<button type="button" class="lc-chip" data-lc-regular="${escapeHtml(s.value)}" data-deck="${escapeHtml(s.deck)}" data-colors="${escapeHtml(s.colors)}" data-p="${p.id}">${icon('players')}<span>${escapeHtml(s.value)}${s.deck ? ` <small>${escapeHtml(s.deck)}</small>` : ''}</span></button>`).join('')}</div>` : ''}
     <div class="lc-chips lc-row">
       ${p.me ? '' : chip(false, `data-lc-make-me="${p.id}"`, `${icon('players')} This is me`)}
-      ${cfg.commanderDamageToLose ? chip(p.partner, `data-lc-partner="${p.id}"`, `${icon('partner')} Partners`) : ''}
+      ${p.me && cfg.commanderDamageToLose ? chip(p.partner, `data-lc-partner="${p.id}"`, `${icon('partner')} Partners`) : ''}
       ${p.art ? chip(false, `data-lc-no-art="${p.id}"`, `${icon('art')} Colors, no art`) : ''}
     </div>
     <h4 class="lc-sub">Counters</h4>
@@ -1528,7 +1712,8 @@ function renderOverlay() {
   const inner = host.querySelector('.lc-sheet-inner');
   if (inner) inner.scrollTop = scroll;
   if (focusKey) {
-    const el = host.querySelector(`[${focusKey}="${CSS.escape(focusVal)}"]`);
+    const slotSel = focused.dataset.slot != null ? `[data-slot="${CSS.escape(focused.dataset.slot)}"]` : '';
+    const el = host.querySelector(`[${focusKey}="${CSS.escape(focusVal)}"]${slotSel}`);
     if (el) {
       el.focus();
       try {
@@ -1541,9 +1726,11 @@ function renderOverlay() {
 }
 
 function openSheet(next) {
-  overlay = next;
+  const { focus = null, ...rest } = next;
+  overlay = rest;
   searchResults = null;
   renderOverlay();
+  if (focus != null) root.querySelector(`[data-lc-cmdr-q][data-slot="${focus}"]`)?.focus({ preventScroll: true });
 }
 
 function closeOverlay() {
@@ -1618,7 +1805,21 @@ function onTableClick(e) {
     cmdMode.which[ds.p] = Number(ds.lcCmdWhich);
     return updateSeats();
   }
-  if (ds.lcPlayer) return openSheet({ kind: 'player', p: ds.lcPlayer });
+  if (ds.lcPlayer) {
+    // An opponent without a commander yet: straight into the search
+    const p = LC.playerById(g, ds.lcPlayer);
+    const pick = p && !p.me && g.config.commanderDamageToLose && !p.deck && !g.result ? 0 : null;
+    return openSheet({ kind: 'player', p: ds.lcPlayer, focus: pick });
+  }
+  if (ds.lcChoose) {
+    const p = LC.playerById(g, ds.lcChoose);
+    return openSheet({ kind: 'player', p: ds.lcChoose, focus: p?.me ? null : Number(ds.slot || 0) });
+  }
+  if (ds.lcClearCmdr) {
+    // Clearing the first of two partners leaves the second as the commander
+    seatCommander(ds.lcClearCmdr, '', { slot: Number(ds.slot || 0) });
+    return;
+  }
   if (t.matches('[data-lc-menu]')) return openSheet({ kind: 'menu', tab: overlay?.tab || 'tools' });
   if (ds.lcTab) {
     overlay.tab = ds.lcTab;
@@ -1656,8 +1857,22 @@ function onTableClick(e) {
     return;
   }
   if (ds.lcPartner) {
-    quietly({ type: 'player', p: ds.lcPartner, patch: { partner: !LC.playerById(g, ds.lcPartner).partner } });
-    return render();
+    const p = LC.playerById(g, ds.lcPartner);
+    if (p.me) {
+      quietly({ type: 'player', p: p.id, patch: { partner: !p.partner } });
+      return render();
+    }
+    if (p.partner) {
+      // Back to one commander: the partner goes
+      const first = LC.commanderNames(p)[0];
+      if (first) seatCommander(p.id, first, { single: true });
+      else quietly({ type: 'player', p: p.id, patch: { partner: false } });
+      return render();
+    }
+    quietly({ type: 'player', p: p.id, patch: { partner: true } });
+    render();
+    root.querySelector('[data-lc-cmdr-q][data-slot="1"]')?.focus();
+    return;
   }
   if (ds.lcNoArt) {
     quietly({ type: 'player', p: ds.lcNoArt, patch: { art: null } });
@@ -1666,14 +1881,19 @@ function onTableClick(e) {
   if (ds.lcMyDeck) return seatMyDeck(ds.p, ds.lcMyDeck);
   if (ds.lcPickCmdr) {
     searchResults = null;
-    seatCommander(ds.lcPickCmdr, ds.name, { colors: ds.colors, art: ds.art });
+    const slot = Number(ds.slot || 0);
+    const pid = ds.lcPickCmdr;
+    seatCommander(pid, ds.name, { colors: ds.colors, art: ds.art || null, slot });
+    const p = LC.playerById(table.game, pid);
+    // One commander chosen: done. Partners: on to the second if it's still to choose
+    if (p?.partner && LC.commanderNames(p).length < 2) root.querySelector('[data-lc-cmdr-q][data-slot="1"]')?.focus();
+    else closeOverlay();
     return;
   }
   if (ds.lcRegular) {
     quietly({ type: 'player', p: ds.p, patch: { name: ds.lcRegular } });
-    if (ds.deck) seatCommander(ds.p, ds.deck, { colors: ds.colors });
-    else render();
-    return;
+    recallOpponent(ds.p, { force: true });
+    return render();
   }
   if (ds.lcHolder) return act({ type: ds.lcHolder, p: ds.p || null });
   if (ds.lcDn != null) return act({ type: 'daynight', value: ds.lcDn || null });
@@ -1815,7 +2035,7 @@ function onTableClick(e) {
 function onTableInput(e) {
   const t = e.target;
   if (t.dataset.lcDraftText && overlay?.details) overlay.details[t.dataset.lcDraftText] = t.value;
-  else if (t.dataset.lcCmdrQ) searchCommanders(t.value);
+  else if (t.dataset.lcCmdrQ) searchCommanders(t.value, Number(t.dataset.slot || 0));
   else if (t.matches('[data-lc-life-input]')) {
     const n = parseInt(t.value, 10);
     if (n > 0) {
@@ -1829,7 +2049,9 @@ function onTableChange(e) {
   const t = e.target;
   if (t.dataset.lcNameInput) {
     quietly({ type: 'player', p: t.dataset.lcNameInput, patch: { name: t.value } });
-    updateSeats();
+    // Someone met before sits down with the commanders they had last time
+    if (recallOpponent(t.dataset.lcNameInput)) render();
+    else updateSeats();
   } else if (t.matches('[data-lc-life-input]')) {
     setPref('life', prefs.life);
   }
@@ -1839,7 +2061,17 @@ function onKeyDown(e) {
   // Enter in the commander search without picking a result: use the name as typed
   if (e.key === 'Enter' && e.target.dataset?.lcCmdrQ) {
     const p = LC.playerById(table.game, e.target.dataset.lcCmdrQ);
-    if (p && e.target.value.trim() !== (p.deck?.name || '')) seatCommander(p.id, e.target.value);
+    const slot = Number(e.target.dataset.slot || 0);
+    const typed = e.target.value.trim();
+    if (p && typed && typed !== LC.commanderNames(p)[slot]) {
+      e.preventDefault();
+      const exact = searchResults?.slot === slot && searchResults.cards.find((c) => c.name.toLowerCase() === typed.toLowerCase());
+      searchResults = null;
+      seatCommander(p.id, exact ? exact.name : typed, { slot, ...(exact ? { colors: wubrg(exact.colors), art: exact.art_crop_url } : {}) });
+      if (!(p.partner && slot === 0 && LC.commanderNames(LC.playerById(table.game, p.id)).length < 2)) return closeOverlay();
+      root.querySelector('[data-lc-cmdr-q][data-slot="1"]')?.focus();
+      return;
+    }
   }
   if (e.key === 'Enter' && e.target.matches?.('.lc-name-input, [data-lc-cmdr-q]')) e.target.blur();
   if (e.key === 'Escape') {
@@ -1893,6 +2125,7 @@ function show() {
   loadMe();
   loadMyDecks().then(applyPendingDeck);
   loadNameSuggestions();
+  loadPickerSuggestions();
   fillVariantDecks();
   flushQueue();
   registerOfflineCache();

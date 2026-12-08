@@ -133,7 +133,8 @@ body.lc-playing #navbar, body.lc-playing #nav-drawer, body.lc-playing #nav-scrim
 .lc-hist li:nth-last-child(3) { opacity: 0.45; }
 
 /* The player's own edge: their name, and the end-turn button on their turn */
-.lc-bottom { position: absolute; left: 0; right: 0; bottom: 3.5%; display: flex; justify-content: center; }
+.lc-bottom { position: absolute; left: 0; right: 0; bottom: 3.5%; display: flex; justify-content: center; align-items: center; gap: 1cqmin; }
+.lc-bottom:has(.lc-choose) .lc-name { max-width: 34%; padding-right: 0.3em; }
 .lc-name {
   display: inline-flex; align-items: center; gap: 0.4em; max-width: 56%; margin: 0; padding: 0.35em 0.85em; border: 0; border-radius: 999px;
   background: transparent; color: rgba(255, 255, 255, 0.92); cursor: pointer;
@@ -461,6 +462,54 @@ button.lc-hub-pill { cursor: pointer; }
 
 /* Logged by the counter, in the play-log views */
 .lc-source { color: var(--primary); margin-left: 4px; font-size: 0.95em; vertical-align: -1px; }
+
+/* Partners: the second commander's art takes the other half of the panel, cut on a slant */
+.lc-bg2 {
+  display: none; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(130% 95% at 50% 48%, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.42) 62%, rgba(0, 0, 0, 0.78) 100%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 32%, rgba(0, 0, 0, 0) 68%, rgba(0, 0, 0, 0.5) 100%),
+    var(--art2) 78% 28% / cover no-repeat;
+  clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+  transition: filter 0.6s ease;
+}
+.lc-seat.has-art2 .lc-bg2 { display: block; }
+.lc-seat.has-art2 .lc-bg { background-position: center, center, 22% 28%, center; }
+.lc-seat.is-out .lc-bg2 { filter: grayscale(1) brightness(0.4) contrast(1.1); }
+
+/* A seat without a commander says so, facing its player */
+.lc-choose {
+  display: inline-flex; align-items: center; gap: 0.45em; max-width: 48%; padding: 0.5em 1em 0.5em 0.8em; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.42); background: rgba(8, 8, 10, 0.5); color: #fff;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  font: 600 clamp(12px, 5.6cqmin, 22px) / 1 var(--lc-font); letter-spacing: 0.08em; text-transform: uppercase; text-shadow: none;
+  animation: lc-choose-in 0.5s 0.2s cubic-bezier(.2, .8, .3, 1) both;
+}
+.lc-choose .lc-ico { width: 1.3em; height: 1.3em; flex: none; color: var(--lc-gold); }
+.lc-choose span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-choose:active { background: rgba(255, 255, 255, 0.16); }
+/* Small panels (six or eight at the table): just "Commander" */
+@container (max-width: 300px) and (max-height: 300px) {
+  .lc-choose { max-width: 62%; }
+  .lc-choose-verb { display: none; }
+  .lc-bottom:has(.lc-choose) .lc-name { max-width: 34%; }
+}
+.lc-search .lc-input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+@keyframes lc-choose-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* The commander picker at the top of a player's sheet */
+.lc-picker .lc-sub:first-child, .lc-sub-first { margin-top: 0; }
+.lc-picker .lc-sub .lc-chip { margin-left: auto; min-height: 30px; font: 500 0.8rem var(--font-sans); letter-spacing: 0; text-transform: none; }
+.lc-search { position: relative; display: flex; align-items: center; }
+.lc-search > .lc-ico { position: absolute; left: 12px; width: 20px; height: 20px; color: var(--text-muted); pointer-events: none; }
+.lc-search .lc-input { padding-left: 40px; padding-right: 44px; min-height: 48px; font-size: 1rem; }
+.lc-search .lc-input::placeholder { color: var(--text-muted); }
+.lc-search-clear { position: absolute; right: 6px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); display: grid; place-items: center; cursor: pointer; }
+.lc-search-clear .lc-ico { width: 18px; height: 18px; }
+.lc-pick-title { margin: var(--space-3) 0 0; font: 500 0.78rem / 1.2 var(--font-sans); color: var(--text-muted); }
+.lc-art-pick.is-on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+.lc-cmd-src { font-size: clamp(11px, 5cqmin, 20px); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.8; }
+.lc-chip-dark b { font-variant-numeric: tabular-nums; margin-left: 0.2em; }
 
 @media (prefers-reduced-motion: reduce) {
   #table-root *, #table-root *::before, #table-root *::after { animation: none !important; transition: none !important; }

@@ -7,7 +7,12 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { mergeCardRows } from '../src/utils/cardFaces.js';
+import { relatedRows } from '../src/utils/relatedCards.js';
 import { releaseExcessForAll } from '../src/db/ownership.js';
+import { fetchSealedPriceList, importSealed } from './import-sealed.js';
+import { createHistoryRecorder, recordMtgjsonEntry } from '../src/db/priceHistory.js';
+import { dayFromDate, toCents } from '../shared/priceHistory.js';
+import { getSettings } from '../src/services/settingsService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -122,6 +127,28 @@ async function decompressBz2(source, dest) {
     throw new Error('Failed to decompress. Please install bzip2: brew install bzip2 (macOS) or apt-get install bzip2 (Linux)');
   } finally {
     clearInterval(sizeReporter);
+  }
+}
+
+/**
+ * Commander Game Changers: MTGJSON's cards.isGameChanger, kept in cards.is_game_changer for the
+ * bracket estimate (src/services/bracketService.js). Both columns may be missing (an older MTGJSON
+ * file, or a database from before migration 038), and then this does nothing.
+ */
+function markGameChangers(srcDb, targetDb) {
+  try {
+    const srcColumns = new Set(srcDb.prepare(`PRAGMA table_info(cards)`).all().map((c) => c.name));
+    const ourColumns = new Set(targetDb.prepare(`PRAGMA table_info(cards)`).all().map((c) => c.name));
+    if (!srcColumns.has('isGameChanger') || !ourColumns.has('is_game_changer')) return;
+    const names = srcDb.prepare(`SELECT DISTINCT name FROM cards WHERE isGameChanger = 1`).all().map((r) => r.name);
+    const mark = targetDb.prepare(`UPDATE cards SET is_game_changer = 1 WHERE name = ?`);
+    targetDb.transaction(() => {
+      targetDb.prepare(`UPDATE cards SET is_game_changer = 0 WHERE is_game_changer != 0`).run();
+      for (const name of names) mark.run(name);
+    })();
+    console.log(`✓ Marked ${names.length} Game Changers`);
+  } catch (error) {
+    console.warn(`Could not mark Game Changers: ${error.message}`);
   }
 }
 
@@ -282,6 +309,7 @@ async function importCards(sourceDb, targetDb) {
   const uniqueCards = mergeCardRows(sourceCards);
   insertMany(uniqueCards);
   console.log(`✓ Imported ${uniqueCards.length} unique cards`);
+  markGameChangers(srcDb, targetDb);
   summary.cards = uniqueCards.length;
 
   // Import printings
@@ -463,8 +491,17 @@ async function importCards(sourceDb, targetDb) {
     VALUES (?, ?, ?)
   `);
 
+  // relatedCards.tokens holds token uuids: name them from MTGJSON's tokens table
+  const tokenNames = new Map();
+  try {
+    for (const t of srcDb.prepare(`SELECT uuid, name FROM tokens`).all()) tokenNames.set(t.uuid, t.name);
+  } catch (e) {
+    console.warn(`  No tokens table in the source (${e.message}); token links are skipped`);
+  }
+
   const insertRelatedMany = targetDb.transaction((relations) => {
     let count = 0;
+    const seen = new Set();
     for (const card of relations) {
       if (!card.relatedCards) continue;
 
@@ -473,14 +510,10 @@ async function importCards(sourceDb, targetDb) {
           ? JSON.parse(card.relatedCards)
           : card.relatedCards;
 
-        // Handle all relation types in the relatedCards object
-        for (const [relationType, relatedNames] of Object.entries(relatedObj)) {
-          if (Array.isArray(relatedNames)) {
-            for (const relatedName of relatedNames) {
-              insertRelated.run(card.name, relatedName, relationType);
-              count++;
-            }
-          }
+        // Every relation type, once per card (a card comes up once per printing)
+        for (const row of relatedRows(card.name, relatedObj, tokenNames, seen)) {
+          insertRelated.run(...row);
+          count++;
         }
       } catch (e) {
         console.error(`Failed to parse relatedCards for ${card.name}:`, e.message);
@@ -550,6 +583,14 @@ async function importPricing(targetDb) {
     ) VALUES (?, ?, ?, ?, datetime('now'))
   `);
 
+  // Today's prices also go into price history, which a sync never clears (see src/db/priceHistory.js).
+  // Older databases may not have the history tables yet if this runs before the server migrates.
+  const hasHistory = targetDb.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'price_series'`).get();
+  const historySettings = getSettings().priceHistory || {};
+  const recorder = hasHistory
+    ? createHistoryRecorder(targetDb, { source: 'sync', scope: historySettings.scope === 'tracked' ? 'tracked' : 'all' })
+    : null;
+
   // Check which UUIDs exist in our printings table
   const checkUuid = targetDb.prepare(`SELECT 1 FROM printings WHERE uuid = ? LIMIT 1`);
 
@@ -588,6 +629,7 @@ async function importPricing(targetDb) {
           if (price) insertPrice.run(uuid, provider, priceType, price);
         }
       }
+      if (recorder) recordMtgjsonEntry(recorder, uuid, prices, { dayFromDate, toCents });
 
       count++;
       if (count % 5000 === 0) {
@@ -601,6 +643,11 @@ async function importPricing(targetDb) {
 
   insertPricesMany(Object.entries(data));
   console.log(`✓ Imported pricing for ${Object.keys(data).length} printings`);
+  if (recorder) {
+    const history = recorder.finish();
+    summary.priceHistorySeries = history.series;
+    console.log(`✓ Recorded price history for ${history.series} series (${history.points} new points)`);
+  }
   summary.prices = targetDb.prepare('SELECT COUNT(*) as count FROM prices').get().count;
 }
 
@@ -681,6 +728,9 @@ async function main() {
       await downloadFile(PRICES_URL, PRICES_PATH);
     }
 
+    // Sealed product prices (MTGJSON has none); null when unreachable, and the sync carries on
+    const sealedPriceList = await fetchSealedPriceList();
+
     // The swap is one transaction. Readers keep seeing the old data until it commits, and if
     // anything fails or the process dies, the database is left exactly as it was.
     report({ type: 'lock', locked: true });
@@ -714,11 +764,16 @@ async function main() {
 
       // Foil tracking arrives with migration 023; a foil and a nonfoil copy of one
       // printing are separate rows, so dropping finish would merge them on restore
-      const hasFinish = targetDb.prepare(`PRAGMA table_info(owned_printings)`).all().some((c) => c.name === 'finish');
+      const ownedColumns = new Set(targetDb.prepare(`PRAGMA table_info(owned_printings)`).all().map((c) => c.name));
+      const hasFinish = ownedColumns.has('finish');
       targetDb._ownedPrintingsHaveFinish = hasFinish;
+      // Copy details arrive with migration 031. Each row is then a stack (condition, language,
+      // location); dropping them would fold stacks together and lose copies to INSERT OR IGNORE.
+      const stackColumns = ['condition', 'language', 'location_id', 'purchase_price', 'acquired_at', 'notes'].filter((c) => ownedColumns.has(c));
+      targetDb._ownedStackColumns = stackColumns;
       const ownedPrintingsBackup = targetDb.prepare(`
         SELECT op.user_id, op.quantity, op.created_at, op.updated_at, p.uuid as printing_uuid
-          ${hasFinish ? ', op.finish' : ''}
+          ${hasFinish ? ', op.finish' : ''}${stackColumns.map((c) => `, op.${c}`).join('')}
         FROM owned_printings op
         JOIN printings p ON op.printing_id = p.id
       `).all();
@@ -791,6 +846,9 @@ async function main() {
     report({ type: 'step', id: 'prices' });
     // Import pricing data
     await importPricing(targetDb);
+
+    report({ type: 'step', id: 'sealed' });
+    Object.assign(summary, importSealed(EXTRACTED_PATH, targetDb, sealedPriceList));
 
     report({ type: 'step', id: 'restore' });
     // STEP 4: Restore user deck data if we backed it up
@@ -904,9 +962,10 @@ async function main() {
       const backup = targetDb._ownedPrintingsBackup;
 
       const hasFinish = targetDb._ownedPrintingsHaveFinish;
+      const stackColumns = targetDb._ownedStackColumns || [];
       const insertOwnedPrinting = targetDb.prepare(hasFinish
-        ? `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, finish, created_at, updated_at)
-           VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
+        ? `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, finish${stackColumns.map((c) => `, ${c}`).join('')}, created_at, updated_at)
+           VALUES (?, ?, ?, ?${stackColumns.map(() => ', ?').join('')}, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
         : `INSERT OR IGNORE INTO owned_printings (user_id, printing_id, quantity, created_at, updated_at)
            VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`);
 
@@ -926,7 +985,7 @@ async function main() {
                 entry.user_id,
                 printing.id,
                 entry.quantity,
-                ...(hasFinish ? [entry.finish || 'nonfoil'] : []),
+                ...(hasFinish ? [entry.finish || 'nonfoil', ...stackColumns.map((c) => entry[c] ?? null)] : []),
                 entry.created_at ?? null,
                 entry.updated_at ?? null
               );

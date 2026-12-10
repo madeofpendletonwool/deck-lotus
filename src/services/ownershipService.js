@@ -3,6 +3,7 @@
  */
 import db from '../db/connection.js';
 import { isBasicLand } from '../../shared/formats.js';
+import { addToStack } from '../db/stacks.js';
 import { BOARD_SQL, claimFree, copiesOf, fillDeck, releaseExcess, releaseExcessForAll } from '../db/ownership.js';
 
 export { copiesOf };
@@ -118,11 +119,7 @@ export function setDeckCardOwned(userId, deckId, deckCardId, { owned, takeFrom =
 
       if (addToCollection && have < target) {
         added = target - have;
-        db.run(
-          `INSERT INTO owned_printings (user_id, printing_id, quantity, finish) VALUES (?, ?, ?, 'nonfoil')
-           ON CONFLICT(user_id, printing_id, finish) DO UPDATE SET quantity = quantity + excluded.quantity, updated_at = CURRENT_TIMESTAMP`,
-          [userId, row.printing_id, added]
-        );
+        addToStack(db, { userId, printingId: row.printing_id, quantity: added });
         db.run(
           `INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
            ON CONFLICT(user_id, card_id) DO UPDATE SET quantity = 1`,

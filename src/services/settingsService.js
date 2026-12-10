@@ -13,6 +13,7 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'app-settings.json');
 
 const DEFAULTS = {
   registrationEnabled: true,
+  allowPrivateNotificationTargets: false,
 };
 
 function readFile() {
@@ -37,6 +38,11 @@ export function getSettings() {
       process.env.REGISTRATION_ENABLED.toLowerCase() === 'true';
     settings.registrationLockedByEnv = true;
   }
+  // Notification channels may only reach private-network addresses (LAN, localhost) when allowed
+  if (process.env.NOTIFY_ALLOW_PRIVATE_TARGETS !== undefined) {
+    settings.allowPrivateNotificationTargets = process.env.NOTIFY_ALLOW_PRIVATE_TARGETS.toLowerCase() === 'true';
+    settings.allowPrivateNotificationTargetsLockedByEnv = true;
+  }
   return settings;
 }
 
@@ -53,10 +59,23 @@ export function updateSettings(patch = {}) {
   if (typeof patch.registrationEnabled === 'boolean') {
     current.registrationEnabled = patch.registrationEnabled;
   }
+  if (typeof patch.allowPrivateNotificationTargets === 'boolean') {
+    current.allowPrivateNotificationTargets = patch.allowPrivateNotificationTargets;
+  }
   // Canadian Highlander points, pasted from canadianhighlander.ca ("Card Name|points" per line)
   if (typeof patch.canlanderPoints === 'string') {
     current.canlanderPoints = patch.canlanderPoints.slice(0, 50000);
     current.canlanderPointsUpdatedAt = new Date().toISOString();
+  }
+  // Price history: which printings to keep history for, for how long, and whether to capture daily
+  if (patch.priceHistory && typeof patch.priceHistory === 'object') {
+    const next = { ...(current.priceHistory || {}) };
+    const { scope, retentionDays, dailyCapture, backfilledAt } = patch.priceHistory;
+    if (scope === 'all' || scope === 'tracked') next.scope = scope;
+    if (Number.isInteger(retentionDays) && retentionDays >= 0 && retentionDays <= 3650) next.retentionDays = retentionDays;
+    if (typeof dailyCapture === 'boolean') next.dailyCapture = dailyCapture;
+    if (typeof backfilledAt === 'string') next.backfilledAt = backfilledAt;
+    current.priceHistory = next;
   }
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });

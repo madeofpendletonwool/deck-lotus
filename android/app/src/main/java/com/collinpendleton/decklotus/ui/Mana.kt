@@ -43,22 +43,26 @@ fun ManaCost(cost: String?, modifier: Modifier = Modifier, pip: Int = 15) {
     val symbols = Regex("""\{([^}]+)\}""").findAll(cost.substringBefore("//")).map { it.groupValues[1] }.toList()
     if (symbols.isEmpty()) return
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
-        symbols.forEach { sym ->
-            val first = sym.substringBefore('/')
-            val color = MANA.firstOrNull { it.code == first && first != "C" } ?: if (first == "C") MANA.last() else GENERIC
-            Box(Modifier.size(pip.dp).clip(CircleShape).background(color.fill), Alignment.Center) {
-                Text(
-                    // Letters on every pip, so colour isn't the only cue
-                    first.take(2),
-                    color = color.ink, fontSize = (pip * 0.62).sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                    // Without trimming, font padding pushes the letter below the pip's centre
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        lineHeight = (pip * 0.62).sp,
-                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-                    ),
-                )
-            }
-        }
+        symbols.forEach { ManaPip(it, pip) }
+    }
+}
+
+/** One mana symbol ("U", "2", "W/U", "T") as a coloured pip [pip] dp wide. */
+@Composable
+fun ManaPip(sym: String, pip: Int = 15) {
+    val first = sym.substringBefore('/')
+    val color = MANA.firstOrNull { it.code == first && first != "C" } ?: if (first == "C") MANA.last() else GENERIC
+    Box(Modifier.size(pip.dp).clip(CircleShape).background(color.fill), Alignment.Center) {
+        Text(
+            // Letters on every pip, so colour isn't the only cue
+            first.take(2),
+            color = color.ink, fontSize = (pip * 0.62).sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            // Without trimming, font padding pushes the letter below the pip's centre
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeight = (pip * 0.62).sp,
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+            ),
+        )
     }
 }

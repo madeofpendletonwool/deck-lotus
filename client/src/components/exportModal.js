@@ -9,7 +9,7 @@ import { tokenize } from '../utils/cardQuery.js';
 import { tagsOf } from '../utils/cube.js';
 
 const FORMAT_NOTES = {
-  mtgprint: 'Paste this into the box on MTG Print, press Submit, then download your PDF.',
+  mtgprint: 'Paste this into the box on MTG Print, press Submit, then download your PDF. Or press Print in the deck header to make the PDF right here, double-sided if you like.',
   mpc: 'In the MPC Autofill editor choose Add Cards → Text and paste. It picks the art itself, so printings are left off. Projects max out at 612 cards.',
   arena: 'Paste into Arena using Import. Arena rejects printings it does not have, so use Plain text if a line fails.',
   tcgplayer: 'Paste into TCGplayer Mass Entry.',

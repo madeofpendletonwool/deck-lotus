@@ -5,10 +5,28 @@ import { setupDeckBuilder } from './components/deckBuilder.js';
 import { setupCards } from './components/cards.js';
 import { setupSettings } from './components/settings.js';
 import { setupShopping } from './components/shopping.js';
+import { setupPrint } from './components/print.js';
 import { setupInventory } from './components/inventory.js';
 import { setupSharedDeck, loadSharedDeck } from './components/sharedDeck.js';
 import { setupPriceMonitoring } from './components/priceMonitoring.js';
+import { setupPlayPage } from './components/playPage.js';
+import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
+import { setupNavDrawer } from './components/navDrawer.js';
+import { loadCopyFeatures } from './utils/copyFeatures.js';
+import { setupNotifications } from './components/notifications.js';
+import { setupApiDocs } from './components/apiDocs.js';
+import { setupImporter } from './components/importer.js';
+import { setupBrew } from './components/brew.js';
+import { setupIntelSettings, loadIntelFeatures } from './components/intelSettings.js';
+import { setupCartSplit } from './components/cartSplit.js';
+import { setupNewCards, refreshNewCardsBadge } from './components/newCards.js';
+import { setupExchange } from './components/exchange.js';
+import { setupSetCompletion } from './components/setCompletion.js';
+import { setupLending } from './components/lendDialog.js';
+import { setupExchangeSettings } from './components/exchangeSettings.js';
+import { setupValuePage } from './components/valuePage.js';
+import { setupCopyDetails } from './components/copyDetails.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -16,14 +34,36 @@ const PAGE_TITLES = {
   cards: 'Browse Cards',
   shopping: 'Shopping',
   inventory: 'Inventory',
+  sealed: 'Sealed',
+  print: 'Print proxies',
+  brew: 'Brew',
   'price-monitoring': 'Price Watch',
+  'new-cards': 'New cards',
+  sets: 'Sets',
+  exchange: 'Trade',
   settings: 'Settings',
+  import: 'Import',
+  'api-docs': 'API',
+  play: 'Play stats',
+  value: 'Collection value',
+  'inventory-locations': 'Storage locations',
+  'pull-list': 'Pull list',
 };
+
+// Pages that live under another nav entry light up their parent's
+const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sealed: 'inventory', 'api-docs': 'settings' };
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
-  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection))?\/?$/);
+  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|combos|upgrades|health))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
+
+  if (/^\/settings\/api\/?$/.test(pathname)) return { page: 'api-docs', deckId: null };
+  // Pages with their own sub-paths: /sets/DMU, /exchange/loans
+  const sub = pathname.match(/^\/(sets|exchange)\/[^/]+\/?$/);
+  if (sub) return { page: sub[1], deckId: null };
+  if (/^\/inventory\/value\/?$/.test(pathname)) return { page: 'value', deckId: null };
+  if (/^\/inventory\/locations\/?$/.test(pathname)) return { page: 'inventory-locations', deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');
   return { page: PAGE_TITLES[page] ? page : 'decks', deckId: null };
@@ -39,6 +79,7 @@ class App {
     // Setup navigation and components first (before async auth check)
     // This ensures event listeners are registered before any events are dispatched
     this.setupNavigation();
+    setupNavDrawer();
     this.setupComponents();
 
     // Check if this is a shared deck URL
@@ -85,6 +126,9 @@ class App {
     document.getElementById('auth-page').classList.add('hidden');
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
+    await loadIntelFeatures();
+    loadCopyFeatures(); // Shows the drawer's Locations entry when storage locations are on
+    refreshNewCardsBadge();
     this.route();
   }
 
@@ -116,9 +160,16 @@ class App {
     });
   }
 
+  /**
+   * Light up the page's nav links. The drawer has entries for sub-pages (Value, Locations,
+   * Sealed); the quick links in the top bar and pages without their own entry light up the parent.
+   */
   setActiveNav(pageName) {
+    const parent = NAV_PARENT[pageName] || pageName;
+    const inDrawer = !!document.querySelector(`#nav-drawer .nav-link[data-page="${pageName}"]`);
     document.querySelectorAll('.nav-link').forEach(link => {
-      const isActive = link.dataset.page === pageName;
+      const target = link.closest('#nav-drawer') && inDrawer ? pageName : parent;
+      const isActive = link.dataset.page === target;
       link.classList.toggle('active', isActive);
       if (isActive) {
         link.setAttribute('aria-current', 'page');
@@ -162,6 +213,14 @@ class App {
       if (api.token) this.route();
     });
 
+    // In-page links to app routes (e.g. Play stats on My Decks) navigate without a reload
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest?.('a[data-nav-link]');
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      this.navigate(link.getAttribute('href'));
+    });
+
     window.addEventListener('navigate', (e) => {
       this.navigate(e.detail.path, e.detail);
     });
@@ -180,10 +239,26 @@ class App {
     setupDeckBuilder();
     setupCards();
     setupShopping();
+    setupPrint();
     setupInventory();
     setupSettings();
     setupPriceMonitoring();
+    setupSealed();
+    setupValuePage();
     setupSharedDeck();
+    setupNotifications();
+    setupApiDocs();
+    setupImporter();
+    setupPlayPage();
+    setupBrew();
+    setupIntelSettings();
+    setupCartSplit();
+    setupNewCards();
+    setupExchange();
+    setupSetCompletion();
+    setupLending();
+    setupExchangeSettings();
+    setupCopyDetails();
   }
 }
 

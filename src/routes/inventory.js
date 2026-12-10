@@ -162,13 +162,14 @@ router.post('/quick-add', authenticate, (req, res, next) => {
 /**
  * POST /api/inventory/scans
  * Cards scanned by the Android app: { batchId, items: [{ scryfallId, finish, quantity }],
- * deckId?, board?, collection? }. With deckId they go in that deck too (or only, with
- * collection: false). Safe to retry with the same batchId; the cards are only added once.
+ * deckId?, board?, collection?, locationId? }. With deckId they go in that deck too (or only, with
+ * collection: false); locationId puts the collection's copies in that storage location.
+ * Safe to retry with the same batchId; the cards are only added once.
  */
 router.post('/scans', authenticate, (req, res, next) => {
   try {
-    const { batchId, items, deckId, board, collection } = req.body;
-    res.json(addScannedBatch(req.user.id, batchId, items, { deckId, board, collection }));
+    const { batchId, items, deckId, board, collection, locationId } = req.body;
+    res.json(addScannedBatch(req.user.id, batchId, items, { deckId, board, collection, locationId }));
   } catch (error) {
     next(error);
   }

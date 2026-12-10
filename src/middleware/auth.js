@@ -29,11 +29,16 @@ export function authenticate(req, res, next) {
     const user = validateApiKey(apiKey);
 
     if (user) {
+      // A read-only key can look but not change anything
+      if (user.scope === 'read' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        return res.status(403).json({ error: 'This API key is read-only' });
+      }
       req.user = {
         id: user.user_id,
         username: user.username,
         email: user.email,
         is_admin: user.is_admin || false,
+        apiKeyScope: user.scope || 'full',
       };
       return next();
     }

@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus
 
+import com.collinpendleton.decklotus.data.userMessage
 import android.app.Application
 import android.content.ContentValues
 import android.graphics.Canvas
@@ -35,8 +36,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import android.util.Log
+import org.opencv.android.OpenCVLoader
 
 sealed interface IndexStatus {
+    /** The scanner hasn't been opened yet, so nothing's loaded. */
+    data object NotLoaded : IndexStatus
     data object Loading : IndexStatus
     data class Ready(val size: Int, val builtAt: Long, val source: String, val loadMillis: Long) : IndexStatus
     data class Missing(val message: String) : IndexStatus
@@ -61,7 +66,7 @@ data class DebugInfo(
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SessionStore(File(app.filesDir, "session.json"))
 
-    private val _index = MutableStateFlow<IndexStatus>(IndexStatus.Loading)
+    private val _index = MutableStateFlow<IndexStatus>(IndexStatus.NotLoaded)
     val indexStatus: StateFlow<IndexStatus> = _index.asStateFlow()
     private var index: CardIndex? = null
 
@@ -85,7 +90,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     val pendingCount: StateFlow<Int> = _pending.asStateFlow()
 
     private val ocr = CardOcr()
-    private val tones = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70) }.getOrNull()
+    private val tones by lazy { runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70) }.getOrNull() }
+    private var tonesMade = false
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
         app.getSystemService(VibratorManager::class.java)?.defaultVibrator
     } else {
@@ -94,7 +100,10 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastFrameEmit = 0L
 
-    val pipeline = ScanPipeline(
+    /** Made once OpenCV has loaded (its frames hold native memory); see [awaitReady]. */
+    val pipeline by lazy { makePipeline() }
+
+    private fun makePipeline() = ScanPipeline(
         ocr = ocr,
         onState = { s ->
             // The overlay doesn't need more than ~30 updates a second.
@@ -108,12 +117,35 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         onPrinting = ::onPrinting,
         onUnknown = { thumb, name ->
             _debug.value = DebugInfo(thumb, "Couldn't identify", name, emptyList())
+            tonesMade = true
             tones?.startTone(ToneGenerator.TONE_PROP_NACK, 120)
         },
     )
 
+    private var started = false
+    private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /** Waits until the camera can be handed [pipeline]. */
+    suspend fun awaitReady() = ready.await()
+
+    /**
+     * Gets the scanner ready: OpenCV's native library, the OCR model and the card index (about
+     * 40 MB in memory). Called when the scanner opens, so the rest of the app never pays for it.
+     */
+    fun start() {
+        if (started) return
+        started = true
+        _index.value = IndexStatus.Loading
+        ocr.warmUp()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!OpenCVLoader.initLocal()) Log.e("DeckLotus", "OpenCV failed to load")
+            pipeline
+            ready.complete(Unit)
+            loadIndex()
+        }
+    }
+
     init {
-        viewModelScope.launch(Dispatchers.IO) { loadIndex() }
         // Anything left from last time (offline, app killed mid-send) goes now.
         if (uploads.pending().isNotEmpty()) retryUploads()
     }
@@ -137,14 +169,28 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private fun deliver(target: DeckTarget?) {
         val cards = _session.value
         if (cards.isEmpty() || _upload.value == UploadState.Sending) return
+        // Cards that only go in a deck aren't new copies, so they don't go anywhere
+        val location = _scanLocation.value.takeIf { target == null || target.collection }
         viewModelScope.launch(Dispatchers.IO) {
-            uploads.enqueue(cards.reversed(), target) // oldest scan first
+            uploads.enqueue(cards.reversed(), target, location) // oldest scan first
             mutate { list -> list.filterNot { c -> cards.any { it.key == c.key } } }
             send()
         }
     }
 
     private val prefs = app.getSharedPreferences("scan", android.content.Context.MODE_PRIVATE)
+
+    /**
+     * The storage location scanned copies go in (null: not put away), when the account keeps
+     * track of locations. Kept between scans; the server ignores one that's gone.
+     */
+    private val _scanLocation = MutableStateFlow(prefs.getInt(KEY_LOCATION, -1).takeIf { it >= 0 })
+    val scanLocation: StateFlow<Int?> = _scanLocation.asStateFlow()
+
+    fun setScanLocation(id: Int?) {
+        _scanLocation.value = id
+        prefs.edit().putInt(KEY_LOCATION, id ?: -1).apply()
+    }
 
     /** What the deck picker starts with: the last deck, board and collection choice used. */
     val lastDeckChoice get() = Triple(
@@ -167,7 +213,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _decksError.value = e.message ?: "Couldn't load your decks"
+                _decksError.value = e.userMessage("Couldn't load your decks")
             }
         }
     }
@@ -292,6 +338,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun feedback(review: Boolean) {
+        tonesMade = true
         tones?.startTone(if (review) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP, 80)
         vibrator?.vibrate(VibrationEffect.createOneShot(if (review) 70 else 25, VibrationEffect.DEFAULT_AMPLITUDE))
     }
@@ -393,12 +440,13 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         ocr.close()
-        tones?.release()
+        if (tonesMade) tones?.release()
     }
 
     private companion object {
         const val KEY_LAST_DECK = "last_deck"
         const val KEY_LAST_BOARD = "last_board"
         const val KEY_ALSO_COLLECTION = "also_collection"
+        const val KEY_LOCATION = "location"
     }
 }

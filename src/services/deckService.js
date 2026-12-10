@@ -2,9 +2,13 @@ import db from '../db/connection.js';
 import crypto from 'crypto';
 import { validateDeck, FORMATS, isCubeFormat, DEFAULT_CUBE_SETTINGS, parsePointsList } from '../../shared/formats.js';
 import { getSettings } from './settingsService.js';
-import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL } from './pricingService.js';
+import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { claimFreeCopies, claimFreeCopiesForDeck } from './ownershipService.js';
+import { HOLDS_COPIES_SQL } from '../db/ownership.js';
+import { annotateLoans } from './loanService.js';
+import { groupDeckTokens } from '../utils/relatedCards.js';
 
+const BOARD_TYPE_SQL = `COALESCE(board_type, CASE WHEN is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
 const RARITY_RANK_SQL = `CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END`;
 
 /** Deck settings are stored as JSON text; hand back an object either way. */
@@ -39,7 +43,7 @@ function serializeTags(tags) {
 
 const COLOR_CATEGORY_IDS = new Set(['W', 'U', 'B', 'R', 'G', 'M', 'H', 'C', 'L']);
 
-// ---- Cube history ----
+// ---- Deck history (every deck's adds and cuts) ----
 
 function logChange(deckId, action, cardName, quantity, boardType = 'mainboard') {
   if (!cardName || !quantity) return;
@@ -118,7 +122,7 @@ function deckTotals(userId) {
      FROM deck_cards dc
      JOIN decks d ON d.id = dc.deck_id
      JOIN printings p ON dc.printing_id = p.id
-     WHERE d.user_id = ?`,
+     WHERE d.user_id = ? AND ${HOLDS_COPIES_SQL}`,
     [userId]
   );
   const totals = new Map();
@@ -198,7 +202,8 @@ export function getDeckById(deckId, userId) {
   return {
     ...deck,
     settings: parseSettings(deck.settings),
-    cards: cards.map(withOwnership),
+    // Copies out on loan aren't free, and a row they left short says who has them
+    cards: annotateLoans(userId, deck.id, cards).map(withOwnership),
   };
 }
 
@@ -213,7 +218,7 @@ export function getDeckById(deckId, userId) {
  */
 function withOwnership(card) {
   const { assigned_quantity, ...rest } = card;
-  const free = Math.max(0, (card.collection_quantity || 0) - (assigned_quantity || 0));
+  const free = Math.max(0, (card.collection_quantity || 0) - (assigned_quantity || 0) - (card.lent_quantity || 0));
   const maybe = card.board_type === 'maybeboard';
   const covered = maybe ? free : card.owned_quantity;
   const proxies = maybe ? 0 : Math.max(0, Number(card.proxy_quantity) || 0);
@@ -317,10 +322,30 @@ export function deleteDeck(deckId, userId) {
  * Add card to deck
  */
 export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSideboard = false, isCommander = false, boardType = null) {
-  const deck = ownedDeck(deckId, userId);
+  ownedDeck(deckId, userId);
 
   // Determine board type
   const finalBoardType = boardType || (isSideboard ? 'sideboard' : 'mainboard');
+
+  // The mainboard and maybeboard share is_sideboard = 0, so they can't hold the same printing.
+  // Adding one the other board already has uses another printing of the card instead.
+  const isSide = finalBoardType === 'sideboard' ? 1 : 0;
+  const taken = db.get(
+    `SELECT ${BOARD_TYPE_SQL} AS board_type FROM deck_cards WHERE deck_id = ? AND printing_id = ? AND is_sideboard = ?`,
+    [deckId, printingId, isSide]
+  );
+  if (taken && taken.board_type !== finalBoardType) {
+    const alt = db.get(
+      `SELECT p.id FROM printings p
+       WHERE p.card_id = (SELECT card_id FROM printings WHERE id = ?)
+         AND p.id NOT IN (SELECT printing_id FROM deck_cards WHERE deck_id = ? AND is_sideboard = ?)
+       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+       LIMIT 1`,
+      [printingId, deckId, isSide]
+    );
+    if (!alt) throw Object.assign(new Error(`That card is already in your ${taken.board_type}`), { statusCode: 409 });
+    printingId = alt.id;
+  }
 
   // Check if card already exists in deck
   const existing = db.get(
@@ -333,7 +358,7 @@ export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSidebo
   if (existing) {
     // Update quantity
     db.run(
-      `UPDATE deck_cards SET quantity = quantity + ?, is_commander = ?
+      `UPDATE deck_cards SET quantity = quantity + ?, is_commander = MAX(is_commander, ?)
        WHERE id = ?`,
       [quantity, isCommander ? 1 : 0, existing.id]
     );
@@ -343,16 +368,15 @@ export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSidebo
     rowId = db.run(
       `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [deckId, printingId, quantity, isSideboard ? 1 : 0, isCommander ? 1 : 0, finalBoardType]
+      // is_sideboard follows the board, whichever of the two the caller sent
+      [deckId, printingId, quantity, isSide, isCommander ? 1 : 0, finalBoardType]
     ).lastInsertRowid;
   }
   // New copies take any you own that no deck is using
   claimFreeCopies(userId, rowId, quantity);
 
-  if (isCubeFormat(deck.format)) {
-    const card = db.get(`SELECT c.name FROM printings p JOIN cards c ON p.card_id = c.id WHERE p.id = ?`, [printingId]);
-    logChange(deckId, 'add', card?.name, quantity, finalBoardType);
-  }
+  const card = db.get(`SELECT c.name FROM printings p JOIN cards c ON p.card_id = c.id WHERE p.id = ?`, [printingId]);
+  logChange(deckId, 'add', card?.name, quantity, finalBoardType);
 
   // Update deck timestamp
   db.run(`UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [deckId]);
@@ -396,10 +420,8 @@ export function addScannedPrintingToDeck(deck, printingId, quantity, board = 'ma
   // A scanned card is a physical copy: put free copies (including any this scan just added) in the deck
   const owner = db.get(`SELECT user_id FROM decks WHERE id = ?`, [deck.id]);
   if (owner) claimFreeCopies(owner.user_id, rowId, quantity);
-  if (isCubeFormat(deck.format)) {
-    const card = db.get(`SELECT c.name FROM printings p JOIN cards c ON p.card_id = c.id WHERE p.id = ?`, [printingId]);
-    logChange(deck.id, 'add', card?.name, quantity, landed);
-  }
+  const card = db.get(`SELECT c.name FROM printings p JOIN cards c ON p.card_id = c.id WHERE p.id = ?`, [printingId]);
+  logChange(deck.id, 'add', card?.name, quantity, landed);
   return landed;
 }
 
@@ -441,12 +463,48 @@ function mergeIntoExistingPrinting(deckId, deckCardId, printingId) {
 }
 
 /**
+ * Moving a row to another board where the deck already has its printing would break the
+ * one-printing-per-is_sideboard rule. When that row is on the board asked for, the copies join it.
+ * When it's on the other board sharing is_sideboard (mainboard and maybeboard), refuse.
+ * Returns true if the rows were merged.
+ */
+function mergeIntoBoard(deckId, deckCardId, boardType) {
+  const row = db.get(
+    `SELECT id, printing_id, quantity, owned_quantity, proxy_quantity, is_commander, ${BOARD_TYPE_SQL} AS board_type
+     FROM deck_cards WHERE id = ? AND deck_id = ?`,
+    [deckCardId, deckId]
+  );
+  if (!row || row.board_type === boardType) return false;
+  const other = db.get(
+    `SELECT id, ${BOARD_TYPE_SQL} AS board_type FROM deck_cards
+     WHERE deck_id = ? AND printing_id = ? AND is_sideboard = ? AND id != ?`,
+    [deckId, row.printing_id, boardType === 'sideboard' ? 1 : 0, row.id]
+  );
+  if (!other) return false;
+  if (other.board_type !== boardType) {
+    throw Object.assign(new Error(`That printing is already in your ${other.board_type}`), { statusCode: 409 });
+  }
+  const before = deckCardInfo(deckId, row.id);
+  db.transaction(() => {
+    db.run(
+      `UPDATE deck_cards SET quantity = quantity + ?, owned_quantity = owned_quantity + ?, proxy_quantity = proxy_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`,
+      [row.quantity, row.owned_quantity, row.proxy_quantity, row.is_commander, other.id]
+    );
+    db.run(`DELETE FROM deck_cards WHERE id = ?`, [row.id]);
+    if (before) {
+      logChange(deckId, 'remove', before.name, before.quantity, before.board_type);
+      logChange(deckId, 'add', before.name, before.quantity, boardType);
+    }
+  });
+  return true;
+}
+
+/**
  * Update card quantity in deck
  */
 export function updateDeckCard(deckId, userId, deckCardId, updates) {
-  const deck = ownedDeck(deckId, userId);
+  ownedDeck(deckId, userId);
   const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes } = updates;
-  const cube = isCubeFormat(deck.format);
   const before = deckCardInfo(deckId, deckCardId);
 
   const fields = [];
@@ -459,6 +517,10 @@ export function updateDeckCard(deckId, userId, deckCardId, updates) {
     }
     fields.push('quantity = ?');
     params.push(quantity);
+  }
+  if (boardType !== undefined && mergeIntoBoard(deckId, deckCardId, boardType)) {
+    db.run(`UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [deckId]);
+    return getDeckById(deckId, userId);
   }
   if (boardType !== undefined) {
     fields.push('board_type = ?');
@@ -511,7 +573,7 @@ export function updateDeckCard(deckId, userId, deckCardId, updates) {
   );
 
   const after = deckCardInfo(deckId, deckCardId);
-  if (before && cube) logRowChange(deckId, before, after);
+  if (before) logRowChange(deckId, before, after);
   claimForGrowth(userId, before, after);
 
   // Update deck timestamp
@@ -550,11 +612,10 @@ function logRowChange(deckId, before, after) {
  * Used by the cube editor's multi-select.
  */
 export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
-  const deck = ownedDeck(deckId, userId);
+  ownedDeck(deckId, userId);
   if (!Array.isArray(deckCardIds) || deckCardIds.length === 0) return getDeckById(deckId, userId);
   if (deckCardIds.length > 2000) throw Object.assign(new Error('Too many cards at once'), { statusCode: 400 });
   const { addTags = [], removeTags = [], colorCategory, boardType, remove } = changes;
-  const cube = isCubeFormat(deck.format);
 
   db.transaction(() => {
     for (const id of deckCardIds) {
@@ -563,7 +624,7 @@ export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
       const before = deckCardInfo(deckId, id);
 
       if (remove) {
-        if (before && cube) logChange(deckId, 'remove', before.name, before.quantity, before.board_type);
+        if (before) logChange(deckId, 'remove', before.name, before.quantity, before.board_type);
         db.run(`DELETE FROM deck_cards WHERE id = ?`, [id]);
         continue;
       }
@@ -587,7 +648,7 @@ export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
           if (!/UNIQUE/.test(error.message)) throw error;
         }
         const after = deckCardInfo(deckId, id);
-        if (before && cube) logRowChange(deckId, before, after);
+        if (before) logRowChange(deckId, before, after);
         claimForGrowth(userId, before, after);
       }
     }
@@ -602,22 +663,119 @@ export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
  */
 export function getDeckHistory(deckId, userId, limit = 500) {
   ownedDeck(deckId, userId);
+  // Card data comes along so a cut card's color is known after it has left the cube
   return db.all(
-    `SELECT action, card_name, quantity, board_type, created_at FROM deck_changes
-     WHERE deck_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
-    [deckId, Math.min(Number(limit) || 500, 5000)]
+    `SELECT dc.id, dc.action, dc.card_name, dc.quantity, dc.board_type, dc.created_at,
+            c.colors, c.mana_cost, c.type_line
+     FROM deck_changes dc LEFT JOIN cards c ON c.name = dc.card_name
+     WHERE dc.deck_id = ? ORDER BY dc.created_at DESC, dc.id DESC LIMIT ?`,
+    [deckId, Math.min(Number(limit) || 500, 20000)]
   );
+}
+
+// ---- Saved versions ----
+
+const MAX_VERSIONS = 100; // saved by hand; automatic ones only appear when the list changed
+
+const parseList = (raw) => {
+  try {
+    const parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+function versionRow(v) {
+  // Versions saved before full lists were kept (cube versions) only know the mainboard
+  return { ...v, cards: parseList(v.cards), sideboard: parseList(v.sideboard), commanders: parseList(v.commanders), sideboard_known: v.sideboard != null, kind: v.kind || 'manual' };
+}
+
+export function getDeckVersions(deckId, userId) {
+  ownedDeck(deckId, userId);
+  return db.all(
+    `SELECT id, name, cards, sideboard, commanders, kind, card_count, last_change_id, created_at FROM deck_versions WHERE deck_id = ? ORDER BY created_at DESC, id DESC`,
+    [deckId]
+  ).map(versionRow);
+}
+
+/**
+ * The deck's list as it is now, by card name: mainboard and sideboard as [[name, quantity]]
+ * sorted by name, and the commanders' names. The maybeboard isn't part of the list played.
+ */
+export function deckSnapshot(deckId) {
+  const rows = db.all(
+    `SELECT c.name, COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) as board,
+            SUM(dc.quantity) as quantity, MAX(dc.is_commander) as is_commander
+     FROM deck_cards dc JOIN printings p ON dc.printing_id = p.id JOIN cards c ON p.card_id = c.id
+     WHERE dc.deck_id = ? GROUP BY c.name, board ORDER BY c.name`,
+    [deckId]
+  );
+  const main = rows.filter((r) => r.board === 'mainboard');
+  return {
+    cards: main.map((r) => [r.name, r.quantity]),
+    sideboard: rows.filter((r) => r.board === 'sideboard').map((r) => [r.name, r.quantity]),
+    commanders: main.filter((r) => r.is_commander).map((r) => r.name),
+    count: main.reduce((s, r) => s + r.quantity, 0),
+  };
+}
+
+/**
+ * The deck's mainboard and sideboard rows by printing, for a version to restore exactly:
+ * [{ board, uuid, name, quantity, owned, proxy, tags, color_category, notes }]
+ */
+export function deckPrintings(deckId) {
+  return db.all(
+    `SELECT COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) as board,
+            p.uuid, c.name, dc.quantity, dc.owned_quantity as owned, dc.proxy_quantity as proxy, dc.tags, dc.color_category, dc.notes
+     FROM deck_cards dc JOIN printings p ON dc.printing_id = p.id JOIN cards c ON p.card_id = c.id
+     WHERE dc.deck_id = ? ORDER BY dc.id`,
+    [deckId]
+  ).filter((r) => r.board === 'mainboard' || r.board === 'sideboard');
+}
+
+/** Save the deck as it is now under a name. kind: 'manual' | 'auto' | 'restore' | 'package' (before a mana base package) */
+export function createDeckVersion(deckId, userId, name, kind = 'manual') {
+  ownedDeck(deckId, userId);
+  const label = String(name || '').trim().slice(0, 80);
+  if (!label) throw Object.assign(new Error('A version needs a name'), { statusCode: 400 });
+  const versionKind = ['manual', 'auto', 'restore', 'package'].includes(kind) ? kind : 'manual';
+  if (versionKind === 'manual') {
+    const { n } = db.get(`SELECT COUNT(*) as n FROM deck_versions WHERE deck_id = ? AND COALESCE(kind, 'manual') = 'manual'`, [deckId]);
+    if (n >= MAX_VERSIONS) throw Object.assign(new Error(`A deck keeps at most ${MAX_VERSIONS} saved versions. Delete an old one first.`), { statusCode: 400 });
+  }
+  const snap = deckSnapshot(deckId);
+  const { last } = db.get(`SELECT MAX(id) as last FROM deck_changes WHERE deck_id = ?`, [deckId]);
+  const info = db.run(
+    `INSERT INTO deck_versions (deck_id, name, cards, sideboard, commanders, kind, card_count, last_change_id, printings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [deckId, label, JSON.stringify(snap.cards), JSON.stringify(snap.sideboard), JSON.stringify(snap.commanders), versionKind, snap.count, last ?? 0, JSON.stringify(deckPrintings(deckId))]
+  );
+  return getDeckVersions(deckId, userId).find((v) => v.id === Number(info.lastInsertRowid));
+}
+
+export function renameDeckVersion(deckId, userId, versionId, name) {
+  ownedDeck(deckId, userId);
+  const label = String(name || '').trim().slice(0, 80);
+  if (!label) throw Object.assign(new Error('A version needs a name'), { statusCode: 400 });
+  // A version you name is one you mean to keep
+  const info = db.run(`UPDATE deck_versions SET name = ?, kind = 'manual' WHERE id = ? AND deck_id = ?`, [label, versionId, deckId]);
+  if (!info.changes) throw Object.assign(new Error('Version not found'), { statusCode: 404 });
+  return getDeckVersions(deckId, userId).find((v) => v.id === Number(versionId));
+}
+
+export function deleteDeckVersion(deckId, userId, versionId) {
+  ownedDeck(deckId, userId);
+  const info = db.run(`DELETE FROM deck_versions WHERE id = ? AND deck_id = ?`, [versionId, deckId]);
+  if (!info.changes) throw Object.assign(new Error('Version not found'), { statusCode: 404 });
 }
 
 /**
  * Remove card from deck
  */
 export function removeCardFromDeck(deckId, userId, deckCardId) {
-  const deck = ownedDeck(deckId, userId);
-  if (isCubeFormat(deck.format)) {
-    const before = deckCardInfo(deckId, deckCardId);
-    if (before) logChange(deckId, 'remove', before.name, before.quantity, before.board_type);
-  }
+  ownedDeck(deckId, userId);
+  const before = deckCardInfo(deckId, deckCardId);
+  if (before) logChange(deckId, 'remove', before.name, before.quantity, before.board_type);
 
   db.run(
     `DELETE FROM deck_cards WHERE id = ? AND deck_id = ?`,
@@ -976,4 +1134,23 @@ export function checkAllFormats(deckId, userId) {
         errors: result.issues.filter((i) => i.severity === 'error').map((i) => i.message),
       };
     });
+}
+
+/**
+ * The tokens a deck's cards make (MTGJSON related cards), maybeboard left out:
+ * [{ name, makers: [card names] }]. Null when the deck isn't this user's.
+ */
+export function getDeckTokens(deckId, userId) {
+  if (!db.get(`SELECT 1 FROM decks WHERE id = ? AND user_id = ?`, [deckId, userId])) return null;
+  const rows = db.all(
+    `SELECT DISTINCT rc.related_name AS token, c.name AS maker
+     FROM deck_cards dc
+     JOIN printings p ON p.id = dc.printing_id
+     JOIN cards c ON c.id = p.card_id
+     JOIN related_cards rc ON rc.card_name = c.name AND rc.relation_type = 'tokens'
+     WHERE dc.deck_id = ?
+       AND COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) != 'maybeboard'`,
+    [deckId]
+  );
+  return groupDeckTokens(rows);
 }

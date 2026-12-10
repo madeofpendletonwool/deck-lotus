@@ -79,6 +79,7 @@ class ApiClient {
       throw new Error(error.error || `HTTP ${response.status}`);
     }
 
+    if (options.raw) return response;
     return response.json();
   }
 
@@ -124,11 +125,15 @@ class ApiClient {
     return this.request('/auth/api-keys');
   }
 
-  async createApiKey(name) {
+  async createApiKey(name, scope = 'full') {
     return this.request('/auth/api-keys', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, scope }),
     });
+  }
+
+  async renameApiKey(id, name) {
+    return this.request(`/auth/api-keys/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
   }
 
   // Card methods
@@ -254,8 +259,98 @@ class ApiClient {
     return this.request('/inventory/contested');
   }
 
-  async getDeckHistory(deckId) {
-    return this.request(`/decks/${deckId}/history`);
+  async getDeckHistory(deckId, limit = null) {
+    return this.request(`/decks/${deckId}/history${limit ? `?limit=${limit}` : ''}`);
+  }
+
+  async getDeckVersions(deckId) {
+    return this.request(`/decks/${deckId}/versions`);
+  }
+
+  async createDeckVersion(deckId, name) {
+    return this.request(`/decks/${deckId}/versions`, { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  async deleteDeckVersion(deckId, versionId) {
+    return this.request(`/decks/${deckId}/versions/${versionId}`, { method: 'DELETE' });
+  }
+
+  // ---- Cube events ----
+
+  async getCubeEvents(deckId) {
+    return this.request(`/decks/${deckId}/events`);
+  }
+
+  async createCubeEvent(deckId, body) {
+    return this.request(`/decks/${deckId}/events`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateCubeEvent(deckId, eventId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async deleteCubeEvent(deckId, eventId) {
+    return this.request(`/decks/${deckId}/events/${eventId}`, { method: 'DELETE' });
+  }
+
+  async addEventSeat(deckId, eventId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/seats`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateEventSeat(deckId, eventId, seatId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/seats/${seatId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async deleteEventSeat(deckId, eventId, seatId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/seats/${seatId}`, { method: 'DELETE' });
+  }
+
+  async pairEventRound(deckId, eventId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/rounds`, { method: 'POST' });
+  }
+
+  async unpairEventRound(deckId, eventId, round) {
+    return this.request(`/decks/${deckId}/events/${eventId}/rounds/${round}`, { method: 'DELETE' });
+  }
+
+  async addEventMatch(deckId, eventId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/matches`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateEventMatch(deckId, eventId, matchId, body) {
+    return this.request(`/decks/${deckId}/events/${eventId}/matches/${matchId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  /** Upload a deck photo (a Blob) to an event, optionally straight onto a seat. */
+  async uploadEventPhoto(deckId, eventId, blob, seatId = null) {
+    return this.request(`/decks/${deckId}/events/${eventId}/photos${seatId ? `?seat=${seatId}` : ''}`, {
+      method: 'POST',
+      headers: { 'Content-Type': blob.type || 'image/jpeg' },
+      body: blob,
+    });
+  }
+
+  /** A photo as a Blob (it needs the auth header, so an <img src> can't fetch it directly). */
+  async getEventPhoto(deckId, eventId, photoId) {
+    const response = await this.request(`/decks/${deckId}/events/${eventId}/photos/${photoId}`, { raw: true });
+    return response.blob();
+  }
+
+  async assignEventPhoto(deckId, eventId, photoId, seatId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/photos/${photoId}`, { method: 'PUT', body: JSON.stringify({ seat_id: seatId }) });
+  }
+
+  async deleteEventPhoto(deckId, eventId, photoId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/photos/${photoId}`, { method: 'DELETE' });
+  }
+
+  async deleteEventMatch(deckId, eventId, matchId) {
+    return this.request(`/decks/${deckId}/events/${eventId}/matches/${matchId}`, { method: 'DELETE' });
+  }
+
+  /** Card data for a pasted list ({ text }) or names ({ names: [[name, qty]] }). */
+  async resolveCards(body) {
+    return this.request('/cards/resolve', { method: 'POST', body: JSON.stringify(body) });
   }
 
   async checkAllFormats(deckId) {
@@ -637,6 +732,250 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify({ names }),
     });
+  }
+
+  // Notification channels
+  async getNotificationEvents() {
+    return this.request('/notifications/events');
+  }
+
+  async getNotificationChannels() {
+    return this.request('/notifications/channels');
+  }
+
+  async createNotificationChannel(channel) {
+    return this.request('/notifications/channels', { method: 'POST', body: JSON.stringify(channel) });
+  }
+
+  async updateNotificationChannel(id, changes) {
+    return this.request(`/notifications/channels/${id}`, { method: 'PUT', body: JSON.stringify(changes) });
+  }
+
+  async deleteNotificationChannel(id) {
+    return this.request(`/notifications/channels/${id}`, { method: 'DELETE' });
+  }
+
+  async testNotificationChannel(id) {
+    return this.request(`/notifications/channels/${id}/test`, { method: 'POST' });
+  }
+
+  async rotateNotificationSecret(id) {
+    return this.request(`/notifications/channels/${id}/rotate-secret`, { method: 'POST' });
+  }
+
+  async getNotificationDeliveries(id) {
+    return this.request(`/notifications/channels/${id}/deliveries`);
+  }
+
+  // Importers
+  async getImportFormats() {
+    return this.request('/import/formats');
+  }
+
+  async startCollectionImport(text, { format = null, fileName = null } = {}) {
+    return this.request('/import/collection/preview', { method: 'POST', body: JSON.stringify({ text, format, fileName }) });
+  }
+
+  async getCollectionImport(jobId) {
+    return this.request(`/import/collection/jobs/${jobId}`);
+  }
+
+  async getCollectionImportRows(jobId, { status = 'all', offset = 0, limit = 100, q = '' } = {}) {
+    const params = new URLSearchParams({ status, offset, limit, q });
+    return this.request(`/import/collection/jobs/${jobId}/rows?${params}`);
+  }
+
+  async commitCollectionImport(jobId, options) {
+    return this.request(`/import/collection/jobs/${jobId}/commit`, { method: 'POST', body: JSON.stringify(options) });
+  }
+
+  async resolveDeckSource(source) {
+    return this.request('/import/deck/resolve', { method: 'POST', body: JSON.stringify({ source }) });
+  }
+
+  async importDeckSource(source, { name, format } = {}) {
+    return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
+  }
+
+  // ---- Deck history and play logs ----
+
+  async renameDeckVersion(deckId, versionId, name) {
+    return this.request(`/decks/${deckId}/versions/${versionId}`, { method: 'PUT', body: JSON.stringify({ name }) });
+  }
+
+  async compareDeckVersions(deckId, from, to = 'now') {
+    return this.request(`/decks/${deckId}/versions/compare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  }
+
+  async restoreDeckVersion(deckId, versionId) {
+    return this.request(`/decks/${deckId}/versions/${versionId}/restore`, { method: 'POST' });
+  }
+
+  async getDeckGames(deckId) {
+    return this.request(`/decks/${deckId}/games`);
+  }
+
+  async createDeckGame(deckId, body) {
+    return this.request(`/decks/${deckId}/games`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async updateDeckGame(deckId, gameId, body) {
+    return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async deleteDeckGame(deckId, gameId) {
+    return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'DELETE' });
+  }
+
+  async getAllGames() {
+    return this.request('/play/games');
+  }
+
+  async suggestOpponents(q, kind = 'deck', { signal } = {}) {
+    return this.request(`/play/suggest?q=${encodeURIComponent(q)}&kind=${kind}`, { signal });
+  }
+
+  // ---- Commander brackets ----
+
+  /** The estimate with its reasons, worked out again first if stale (or `refresh`). */
+  async getDeckBracket(deckId, { refresh = false } = {}) {
+    return this.request(`/brackets/decks/${deckId}${refresh ? '?refresh=1' : ''}`);
+  }
+
+  /** Pick a bracket (1-5) by hand, or null to follow the estimate. */
+  async setDeckBracket(deckId, bracket) {
+    return this.request(`/brackets/decks/${deckId}`, { method: 'PUT', body: JSON.stringify({ bracket }) });
+  }
+
+  async setBracketSettings(settings) {
+    return this.request('/brackets/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  // ---- Deck intelligence: combos, upgrades, build from your collection ----
+
+  async getIntelFeatures() {
+    return this.request('/intel/features');
+  }
+
+  async setIntelFeature(feature, enabled) {
+    return this.request(`/intel/features/${encodeURIComponent(feature)}`, { method: 'PUT', body: JSON.stringify({ enabled }) });
+  }
+
+  async getComboStatus() {
+    return this.request('/intel/combos/status');
+  }
+
+  async syncCombos() {
+    return this.request('/intel/combos/sync', { method: 'POST' });
+  }
+
+  /** { identity, legal } filters, both on unless false */
+  async getDeckCombos(deckId, { identity = true, legal = true } = {}) {
+    return this.request(`/intel/decks/${deckId}/combos?identity=${identity ? 1 : 0}&legal=${legal ? 1 : 0}`);
+  }
+
+  async getCollectionCombos(includeDecks = false) {
+    return this.request(`/intel/combos/collection?decks=${includeDecks ? 1 : 0}`);
+  }
+
+  async getDeckUpgrades(deckId) {
+    return this.request(`/intel/decks/${deckId}/upgrades`);
+  }
+
+  // ---- Deck health ----
+
+  /** Power level, mana base and deck health scores with every check behind them. */
+  async getDeckHealth(deckId, { refresh = false } = {}) {
+    return this.request(`/health/decks/${deckId}${refresh ? '?refresh=1' : ''}`);
+  }
+
+  /** Cached scores for every deck: { scores: { [deckId]: { global, power, manabase, health, stale } } } */
+  async getHealthScores() {
+    return this.request('/health/decks');
+  }
+
+  /** Cards for a role the deck is short of. owned: 'all' | 'owned' | 'free' */
+  async findHealthCards(deckId, role, { owned = 'all', limit = 40 } = {}) {
+    return this.request(`/health/decks/${deckId}/find?role=${encodeURIComponent(role)}&owned=${owned}&limit=${limit}`);
+  }
+
+  /** Mana base packages per budget tier. `query`: landCount, preferOwned, swapUtility, limits (URL-encoded). */
+  async getManaPackages(deckId, query = '') {
+    return this.request(`/health/decks/${deckId}/mana-packages${query ? `?${query}` : ''}`);
+  }
+
+  /** Swap the deck's lands to a tier's package: { tier, signature, landCount, preferOwned, swapUtility, limits } */
+  async applyManaPackage(deckId, body) {
+    return this.request(`/health/decks/${deckId}/mana-packages/apply`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /** EDHREC's similar cards and the cards most played with one card, for this deck. */
+  async getHealthRelated(deckId, cardId) {
+    return this.request(`/health/decks/${deckId}/cards/${cardId}/related`);
+  }
+
+  /** { text } | { commander } | { shareToken } */
+  async analyzeBuildList(body) {
+    return this.request('/intel/build/analyze', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /** { name, format, entries, missing: 'shop' | 'proxy' } */
+  async createDeckFromList(body) {
+    return this.request('/intel/build/create', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async getBuildable() {
+    return this.request('/intel/buildable');
+  }
+
+  async refreshBuildable(limit) {
+    return this.request('/intel/buildable/refresh', { method: 'POST', body: JSON.stringify({ limit }) });
+  }
+
+  // ---- Smart shopping: cart split and new-card watch ----
+
+  async getCartVendors() {
+    return this.request('/cart-split/vendors');
+  }
+
+  async saveCartVendors(body) {
+    return this.request('/cart-split/vendors', { method: 'PUT', body: JSON.stringify(body) });
+  }
+
+  async getCartOffers(cards, { printings = 'any', finish = 'nonfoil' } = {}) {
+    return this.request('/cart-split/offers', { method: 'POST', body: JSON.stringify({ cards, printings, finish }) });
+  }
+
+  async getNewCards(days = 60) {
+    return this.request(`/new-cards?days=${encodeURIComponent(days)}`);
+  }
+
+  async getNewCardsSummary() {
+    return this.request('/new-cards/summary');
+  }
+
+  async getNewCardSettings() {
+    return this.request('/new-cards/settings');
+  }
+
+  async saveNewCardSettings(settings) {
+    return this.request('/new-cards/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  async markNewCardsViewed() {
+    return this.request('/new-cards/viewed', { method: 'POST' });
+  }
+
+  async dismissNewCard(name, dismissed = true) {
+    return this.request('/new-cards/dismiss', { method: 'POST', body: JSON.stringify({ name, dismissed }) });
+  }
+
+  async muteNewCardDeck(deckId, muted = true) {
+    return this.request('/new-cards/mute', { method: 'POST', body: JSON.stringify({ deckId, muted }) });
+  }
+
+  async addNewCardToDeck(deckId, name, board = 'maybeboard') {
+    return this.request('/new-cards/add', { method: 'POST', body: JSON.stringify({ deckId, name, board }) });
   }
 }
 

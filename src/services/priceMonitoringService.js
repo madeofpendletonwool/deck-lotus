@@ -2,7 +2,7 @@ import cron from 'node-cron';
 import { getDb } from '../db/connection.js';
 import { getLowestPrice as manaPoolPrice, isConfigured as manaPoolConfigured } from './manaPoolService.js';
 import { getLowestPrice as tcgPlayerPrice, isConfigured as tcgConfigured } from './tcgplayerService.js';
-import { sendPriceAlert, isConfigured as ntfyConfigured } from './notificationService.js';
+import { emit } from './eventBus.js';
 import { isDatabaseLocked } from './syncService.js';
 
 async function getLowestPrice(cardName, condition, scryfallId = null) {
@@ -24,8 +24,23 @@ export function getWatches(userId) {
   `).all(userId);
 }
 
-export function createWatch(userId, { cardName, maxPrice, condition = 'nm', notes, expiresAt, cardId, scryfallId, imageUrl, setCode, setName }) {
+// 'price' watches check a live store price; 'pct' and 'new_low' are judged from price history
+export const RULE_TYPES = ['price', 'pct', 'new_low'];
+
+function parseRule({ ruleType = 'price', pctChange, windowDays }) {
+  if (!RULE_TYPES.includes(ruleType)) throw new Error('rule_type must be price, pct or new_low');
+  if (ruleType === 'price') return { ruleType, pctChange: null, windowDays: null };
+  const window = parseInt(windowDays, 10);
+  if (!Number.isInteger(window) || window < 1 || window > 365) throw new Error('window_days must be between 1 and 365');
+  if (ruleType === 'new_low') return { ruleType, pctChange: null, windowDays: window };
+  const pct = parseFloat(pctChange);
+  if (!Number.isFinite(pct) || pct === 0 || Math.abs(pct) > 1000) throw new Error('pct_change must be a non-zero percentage');
+  return { ruleType, pctChange: pct, windowDays: window };
+}
+
+export function createWatch(userId, { cardName, maxPrice, condition = 'nm', notes, expiresAt, cardId, scryfallId, imageUrl, setCode, setName, ruleType, pctChange, windowDays }) {
   if (!cardName?.trim()) throw new Error('card_name is required');
+  const rule = parseRule({ ruleType: ruleType || 'price', pctChange, windowDays });
 
   const parsedMax = maxPrice != null && maxPrice !== '' ? parseFloat(maxPrice) : null;
   if (parsedMax !== null && (isNaN(parsedMax) || parsedMax <= 0)) {
@@ -34,10 +49,11 @@ export function createWatch(userId, { cardName, maxPrice, condition = 'nm', note
 
   const db = getDb();
   const result = db.prepare(`
-    INSERT INTO price_watches (user_id, card_name, max_price, condition, notes, expires_at, card_id, scryfall_id, image_url, set_code, set_name)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(userId, cardName.trim(), parsedMax, condition, notes || null, expiresAt || null,
-    cardId || null, scryfallId || null, imageUrl || null, setCode || null, setName || null);
+    INSERT INTO price_watches (user_id, card_name, max_price, condition, notes, expires_at, card_id, scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(userId, cardName.trim(), rule.ruleType === 'price' ? parsedMax : null, condition, notes || null, expiresAt || null,
+    cardId || null, scryfallId || null, imageUrl || null, setCode || null, setName || null,
+    rule.ruleType, rule.pctChange, rule.windowDays);
 
   return db.prepare('SELECT * FROM price_watches WHERE id = ?').get(result.lastInsertRowid);
 }
@@ -66,6 +82,11 @@ export function updateWatch(userId, watchId, updates) {
   if (updates.expiresAt !== undefined) {
     fields.push('expires_at = ?');
     values.push(updates.expiresAt);
+  }
+  if (updates.ruleType !== undefined && updates.ruleType !== null) {
+    const rule = parseRule(updates);
+    fields.push('rule_type = ?', 'pct_change = ?', 'window_days = ?');
+    values.push(rule.ruleType, rule.pctChange, rule.windowDays);
   }
   if (updates.isActive !== undefined) {
     fields.push('is_active = ?');
@@ -140,11 +161,16 @@ async function checkWatch(watch) {
       const hoursSinceLast = lastNotified ? (Date.now() - lastNotified.getTime()) / 3_600_000 : Infinity;
 
       if (hoursSinceLast > 24) {
-        await sendPriceAlert({
-          cardName: watch.card_name,
-          foundPrice,
-          threshold: watch.max_price,
+        // Goes to the user's notification channels (and the global NTFY_TOPIC when they have none)
+        emit(watch.user_id, 'price.watch_hit', {
+          watch_id: watch.id,
+          card_name: watch.card_name,
           condition: watch.condition,
+          found_price: foundPrice,
+          threshold: watch.max_price,
+          mode: watch.max_price !== null ? 'threshold' : 'new_low',
+          set_code: watch.set_code || null,
+          scryfall_id: watch.scryfall_id || null,
         });
 
         db.prepare(`UPDATE price_watches SET last_notified = datetime('now') WHERE id = ?`).run(watch.id);
@@ -171,6 +197,7 @@ export async function runPriceChecks() {
     SELECT * FROM price_watches
     WHERE is_active = 1
       AND (expires_at IS NULL OR expires_at > datetime('now'))
+      AND COALESCE(rule_type, 'price') = 'price'
     ORDER BY last_checked ASC NULLS FIRST
   `).all();
 

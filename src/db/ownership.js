@@ -9,12 +9,16 @@
  * the total within the collection, and pick which copies to hand out or take back:
  *   - copies are handed out to your oldest decks first, mainboard before sideboard
  *   - when the collection shrinks, copies come back from your newest decks first, sideboard first
+ *   - copies out on loan aren't available to any deck: they come out of the pool before the
+ *     hand-out, so lending one is like the collection shrinking (see ./loans.js)
  *
  * Everything takes a connection with `prepare()` (better-sqlite3 or the app's DbAdapter) so the
  * migration and the MTGJSON sync script can use it without opening the app's database.
  */
 
-export const BOARD_SQL = `COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
+import { lentByCard } from './loans.js';
+
+export const BOARD_SQL =`COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
 export const HOLDS_COPIES_SQL = `${BOARD_SQL} != 'maybeboard'`;
 const HAND_OUT_ORDER_SQL = `d.created_at, d.id, CASE ${BOARD_SQL} WHEN 'mainboard' THEN 0 ELSE 1 END, dc.id`;
 
@@ -26,7 +30,10 @@ function chunks(list) {
   return out;
 }
 
-/** Copies of each card the user owns, as a Map card_id → copies. */
+/**
+ * Copies of each card the user has to put in decks, as a Map card_id → copies: what they own,
+ * less what's out on loan. Lent copies still count as owned everywhere else; see ./loans.js.
+ */
 export function ownedTotals(conn, userId, cardIds) {
   const out = new Map();
   for (const ids of chunks(cardIds)) {
@@ -38,15 +45,18 @@ export function ownedTotals(conn, userId, cardIds) {
     ).all(userId, ...ids);
     for (const r of rows) out.set(r.card_id, Math.max(0, Number(r.owned) || 0));
   }
+  for (const [cardId, lent] of lentByCard(conn, userId, [...out.keys()])) {
+    out.set(cardId, Math.max(0, out.get(cardId) - lent));
+  }
   return out;
 }
 
 /** The user's deck rows that can hold copies of these cards, in hand-out order. */
-function holdingRows(conn, userId, cardIds) {
+export function holdingRows(conn, userId, cardIds) {
   const out = [];
   for (const ids of chunks(cardIds)) {
     out.push(...conn.prepare(
-      `SELECT dc.id, dc.quantity, dc.owned_quantity, dc.deck_id, d.name AS deck_name, p.card_id, ${BOARD_SQL} AS board_type
+      `SELECT dc.id, dc.quantity, dc.owned_quantity, dc.deck_id, dc.printing_id, d.name AS deck_name, p.card_id, ${BOARD_SQL} AS board_type
        FROM deck_cards dc
        JOIN decks d ON d.id = dc.deck_id
        JOIN printings p ON p.id = dc.printing_id

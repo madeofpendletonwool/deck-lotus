@@ -20,8 +20,21 @@ import inventoryRoutes from './routes/inventory.js';
 import priceMonitoringRoutes from './routes/priceMonitoring.js';
 import manapoolRoutes from './routes/manapool.js';
 import formatRoutes from './routes/formats.js';
+import notificationRoutes from './routes/notifications.js';
+import importRoutes from './routes/import.js';
+import playLogRoutes from './routes/playLogs.js';
+import intelRoutes from './routes/intel.js';
+import { cartSplitRouter, newCardsRouter } from './routes/smartShopping.js';
+import sealedRoutes from './routes/sealed.js';
+import exchangeRoutes from './routes/exchange.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
+import { setupLoanReminders } from './services/loanService.js';
+import priceHistoryRoutes from './routes/priceHistory.js';
+import copiesRoutes from './routes/copies.js';
+import healthRoutes from './routes/health.js';
+import { setupPriceHistory } from './services/priceHistoryService.js';
+import bracketRoutes from './routes/brackets.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -91,7 +104,19 @@ app.use('/api/inventory', inventoryRoutes);
 app.use('/api/price-monitoring', priceMonitoringRoutes);
 app.use('/api/manapool', manapoolRoutes);
 app.use('/api/formats', formatRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/import', importRoutes);
+app.use('/api/intel', intelRoutes);
+app.use('/api/cart-split', cartSplitRouter);
+app.use('/api/new-cards', newCardsRouter);
+app.use('/api/sealed', sealedRoutes);
+app.use('/api/exchange', exchangeRoutes);
+app.use('/api/price-history', priceHistoryRoutes);
+app.use('/api/copies', copiesRoutes);
+app.use('/api/health', healthRoutes);
+app.use('/api/brackets', bracketRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api', playLogRoutes);
 
 // SPA catch-all route (MUST be last)
 if (process.env.NODE_ENV === 'production') {
@@ -112,6 +137,23 @@ async function start() {
     console.log('Initializing database...');
     await runMigrations();
     console.log('✓ Database initialized');
+
+    // Deck photos whose event, cube or account is gone
+    try {
+      const { prunePhotoFiles } = await import('./services/cubeEventService.js');
+      const removed = prunePhotoFiles();
+      if (removed) console.log(`✓ Removed ${removed} orphaned event photo(s)`);
+    } catch (error) {
+      console.error('Event photo cleanup failed:', error.message);
+    }
+
+    // New-card watch: notice cards a command-line import added since the server last ran
+    try {
+      const { runWatch } = await import('./services/newCardService.js');
+      await runWatch();
+    } catch (error) {
+      console.error('New-card watch failed:', error.message);
+    }
 
     // Ensure at least one admin user exists
     const { createAdminUser } = await import('./services/authService.js');
@@ -218,6 +260,8 @@ async function start() {
     // Setup daily sync schedule
     setupDailySync();
     setupPriceMonitoringSchedule();
+    setupLoanReminders();
+    setupPriceHistory();
 
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`\n🚀 Deck Lotus server running on port ${PORT}`);

@@ -1,6 +1,7 @@
 import api from '../services/api.js';
 import { themeColor } from '../utils/theme.js';
 import { showToast, debounce, confirmDialog, openDrawer, closeDrawer } from '../utils/ui.js';
+import '../styles/prices.css';
 
 const CONDITIONS = { any: 'Any', nm: 'NM', lp: 'LP', mp: 'MP', hp: 'HP', dm: 'DM' };
 
@@ -40,9 +41,13 @@ function renderWatches(watches) {
     const price = w.latest_price ?? w.last_price;
     const hitTarget = w.max_price != null && price != null && price <= w.max_price;
     const priceColor = hitTarget ? '#16a34a' : 'var(--text-primary)';
-    const targetLabel = w.max_price != null
-      ? `Target: <strong style="color: var(--text-primary);">${formatPrice(w.max_price)}</strong>`
-      : `Mode: <strong style="color: var(--text-primary);">New Low Alert</strong>`;
+    const targetLabel = w.rule_type === 'pct'
+      ? `Alert: <strong style="color: var(--text-primary);">${w.pct_change < 0 ? 'drops' : 'rises'} ${Math.abs(w.pct_change)}% within ${w.window_days} days</strong>`
+      : w.rule_type === 'new_low'
+        ? `Alert: <strong style="color: var(--text-primary);">lowest in ${w.window_days} days</strong>`
+        : w.max_price != null
+          ? `Target: <strong style="color: var(--text-primary);">${formatPrice(w.max_price)}</strong>`
+          : `Mode: <strong style="color: var(--text-primary);">New Low Alert</strong>`;
     const printingLabel = w.set_code ? `${w.set_code.toUpperCase()}${w.set_name ? ` — ${w.set_name}` : ''}` : 'Any printing';
     const thumbnail = w.image_url
       ? `<img src="${w.image_url}" alt="${w.card_name}" style="width:44px;height:62px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="this.style.display='none'">`
@@ -109,6 +114,11 @@ function openWatchModal(watch = null) {
   document.getElementById('pm-card-name').value = watch?.card_name ?? '';
   document.getElementById('pm-card-name').disabled = !!watch;
   document.getElementById('pm-max-price').value = watch?.max_price != null ? watch.max_price : '';
+  document.getElementById('pm-rule-type').value = watch?.rule_type || 'price';
+  document.getElementById('pm-direction').value = watch?.pct_change > 0 ? 'rise' : 'drop';
+  document.getElementById('pm-pct').value = watch?.pct_change != null ? Math.abs(watch.pct_change) : 15;
+  document.getElementById('pm-window').value = watch?.window_days || (watch?.rule_type === 'new_low' ? 30 : 7);
+  syncRuleFields();
   document.getElementById('pm-condition').value = watch?.condition ?? 'any';
   document.getElementById('pm-expires-at').value = watch?.expires_at?.slice(0, 10) ?? '';
   document.getElementById('pm-notes').value = watch?.notes ?? '';
@@ -136,9 +146,20 @@ function openWatchModal(watch = null) {
   document.getElementById('pm-watch-modal').classList.remove('hidden');
 }
 
+/** Show the fields the chosen alert rule needs. */
+function syncRuleFields() {
+  const rule = document.getElementById('pm-rule-type').value;
+  document.getElementById('pm-move-fields').classList.toggle('hidden', rule === 'price');
+  document.getElementById('pm-move-help').classList.toggle('hidden', rule === 'price');
+  document.getElementById('pm-pct-wrap').classList.toggle('hidden', rule !== 'pct');
+  document.getElementById('pm-direction').classList.toggle('hidden', rule !== 'pct');
+  document.getElementById('pm-max-price-group').classList.toggle('hidden', rule !== 'price');
+}
+
 function closeWatchModal() {
   document.getElementById('pm-watch-modal').classList.add('hidden');
   document.getElementById('pm-watch-form').reset();
+  syncRuleFields();
   document.getElementById('pm-card-name').disabled = false;
   document.getElementById('pm-card-type-filter').value = '';
   const r = document.getElementById('pm-card-search-results');
@@ -413,6 +434,9 @@ export function setupPriceMonitoring() {
         ? parseFloat(document.getElementById('pm-max-price').value)
         : null,
       condition: document.getElementById('pm-condition').value,
+      rule_type: document.getElementById('pm-rule-type').value,
+      pct_change: (document.getElementById('pm-direction').value === 'rise' ? 1 : -1) * Math.abs(parseFloat(document.getElementById('pm-pct').value) || 0),
+      window_days: parseInt(document.getElementById('pm-window').value, 10) || null,
       expires_at: document.getElementById('pm-expires-at').value || null,
       notes: document.getElementById('pm-notes').value.trim() || null,
       card_id: document.getElementById('pm-card-id').value || null,
@@ -438,6 +462,7 @@ export function setupPriceMonitoring() {
   });
 
   document.getElementById('pm-watch-cancel').addEventListener('click', closeWatchModal);
+  document.getElementById('pm-rule-type').addEventListener('change', syncRuleFields);
   document.getElementById('pm-watch-modal-close').addEventListener('click', closeWatchModal);
   document.getElementById('pm-history-modal-close').addEventListener('click', () => {
     document.getElementById('pm-history-modal').classList.add('hidden');

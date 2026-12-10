@@ -34,3 +34,19 @@ test('filters by kind, format and text', () => {
 test('lists the formats in use', () => {
   assert.deepEqual(formatsInUse(decks).sort(), ['commander', 'cube', 'modern', 'none']);
 });
+
+test('sorts and filters by Commander bracket, picked or estimated', () => {
+  const withBrackets = [
+    { name: 'Precon', format: 'commander', bracket: { chosen: null, suggested: 2 } },
+    { name: 'Turbo', format: 'commander', bracket: { chosen: 5, suggested: 4 } },
+    { name: 'Upgraded', format: 'commander', bracket: { chosen: null, suggested: 3 } },
+    { name: 'Fresh', format: 'commander', bracket: { chosen: null, suggested: null } },
+    { name: 'Burn', format: 'modern', bracket: null },
+  ];
+  assert.deepEqual(names(filterDecks(withBrackets, { sort: 'bracket-desc' })), ['Turbo', 'Upgraded', 'Precon', 'Burn', 'Fresh']);
+  assert.deepEqual(names(filterDecks(withBrackets, { sort: 'bracket-asc' })), ['Precon', 'Upgraded', 'Turbo', 'Burn', 'Fresh']);
+  assert.deepEqual(names(filterDecks(withBrackets, { bracket: '5' })), ['Turbo']);
+  assert.deepEqual(names(filterDecks(withBrackets, { bracket: '4' })), []);
+  assert.deepEqual(names(filterDecks(withBrackets, { bracket: 'none' })), ['Fresh']);
+  assert.equal(filterDecks(withBrackets, { bracket: '' }).length, 5);
+});

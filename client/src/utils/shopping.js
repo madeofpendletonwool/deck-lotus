@@ -96,8 +96,24 @@ export const GROUPINGS = [
   ['type', 'Type'],
   ['rarity', 'Rarity'],
   ['price', 'Price'],
+  ['timing', 'Buy timing'],
   ['none', 'A–Z'],
 ];
+
+// Buy-timing groups, from each item's `signal` (shared/priceHistory.js buySignal)
+const TIMING_GROUPS = [
+  ['good', 'Good time to buy'],
+  ['steady', 'Steady'],
+  ['rising', 'Rising: maybe wait'],
+  ['none', 'No price history'],
+];
+const timingGroup = (item) => {
+  const kind = item.signal?.kind;
+  if (kind === 'low' || kind === 'down') return 'good';
+  return kind === 'rising' || kind === 'steady' ? kind : 'none';
+};
+/** Best time to buy first: furthest below its recent average. */
+export const byBuyTiming = (a, b) => (b.signal?.score ?? -Infinity) - (a.signal?.score ?? -Infinity) || a.name.localeCompare(b.name);
 
 function colorGroup(item) {
   if (isLand(item)) return 'L';
@@ -159,12 +175,18 @@ export function groupItems(items, groupBy = 'set', { keepOrder = false, setOrder
         add(key, i < 0 ? 'No price' : PRICE_GROUPS[i][1], item, i < 0 ? 99 : i);
         break;
       }
+      case 'timing': {
+        const key = timingGroup(item);
+        const i = TIMING_GROUPS.findIndex(([k]) => k === key);
+        add(key, TIMING_GROUPS[i][1], item, i);
+        break;
+      }
       default:
         add('all', 'All cards', item, 0);
     }
   }
 
-  const sortItems = groupBy === 'set' ? byNumber : groupBy === 'price' ? byPriceDesc : byName;
+  const sortItems = groupBy === 'set' ? byNumber : groupBy === 'price' ? byPriceDesc : groupBy === 'timing' ? byBuyTiming : byName;
   const newest = (a, b) => b.order.date.localeCompare(a.order.date) || a.order.name.localeCompare(b.order.name);
   const setSort = {
     newest,

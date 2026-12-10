@@ -16,7 +16,9 @@ import {
   setOwnedPrintingQuantity,
   parseFinish,
   getCardOwnershipAndUsage,
+  resolveCardNames,
 } from '../services/cardService.js';
+import { parseDeckList } from '../services/importService.js';
 import { authenticate } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -142,6 +144,30 @@ router.get('/:id/printings', authenticate, (req, res, next) => {
     const cardId = parseInt(req.params.id);
     const printings = getCardPrintings(cardId);
     res.json({ printings });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/cards/resolve  { text } or { names: [name] }
+ * Card data for a pasted list (any format the deck import reads, CubeCobra CSV included) or for
+ * a list of names. Main cube only: sideboard and maybeboard sections are left out of a pasted list.
+ */
+router.post('/resolve', authenticate, (req, res, next) => {
+  try {
+    const { text, names } = req.body || {};
+    let entries;
+    if (typeof text === 'string') {
+      if (text.length > 500000) return res.status(400).json({ error: 'That list is too long' });
+      entries = parseDeckList(text).filter((c) => (c.boardType || 'mainboard') === 'mainboard');
+    } else if (Array.isArray(names)) {
+      entries = names.map((n) => (Array.isArray(n) ? { name: n[0], quantity: n[1] } : { name: n, quantity: 1 }));
+    } else {
+      return res.status(400).json({ error: 'Send text or names' });
+    }
+    if (entries.length > 5000) return res.status(400).json({ error: 'At most 5000 cards at once' });
+    res.json(resolveCardNames(entries));
   } catch (error) {
     next(error);
   }

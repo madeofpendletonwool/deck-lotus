@@ -1,7 +1,5 @@
 package com.collinpendleton.decklotus.ui
 
-import android.content.Intent
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,35 +7,30 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,305 +40,195 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.collinpendleton.decklotus.DecksViewModel
-import com.collinpendleton.decklotus.OpenDeck
-import com.collinpendleton.decklotus.data.DeckCard
 import com.collinpendleton.decklotus.data.DeckListItem
+import com.collinpendleton.decklotus.data.DeckListQuery
 import com.collinpendleton.decklotus.data.DeckOwnership
-import com.collinpendleton.decklotus.data.OwnershipCard
-import java.text.NumberFormat
-import java.util.Locale
+import com.collinpendleton.decklotus.data.DeckSort
+import com.collinpendleton.decklotus.data.completion
+import com.collinpendleton.decklotus.data.deckFormats
+import com.collinpendleton.decklotus.data.filterDecks
+import com.collinpendleton.decklotus.data.ownsEverything
 
-private val money: NumberFormat = NumberFormat.getCurrencyInstance(Locale.US)
-
-/** "commander" → "Commander", "duel" → "Duel"; null for no format. */
-private fun formatLabel(f: String?) = f?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DecksScreen(vm: DecksViewModel, listState: LazyListState = rememberLazyListState()) {
-    val s by vm.state.collectAsStateWithLifecycle()
-    val open by vm.open.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.loadIfNeeded() }
+fun DecksScreen(listState: LazyListState = rememberLazyListState()) {
+    val store = appDeps().decks
+    val nav = nav
+    val s by store.list.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { store.loadListIfNeeded() }
 
-    val deck = open
-    if (deck != null) {
-        BackHandler(onBack = vm::closeDeck)
-        DeckPage(deck, onBack = vm::closeDeck, onRetry = { vm.openDeck(deck.id, deck.name) })
-        return
-    }
+    var text by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(DeckSort.RECENT) }
+    var format by rememberSaveable { mutableStateOf<String?>(null) }
+    var cubes by rememberSaveable { mutableStateOf(false) }
+    val query = DeckListQuery(text, sort, format, cubes)
 
-    Column(Modifier.fillMaxSize().background(Lotus.bg).statusBarsPadding()) {
-        Text("Decks", color = Lotus.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-        if (s.loaded) {
-            val complete = s.decks.count { d -> s.ownership[d.id]?.let { it.cards > 0 && it.missingCards == 0 } == true }
-            Text(
-                buildString {
-                    append(if (s.decks.size == 1) "1 deck" else "${s.decks.size} decks")
-                    if (s.ownership.isNotEmpty()) append(" · $complete fully owned")
-                },
-                color = Lotus.text2, fontSize = 14.sp, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
-            )
+    val hasCubes = s.decks.any { it.isCube }
+    val hasDecks = s.decks.any { !it.isCube }
+    // Only cubes: show them, rather than an empty list of decks
+    LaunchedEffect(hasCubes, hasDecks) { if (s.loaded && hasCubes && !hasDecks) cubes = true }
+    val formats = remember(s.decks, cubes) { deckFormats(s.decks, cubes) }
+    val shown = remember(s.decks, s.ownership, query) { filterDecks(s.decks, s.ownership, query) }
+    // A deck that lands on top (new, or a delete undone) is shown, not left just above the screen
+    val top = shown.firstOrNull()?.id
+    LaunchedEffect(top) { if (listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0) }
+    val expandedFab by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+
+    val subtitle = if (s.loaded) {
+        val kind = s.decks.filter { it.isCube == cubes }
+        val complete = kind.count { s.ownership[it.id]?.ownsEverything() == true }
+        buildString {
+            if (shown.size != kind.size) append("${shown.size} of ")
+            append(count(kind.size, if (cubes) "cube" else "deck"))
+            if (s.ownership.isNotEmpty()) append(" · $complete fully owned")
         }
-        s.error?.let {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { vm.reload() }) { Text("Retry") }
+    } else null
+
+    LotusScaffold(
+        title = if (cubes) "Cubes" else "Decks",
+        subtitle = subtitle,
+        floatingActionButton = {
+            if (s.decks.isNotEmpty()) ExtendedFloatingActionButton(
+                onClick = { nav.push(Route.DeckForm(cube = cubes)) },
+                expanded = expandedFab,
+                icon = { Icon(Icons.Default.Add, null) },
+                text = { Text(if (cubes) "New cube" else "New deck") },
+                containerColor = Lotus.gold, contentColor = Lotus.onGold,
+                shape = RoundedCornerShape(18.dp),
+            )
+        },
+    ) {
+        // Searching three decks is no help
+        if (s.decks.size > 5 || text.isNotEmpty()) {
+            SearchField(text, { text = it }, if (cubes) "Search your cubes" else "Search your decks", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
+        }
+
+        // Decks or cubes, a format, then the sort: only offered when there's a choice
+        if (s.decks.size > 1 || hasCubes && hasDecks) {
+            ChipRow(Modifier.padding(bottom = 8.dp)) {
+                if (hasCubes && hasDecks) {
+                    item { LotusChip(!cubes, "Decks", { cubes = false; format = null }) }
+                    item { LotusChip(cubes, "Cubes", { cubes = true; format = null }) }
+                    item { VerticalDivider(Modifier.height(22.dp).padding(horizontal = 2.dp), color = Lotus.border) }
+                }
+                if (formats.size > 1) {
+                    items(formats) { f -> LotusChip(format == f, formatLabel(f) ?: f, { format = if (format == f) null else f }) }
+                    item { VerticalDivider(Modifier.height(22.dp).padding(horizontal = 2.dp), color = Lotus.border) }
+                }
+                if (s.decks.size > 1) items(DeckSort.entries) { o -> LotusChip(sort == o, o.label, { sort = o }, leading = if (sort == o) LotusIcons.Sort else null) }
             }
         }
-        PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.reload(pullToRefresh = true) }, modifier = Modifier.fillMaxSize()) {
+
+        s.savedAt?.let { OfflineNote(it, onRetry = { store.refreshList() }, modifier = Modifier.padding(bottom = 6.dp)) }
+        s.error?.let { InlineError(it, onRetry = { store.refreshList() }) }
+        PullToRefreshBox(
+            isRefreshing = s.refreshing, onRefresh = { store.refreshList(pullToRefresh = true) },
+            modifier = Modifier.fillMaxSize(),
+        ) {
             when {
-                !s.loaded && s.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                s.loaded && s.decks.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-                    Text("No decks yet. Build one on the website and it shows up here.", color = Lotus.muted, fontSize = 15.sp, textAlign = TextAlign.Center)
+                !s.loaded && s.loading -> SkeletonList(rows = 6, thumb = 56.dp)
+                // In a list, so pull-to-refresh has something to pull
+                s.loaded && shown.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+                    item {
+                        EmptyState(
+                            title = when {
+                                s.decks.isEmpty() -> "No decks yet"
+                                text.isNotBlank() -> "Nothing called \"${text.trim()}\""
+                                else -> "No ${if (cubes) "cubes" else "decks"} in ${formatLabel(format) ?: "that format"}"
+                            },
+                            message = if (s.decks.isEmpty()) "Build one from scratch or paste a list from anywhere." else null,
+                            icon = LotusIcons.Decks,
+                            modifier = Modifier.fillParentMaxSize(),
+                        ) {
+                            if (text.isNotBlank() || format != null) TextButton(onClick = { text = ""; format = null }) { Text("Show them all") }
+                            if (s.decks.isEmpty()) Button(onClick = { nav.push(Route.DeckForm()) }) { Text("Make a deck") }
+                        }
+                    }
                 }
-                else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(s.decks, key = { it.id }) { d -> DeckRow(d, s.ownership[d.id]) { vm.openDeck(d.id, d.name) } }
+                else -> LazyColumn(
+                    state = listState, modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(shown, key = { it.id }) { d -> DeckRow(d, s.ownership[d.id], showPrice = sort == DeckSort.PRICE, Modifier.animateItem()) { nav.openDeck(d.id, d.name) } }
                 }
             }
         }
     }
 }
 
+private fun count(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+
+/** A deck as a card: its art, name, format and size, and how close you are to owning it. */
 @Composable
-private fun DeckRow(d: DeckListItem, own: DeckOwnership?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(52.dp).aspectRatio(0.716f).clip(RoundedCornerShape(5.dp)).background(Lotus.surface2), Alignment.Center) {
-            Text(d.name.take(1).uppercase(), color = Lotus.muted, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            AsyncImage(model = d.previewImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+private fun DeckRow(d: DeckListItem, own: DeckOwnership?, showPrice: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lotus.surface).clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(76.dp).clip(RoundedCornerShape(14.dp)).background(Lotus.surface2), Alignment.Center) {
+            Text(d.name.take(1).uppercase(), color = Lotus.muted, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            AsyncImage(model = artCrop(d.previewImage) ?: d.previewImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(d.name, color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(d.name, color = Lotus.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                d.totalPrice?.takeIf { it > 0 }?.let {
+                    Text(shortMoney(it), color = if (showPrice) Lotus.gold else Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
             Text(
-                listOfNotNull(formatLabel(d.format), "${d.mainboardCount} cards", d.sideboardCount.takeIf { it > 0 }?.let { "$it sideboard" }).joinToString(" · "),
-                color = Lotus.muted, fontSize = 12.sp, maxLines = 1,
+                listOfNotNull(
+                    formatLabel(d.format)?.takeUnless { d.isCube },
+                    "${d.mainboardCount} cards",
+                    d.sideboardCount.takeIf { it > 0 }?.let { "$it side" },
+                ).joinToString(" · "),
+                color = Lotus.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             OwnershipLine(own)
         }
     }
 }
 
-/** "All owned", "8 missing · $43", or nothing while the numbers load. */
+/**
+ * How far you are from playing the deck: what's left to buy, and what you own but haven't put
+ * in. Nothing while the numbers load.
+ */
 @Composable
 private fun OwnershipLine(own: DeckOwnership?) {
     own ?: return
     if (own.cards == 0) return
+    val notIn = buildList {
+        if (own.spareCards > 0) add("${own.spareCards} to pull")
+        if (own.sharedCards > 0) add("${own.sharedCards} shared")
+    }
     val (text, color) = when {
-        own.missingCards == 0 && own.sharedCards == 0 -> "You own every card" to Lotus.success
-        own.missingCards == 0 -> "You own every card · ${own.sharedCards} shared with other decks" to Lotus.success
+        own.missingCards == 0 -> (if (own.proxiedCards > 0) "Complete · ${own.proxiedCards} proxied" else "Complete") to Lotus.success
+        own.ownsEverything() -> (listOf("You own every card") + notIn).joinToString(" · ") to Lotus.text2
         else -> buildString {
-            append("${own.missingCards} missing")
-            if (own.cost > 0) append(" · about ${money.format(own.cost)}")
+            append(if (own.missingCopies == 1) "1 to buy" else "${own.missingCopies} to buy")
+            if (own.cost > 0) append(" · ${shortMoney(own.cost)}")
+            notIn.firstOrNull()?.let { append(" · $it") }
         } to Lotus.gold
     }
-    Text(text, color = color, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-private enum class DeckView(val label: String) { ALL("All cards"), MISSING("Missing"), SHARED("Shared") }
-
-/** Where a card sits in the "All cards" list. */
-private fun section(c: DeckCard): String = when {
-    c.board == "sideboard" -> "Sideboard"
-    c.board == "maybeboard" -> "Maybeboard"
-    c.isCommander != 0 -> "Commander"
-    else -> {
-        val t = c.typeLine.orEmpty().substringBefore("//")
-        when {
-            "Creature" in t -> "Creatures"
-            "Planeswalker" in t -> "Planeswalkers"
-            "Battle" in t -> "Battles"
-            "Instant" in t -> "Instants"
-            "Sorcery" in t -> "Sorceries"
-            "Artifact" in t -> "Artifacts"
-            "Enchantment" in t -> "Enchantments"
-            "Land" in t -> "Lands"
-            else -> "Other"
-        }
-    }
-}
-
-private val SECTION_ORDER = listOf("Commander", "Creatures", "Planeswalkers", "Battles", "Instants", "Sorceries", "Artifacts", "Enchantments", "Lands", "Other", "Sideboard", "Maybeboard")
-
-/** A card in one section, with the copies of every printing of it there added up. */
-private data class Line(val card: DeckCard, val quantity: Int)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DeckPage(deck: OpenDeck, onBack: () -> Unit, onRetry: () -> Unit) {
-    var view by rememberSaveable(deck.id) { mutableStateOf(DeckView.ALL) }
-    val context = LocalContext.current
-    val detail = deck.detail
-    val report = deck.report
-    val byCard = remember(report) { report?.cards.orEmpty().associateBy { it.cardId } }
-
-    Column(Modifier.fillMaxSize().background(Lotus.bg).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to decks", tint = Lotus.text) }
-            Column(Modifier.weight(1f)) {
-                Text(detail?.name ?: deck.name, color = Lotus.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                formatLabel(detail?.format)?.let { Text(it, color = Lotus.muted, fontSize = 12.sp) }
-            }
-        }
-        when {
-            detail == null && deck.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            detail == null -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(deck.error ?: "Couldn't load that deck", color = Lotus.danger, fontSize = 14.sp, textAlign = TextAlign.Center)
-                TextButton(onClick = onRetry) { Text("Retry") }
-            }
-            else -> {
-                report?.let { OwnershipHeader(it.summary) }
-                val missing = report?.cards.orEmpty().filter { it.missing > 0 }
-                val shared = report?.cards.orEmpty().filter { it.status == "shared" }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                    items(DeckView.entries.filter { it == DeckView.ALL || report != null }) { v ->
-                        val n = when (v) { DeckView.ALL -> null; DeckView.MISSING -> missing.size; DeckView.SHARED -> shared.size }
-                        FilterChip(selected = view == v, onClick = { view = v }, label = { Text(if (n == null) v.label else "${v.label} $n") })
-                    }
-                }
-                when (view) {
-                    DeckView.ALL -> AllCards(detail.cards, byCard)
-                    DeckView.MISSING -> OwnershipList(
-                        missing, empty = "You own every card in this deck.",
-                        onShare = {
-                            val text = missing.joinToString("\n") { "${it.missing} ${it.name}" }
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                            context.startActivity(Intent.createChooser(send, "Share the missing cards"))
-                        },
-                    )
-                    DeckView.SHARED -> OwnershipList(shared, empty = "No card here is wanted by more decks than you have copies for.", onShare = null)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OwnershipHeader(s: DeckOwnership) {
-    if (s.cards == 0) return
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(10.dp)).background(Lotus.surface).padding(14.dp)) {
-        Text(
-            if (s.missingCards == 0) "You own every card" else "You own ${s.ownedCards} of ${s.cards} cards",
-            color = Lotus.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-        )
+    val progress = own.completion()?.takeIf { own.missingCopies > 0 }
+    if (progress != null) {
+        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         LinearProgressIndicator(
-            progress = { s.ownedCards.toFloat() / s.cards },
-            color = if (s.missingCards == 0) Lotus.success else Lotus.gold, trackColor = Lotus.surface2,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+            progress = { progress.toFloat() }, color = Lotus.gold, trackColor = Lotus.surface3,
+            modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+            drawStopIndicator = {}, gapSize = 0.dp,
         )
-        val parts = buildList {
-            if (s.missingCards > 0) add(
-                "${s.missingCopies} ${if (s.missingCopies == 1) "copy" else "copies"} to get" +
-                    (if (s.cost > 0) ", about ${money.format(s.cost)}" else "") +
-                    (if (s.unpriced > 0) " (${s.unpriced} unpriced)" else ""),
-            )
-            if (s.sharedCards > 0) add("${s.sharedCards} shared with other decks")
+    } else {
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
+            Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         }
-        if (parts.isNotEmpty()) Text(parts.joinToString(" · "), color = Lotus.text2, fontSize = 13.sp)
-        Text("Basic lands aren't counted.", color = Lotus.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
-    }
-}
-
-@Composable
-private fun AllCards(cards: List<DeckCard>, byCard: Map<Int, OwnershipCard>) {
-    val sections = remember(cards) {
-        cards.groupBy(::section)
-            .mapValues { (_, rows) -> rows.groupBy { it.cardId }.map { (_, same) -> Line(same.first(), same.sumOf { it.quantity }) }.sortedWith(compareBy({ it.card.cmc ?: 0.0 }, { it.card.name })) }
-            .toList().sortedBy { SECTION_ORDER.indexOf(it.first) }
-    }
-    if (cards.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text("This deck has no cards yet.", color = Lotus.muted, fontSize = 15.sp) }
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        sections.forEach { (name, lines) ->
-            item(key = "h-$name") {
-                Text(
-                    "$name  ${lines.sumOf { it.quantity }}", color = Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
-                )
-            }
-            items(lines, key = { "$name-${it.card.cardId}" }) { line ->
-                // Maybeboards don't claim copies, so they get no ownership mark
-                CardLine(line, if (line.card.board == "maybeboard") null else byCard[line.card.cardId])
-            }
-        }
-    }
-}
-
-@Composable
-private fun CardLine(line: Line, own: OwnershipCard?) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${line.quantity}", color = Lotus.text2, fontSize = 14.sp, modifier = Modifier.width(24.dp))
-        Box(Modifier.width(30.dp).aspectRatio(0.716f).clip(RoundedCornerShape(3.dp)).background(Lotus.surface2)) {
-            AsyncImage(model = line.card.imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(line.card.name, color = Lotus.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                ManaCost(line.card.manaCost, Modifier.padding(start = 6.dp), pip = 14)
-            }
-            if (own?.status == "shared") {
-                Text("Also in " + own.otherDecks.joinToString { it.name }, color = Lotus.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        own?.let { StatusMark(it) }
-    }
-}
-
-/** ✓ owned, "shared", "1 of 2", or "missing". */
-@Composable
-private fun StatusMark(c: OwnershipCard) {
-    val (text, color) = when (c.status) {
-        "owned" -> "✓" to Lotus.success
-        "shared" -> "shared" to Lotus.gold
-        "partial" -> "${c.owned} of ${c.need}" to Lotus.gold
-        else -> "missing" to Lotus.danger
-    }
-    Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
-}
-
-@Composable
-private fun OwnershipList(cards: List<OwnershipCard>, empty: String, onShare: (() -> Unit)?) {
-    if (cards.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(empty, color = Lotus.muted, fontSize = 15.sp, textAlign = TextAlign.Center) }
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        if (onShare != null) item {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Cheapest printing when the deck's has no price", color = Lotus.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = onShare) { Text("Share list") }
-            }
-        }
-        items(cards, key = { it.cardId }) { c ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(c.name, color = Lotus.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        when {
-                            c.status == "shared" -> "You have ${c.owned}; also in " + c.otherDecks.joinToString { "${it.name} (${it.quantity})" }
-                            c.owned > 0 -> "Need ${c.need}, have ${c.owned}"
-                            else -> "Need ${c.need}"
-                        },
-                        color = Lotus.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (c.missing > 0) {
-                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 10.dp)) {
-                        Text("×${c.missing}", color = Lotus.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        c.priceEach?.let { Text(money.format(it * c.missing), color = Lotus.muted, fontSize = 12.sp) }
-                    }
-                }
-            }
-            HorizontalDivider(color = Lotus.border, modifier = Modifier.padding(horizontal = 16.dp))
-        }
-        item { Spacer(Modifier.size(8.dp)) }
     }
 }

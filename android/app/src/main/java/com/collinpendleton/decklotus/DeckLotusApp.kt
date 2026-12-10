@@ -7,7 +7,21 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.collinpendleton.decklotus.data.Api
 import com.collinpendleton.decklotus.data.AuthStore
+import com.collinpendleton.decklotus.data.CardStore
+import com.collinpendleton.decklotus.data.Changes
+import com.collinpendleton.decklotus.data.CopyStore
+import com.collinpendleton.decklotus.data.DeckStore
+import com.collinpendleton.decklotus.data.OfflineCache
+import com.collinpendleton.decklotus.data.PullTicks
+import com.collinpendleton.decklotus.data.Change
+import com.collinpendleton.decklotus.data.ShoppingStore
 import com.collinpendleton.decklotus.data.UploadQueue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.collinpendleton.decklotus.ui.ThemeMode
 import okhttp3.OkHttpClient
 import java.io.File
 
@@ -15,6 +29,33 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     val auth by lazy { AuthStore(this) }
     val api by lazy { Api(auth) }
     val uploads by lazy { UploadQueue(File(filesDir, "pending-uploads.json"), api) }
+
+    /** Lives as long as the app. The stores' state is only touched on the main thread. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val changes = Changes()
+    /** Saved copies of what was last loaded, for showing without a connection. */
+    val cache by lazy { OfflineCache(File(filesDir, "offline"), auth) }
+    val cards by lazy { CardStore(api, changes, cache, appScope) }
+    val decks by lazy { DeckStore(api, changes, cache, appScope) }
+    val copies by lazy { CopyStore(api, changes, cards, appScope) }
+    val pullTicks by lazy { PullTicks(getSharedPreferences("pull", MODE_PRIVATE), auth) }
+    /** Dark, light or the phone's setting; kept on the phone. */
+    val themeMode by lazy {
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val saved = prefs.getString("theme", null)?.let { n -> ThemeMode.entries.firstOrNull { it.name == n } } ?: ThemeMode.SYSTEM
+        MutableStateFlow(saved).also { flow ->
+            appScope.launch { flow.collect { prefs.edit().putString("theme", it.name).apply() } }
+        }
+    }
+    val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, cache, appScope) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Signed out: nothing of that account stays on the phone
+        appScope.launch {
+            changes.events.collect { if (it == Change.Session && auth.account == null) cache.clear() }
+        }
+    }
 
     /**
      * Scryfall's image CDN answers OkHttp's default User-Agent with HTTP 400,

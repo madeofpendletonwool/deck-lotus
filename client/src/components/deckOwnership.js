@@ -28,6 +28,13 @@ function rowCopies(card) {
 
 /** The toggle's look for a row: { state: 'owned' | 'proxy' | 'partial' | 'none' | 'maybe', label }. */
 export function ownershipState(card) {
+  const state = baseOwnershipState(card);
+  // A row short of copies because they're out on loan says who has them
+  if (card.lent_to && state.state !== 'owned' && state.state !== 'maybe') state.label += ` · lent to ${card.lent_to}`;
+  return state;
+}
+
+function baseOwnershipState(card) {
   const { qty, held, proxies } = rowCopies(card);
   const free = Number(card.free_quantity) || 0;
   if (card.board_type === 'maybeboard') {
@@ -55,7 +62,7 @@ export function renderOwnershipToggle(card) {
     : state === 'proxy' && held ? `<span class="own-count">${proxies}P</span>` : '';
   return `<button class="ownership-toggle-btn ${state === 'owned' ? 'owned' : ''} own-${state}" data-deck-card-id="${card.deck_card_id}" title="${esc(label)}" aria-label="${esc(label)}"${state === 'maybe' ? ' disabled' : ''}>
     <i class="${icon}"></i>${badge}
-  </button>`;
+  </button>${card.lent_to && state !== 'owned' && state !== 'maybe' ? `<span class="lent-tag" title="${esc(label)}"><i class="ph ph-handshake"></i>${esc(card.lent_to)}</span>` : ''}`;
 }
 
 /**

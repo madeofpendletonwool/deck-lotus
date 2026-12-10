@@ -61,33 +61,30 @@
             <!-- Navigation -->
             <nav id="navbar" class="navbar hidden">
                 <div class="nav-container">
-                    <div class="nav-brand">
+                    <button type="button" id="nav-menu-btn" class="nav-menu-btn" aria-label="Open the menu" aria-controls="nav-drawer" aria-expanded="false">
+                        <i class="ph ph-list"></i>
+                        <span class="nav-menu-dot hidden" id="nav-menu-dot"></span>
+                    </button>
+                    <a href="/decks" class="nav-brand" data-nav-link aria-label="Deck Lotus home">
                         <img src="/decklotus.png" alt="Deck Lotus" class="nav-logo" />
-                    </div>
-                    <div class="nav-links">
-                        <a href="/decks" data-page="decks" class="nav-link active" title="My Decks">
+                    </a>
+                    <!-- The four pages people live on; everything is in the drawer -->
+                    <div class="nav-links nav-quick">
+                        <a href="/decks" data-page="decks" class="nav-link">
                             <i class="ph ph-cards nav-icon"></i>
-                            <span class="nav-text">My Decks</span>
+                            <span class="nav-text">Decks</span>
                         </a>
-                        <a href="/cards" data-page="cards" class="nav-link" title="Browse Cards">
+                        <a href="/cards" data-page="cards" class="nav-link">
                             <i class="ph ph-magnifying-glass nav-icon"></i>
-                            <span class="nav-text">Browse Cards</span>
+                            <span class="nav-text">Cards</span>
                         </a>
-                        <a href="/shopping" data-page="shopping" class="nav-link" title="Shopping">
-                            <i class="ph ph-shopping-cart nav-icon"></i>
-                            <span class="nav-text">Shopping</span>
-                        </a>
-                        <a href="/inventory" data-page="inventory" class="nav-link" title="Inventory">
+                        <a href="/inventory" data-page="inventory" class="nav-link">
                             <i class="ph ph-archive nav-icon"></i>
                             <span class="nav-text">Inventory</span>
                         </a>
-                        <a href="/price-monitoring" data-page="price-monitoring" class="nav-link" title="Price Watch">
-                            <i class="ph ph-bell-ringing nav-icon"></i>
-                            <span class="nav-text">Price Watch</span>
-                        </a>
-                        <a href="/settings" data-page="settings" class="nav-link" title="Settings">
-                            <i class="ph ph-gear nav-icon"></i>
-                            <span class="nav-text">Settings</span>
+                        <a href="/shopping" data-page="shopping" class="nav-link">
+                            <i class="ph ph-shopping-cart nav-icon"></i>
+                            <span class="nav-text">Shopping</span>
                         </a>
                     </div>
                     <div class="user-menu">
@@ -201,6 +198,91 @@
                         </div>
                     </div>
             </nav>
+            <!-- App drawer: every page, grouped (client/src/components/navDrawer.js) -->
+            <div id="nav-scrim" class="nav-scrim" hidden></div>
+            <aside id="nav-drawer" class="nav-drawer" aria-label="All pages" inert>
+                <div class="drawer-head">
+                    <img src="/decklotus.png" alt="Deck Lotus" class="nav-logo" />
+                    <button type="button" id="nav-pin-btn" class="drawer-icon-btn drawer-pin" aria-pressed="false" title="Keep the menu open">
+                        <i class="ph ph-push-pin"></i>
+                    </button>
+                    <button type="button" id="nav-close-btn" class="drawer-icon-btn drawer-close" aria-label="Close the menu">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="drawer-body">
+                    <p class="drawer-group">Decks</p>
+                    <a href="/decks" data-page="decks" class="nav-link drawer-link">
+                        <i class="ph ph-cards nav-icon"></i>
+                        <span class="nav-text">My Decks</span>
+                    </a>
+                    <a href="/brew" data-page="brew" class="nav-link drawer-link intel-only">
+                        <i class="ph ph-flask nav-icon"></i>
+                        <span class="nav-text">Brew</span>
+                    </a>
+                    <a href="/play" data-page="play" class="nav-link drawer-link">
+                        <i class="ph ph-trophy nav-icon"></i>
+                        <span class="nav-text">Play stats</span>
+                    </a>
+                    <a href="/print" data-page="print" class="nav-link drawer-link">
+                        <i class="ph ph-printer nav-icon"></i>
+                        <span class="nav-text">Print proxies</span>
+                    </a>
+                    <p class="drawer-group">Collection</p>
+                    <a href="/inventory" data-page="inventory" class="nav-link drawer-link">
+                        <i class="ph ph-archive nav-icon"></i>
+                        <span class="nav-text">Inventory</span>
+                    </a>
+                    <a href="/inventory/value" data-page="value" class="nav-link drawer-link">
+                        <i class="ph ph-chart-line-up nav-icon"></i>
+                        <span class="nav-text">Value</span>
+                    </a>
+                    <a href="/inventory/locations" data-page="inventory-locations" class="nav-link drawer-link locations-only">
+                        <i class="ph ph-map-pin nav-icon"></i>
+                        <span class="nav-text">Locations</span>
+                    </a>
+                    <a href="/sealed" data-page="sealed" class="nav-link drawer-link">
+                        <i class="ph ph-package nav-icon"></i>
+                        <span class="nav-text">Sealed</span>
+                    </a>
+                    <a href="/sets" data-page="sets" class="nav-link drawer-link">
+                        <i class="ph ph-books nav-icon"></i>
+                        <span class="nav-text">Set completion</span>
+                    </a>
+                    <a href="/exchange" data-page="exchange" class="nav-link drawer-link">
+                        <i class="ph ph-arrows-left-right nav-icon"></i>
+                        <span class="nav-text">Trades and loans</span>
+                    </a>
+                    <p class="drawer-group">Cards and buying</p>
+                    <a href="/cards" data-page="cards" class="nav-link drawer-link">
+                        <i class="ph ph-magnifying-glass nav-icon"></i>
+                        <span class="nav-text">Browse cards</span>
+                    </a>
+                    <a href="/shopping" data-page="shopping" class="nav-link drawer-link">
+                        <i class="ph ph-shopping-cart nav-icon"></i>
+                        <span class="nav-text">Shopping</span>
+                    </a>
+                    <a href="/price-monitoring" data-page="price-monitoring" class="nav-link drawer-link">
+                        <i class="ph ph-bell-ringing nav-icon"></i>
+                        <span class="nav-text">Price Watch</span>
+                    </a>
+                    <a href="/new-cards" data-page="new-cards" class="nav-link drawer-link" id="nav-new-cards">
+                        <i class="ph ph-sparkle nav-icon"></i>
+                        <span class="nav-text">New cards</span>
+                        <span class="nav-badge hidden" id="new-cards-badge" aria-label="new cards"></span>
+                    </a>
+                </div>
+                <div class="drawer-foot">
+                    <a href="/import" data-page="import" class="nav-link drawer-link">
+                        <i class="ph ph-upload-simple nav-icon"></i>
+                        <span class="nav-text">Import</span>
+                    </a>
+                    <a href="/settings" data-page="settings" class="nav-link drawer-link">
+                        <i class="ph ph-gear nav-icon"></i>
+                        <span class="nav-text">Settings</span>
+                    </a>
+                </div>
+            </aside>
 
             <!-- Auth Page -->
             <div id="auth-page" class="page active">
@@ -312,6 +394,14 @@
                             <i class="ph ph-upload btn-icon"></i>
                             <span class="btn-text">Import Deck</span>
                         </button>
+                        <a href="/import#deck" id="import-deck-link-btn" class="btn btn-ghost" title="Import a deck from an Archidekt, Moxfield, MTGGoldfish or TappedOut link">
+                            <i class="ph ph-link btn-icon"></i>
+                            <span class="btn-text">From link</span>
+                        </a>
+                        <a href="/play" id="play-stats-btn" class="btn btn-ghost" data-nav-link>
+                            <i class="ph ph-trophy btn-icon"></i>
+                            <span class="btn-text">Play stats</span>
+                        </a>
                         <button id="new-cube-btn" class="btn btn-ghost">
                             <i class="ph ph-cube btn-icon"></i>
                             <span class="btn-text">New Cube</span>
@@ -340,6 +430,15 @@
                 <div id="decks-list" class="decks-grid"></div>
             </div>
 
+            <!-- Play page: every deck's record, dusty decks, the playgroup -->
+            <div id="play-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Play stats</h2>
+                    <a href="/decks" class="btn btn-ghost" data-nav-link><i class="ph ph-arrow-left btn-icon"></i><span class="btn-text">My Decks</span></a>
+                </div>
+                <div id="play-content" class="play-content"></div>
+            </div>
+
             <!-- Deck Builder Page -->
             <div id="deck-builder-page" class="page hidden">
                 <div class="deck-builder">
@@ -364,6 +463,26 @@
                                 <i class="ph ph-share-network btn-icon"></i>
                                 <span class="btn-text">Share</span>
                             </button>
+                            <button id="save-version-btn-header" class="btn btn-ghost" title="Save the list as a named version">
+                                <i class="ph ph-bookmark-simple btn-icon"></i>
+                                <span class="btn-text">Save version</span>
+                            </button>
+                            <button id="tokens-deck-btn-header" class="btn btn-ghost" title="Tokens and emblems this deck needs">
+                                <i class="ph ph-circles-four btn-icon"></i>
+                                <span class="btn-text">Tokens</span>
+                            </button>
+                            <button id="pull-list-btn-header" class="btn btn-ghost hidden" title="Where this deck's cards are, to pull them or put them away">
+                                <i class="ph ph-list-checks btn-icon"></i>
+                                <span class="btn-text">Pull list</span>
+                            </button>
+                            <button id="print-deck-btn-header" class="btn btn-ghost" title="Print proxies of this deck">
+                                <i class="ph ph-printer btn-icon"></i>
+                                <span class="btn-text">Print</span>
+                            </button>
+                            <button id="lend-deck-btn-header" class="btn btn-ghost" title="Lend this deck to someone">
+                                <i class="ph ph-handshake btn-icon"></i>
+                                <span class="btn-text">Lend</span>
+                            </button>
                             <button id="export-deck-btn" class="btn btn-ghost">
                                 <i class="ph ph-export btn-icon"></i>
                                 <span class="btn-text">Export</span>
@@ -382,6 +501,9 @@
                             <button class="cube-view-btn" data-cube-view="visual" role="tab"><i class="ph ph-squares-four"></i> Visual</button>
                             <button class="cube-view-btn" data-cube-view="list" role="tab"><i class="ph ph-list"></i> List</button>
                             <button class="cube-view-btn" data-cube-view="analysis" role="tab"><i class="ph ph-chart-bar"></i> Analysis</button>
+                            <button class="cube-view-btn" data-cube-view="insights" role="tab"><i class="ph ph-magnifying-glass-plus"></i> Insights</button>
+                            <button class="cube-view-btn" data-cube-view="events" role="tab"><i class="ph ph-trophy"></i> Events</button>
+                            <button class="cube-view-btn intel-only" data-cube-view="combos" role="tab"><i class="ph ph-lightning"></i> Combos</button>
                             <button class="cube-view-btn" data-cube-view="playtest" role="tab"><i class="ph ph-cards-three"></i> Playtest</button>
                             <button class="cube-view-btn" data-cube-view="history" role="tab"><i class="ph ph-clock-counter-clockwise"></i> History</button>
                         </div>
@@ -395,12 +517,22 @@
                         <div class="cube-view-tabs" role="tablist">
                             <button class="deck-view-btn active" data-deck-view="build" role="tab" aria-selected="true"><i class="ph ph-list-bullets"></i> Build</button>
                             <button class="deck-view-btn" data-deck-view="analysis" role="tab" aria-selected="false"><i class="ph ph-chart-line-up"></i> Analysis</button>
+                            <button class="deck-view-btn" data-deck-view="health" role="tab" aria-selected="false"><i class="ph ph-heartbeat"></i> Health</button>
                             <button class="deck-view-btn" data-deck-view="playtest" role="tab" aria-selected="false"><i class="ph ph-cards-three"></i> Playtest</button>
                             <button class="deck-view-btn" data-deck-view="collection" role="tab" aria-selected="false"><i class="ph ph-books"></i> Collection</button>
+                            <button class="deck-view-btn" data-deck-view="history" role="tab" aria-selected="false"><i class="ph ph-clock-counter-clockwise"></i> History</button>
+                            <button class="deck-view-btn" data-deck-view="games" role="tab" aria-selected="false"><i class="ph ph-trophy"></i> Games</button>
+                            <button class="deck-view-btn intel-only" data-deck-view="combos" role="tab" aria-selected="false"><i class="ph ph-lightning"></i> Combos</button>
+                            <button class="deck-view-btn intel-only" data-deck-view="upgrades" role="tab" aria-selected="false"><i class="ph ph-trend-up"></i> Upgrades</button>
                         </div>
                     </nav>
                     <div id="deck-view" class="deck-view hidden"></div>
                     <div id="deck-collection-view" class="deck-view hidden"></div>
+                    <div id="deck-history-view" class="deck-view hidden"></div>
+                    <div id="deck-games-view" class="deck-view hidden"></div>
+                    <div id="deck-combos-view" class="deck-view hidden"></div>
+                    <div id="deck-upgrades-view" class="deck-view hidden"></div>
+                    <div id="deck-health-view" class="deck-view hidden"></div>
 
                     <div class="deck-builder-content">
                         <!-- Deck List -->
@@ -606,6 +738,10 @@
                             <i class="ph ph-copy btn-icon"></i>
                             <span class="btn-text">Copy</span>
                         </button>
+                        <button id="shop-split-open" class="btn btn-secondary" title="Split the list across stores for the lowest total, shipping included">
+                            <i class="ph ph-arrows-split btn-icon"></i>
+                            <span class="btn-text">Split cart</span>
+                        </button>
                         <button id="shop-optimize-open" class="btn btn-secondary" title="Price the list on Mana Pool">
                             <i class="ph ph-magic-wand btn-icon"></i>
                             <span class="btn-text">Buy online</span>
@@ -662,9 +798,34 @@
                 </div>
             </div>
 
+            <!-- Split cart across stores, opened from the shopping list -->
+            <div id="cart-split-drawer" class="modal drawer-mode drawer-wide hidden">
+                <div class="modal-content">
+                    <span class="modal-close">&times;</span>
+                    <h2>Split cart</h2>
+                    <p class="modal-lede">The cards still on your list (not checked off), split across stores for the lowest total with shipping.</p>
+                    <div id="cart-split-body"></div>
+                </div>
+            </div>
+
+            <!-- New cards for your decks -->
+            <div id="new-cards-page" class="page hidden">
+                <div class="page-header">
+                    <h2>New cards for your decks</h2>
+                    <span id="new-cards-count" class="page-header-meta" aria-live="polite"></span>
+                </div>
+                <div class="nc-bar" id="nc-bar"></div>
+                <div id="nc-sets" class="nc-sets"></div>
+                <div id="nc-list" class="nc-list"></div>
+            </div>
+
             <!-- Inventory Page -->
             <div id="inventory-page" class="page hidden">
                 <div class="page-header inv-header">
+                    <div class="seg collection-switch" aria-label="Collection">
+                        <a href="/inventory" class="seg-btn active" aria-current="page">Cards</a>
+                        <a href="/sealed" class="seg-btn" data-sealed-link>Sealed</a>
+                    </div>
                     <h2>Inventory</h2>
                     <div class="inventory-quick-add">
                         <div class="quick-add-wrapper">
@@ -674,10 +835,27 @@
                         </div>
                     </div>
                     <div class="page-header-actions">
+                        <a href="/inventory/value" id="inventory-value-link" class="btn btn-secondary" title="Collection value over time">
+                            <i class="ph ph-chart-line-up btn-icon"></i>
+                            <span class="btn-text">Value</span>
+                        </a>
+                        <!-- Copy detail features (hidden unless turned on in Settings) -->
+                        <a id="inv-locations-link" href="/inventory/locations" class="btn btn-ghost hidden" data-nav title="Binders, boxes and deck boxes">
+                            <i class="ph ph-map-pin btn-icon"></i>
+                            <span class="btn-text">Locations</span>
+                        </a>
+                        <button id="inv-export-csv" class="btn btn-ghost hidden" title="Download the cards shown as a CSV">
+                            <i class="ph ph-file-csv btn-icon"></i>
+                            <span class="btn-text">CSV</span>
+                        </button>
                         <button id="inventory-select-toggle" class="btn btn-secondary" title="Select cards to add to a deck or remove">
                             <i class="ph ph-selection btn-icon"></i>
                             <span class="btn-text">Select</span>
                         </button>
+                        <a href="/import" id="inventory-import-btn" class="btn btn-secondary" title="Import a collection from ManaBox, Moxfield, Dragon Shield and more">
+                            <i class="ph ph-file-arrow-up btn-icon"></i>
+                            <span class="btn-text">Import</span>
+                        </a>
                         <button id="inventory-bulk-add-btn" class="btn btn-primary" title="Paste a list of cards">
                             <i class="ph ph-list-plus btn-icon"></i>
                             <span class="btn-text">Bulk add</span>
@@ -720,6 +898,9 @@
                         <button id="inventory-clear-selection" class="btn btn-sm btn-ghost">Clear</button>
                     </div>
                     <div class="bulk-actions-right">
+                        <button id="inventory-move-selected" class="btn btn-sm btn-secondary hidden">
+                            <i class="ph ph-map-pin"></i> Move to location…
+                        </button>
                         <button id="inventory-add-to-deck" class="btn btn-sm btn-primary">
                             <i class="ph ph-folder-plus"></i> Add to deck
                         </button>
@@ -732,6 +913,35 @@
                 <div id="inv-summary" class="inv-summary"></div>
                 <div id="inventory-grid" class="inv-results"></div>
                 <div id="inv-sentinel" class="inv-sentinel" aria-hidden="true"></div>
+            </div>
+
+            <!-- Collection value over time (client/src/components/valuePage.js) -->
+            <div id="value-page" class="page hidden"></div>
+
+            <!-- Storage locations (copy detail feature) -->
+            <div id="inventory-locations-page" class="page hidden">
+                <div class="page-header">
+                    <a href="/inventory" class="icon-btn" data-nav title="Back to inventory" aria-label="Back to inventory"><i class="ph ph-arrow-left"></i></a>
+                    <h2>Storage locations</h2>
+                    <button id="loc-add-btn" class="btn btn-primary"><i class="ph ph-plus btn-icon"></i><span class="btn-text">Add location</span></button>
+                </div>
+                <div id="locations-body"></div>
+            </div>
+
+            <!-- Pull list / put away for a deck (copy detail feature) -->
+            <div id="pull-list-page" class="page hidden">
+                <div class="page-header pull-header">
+                    <a id="pull-back" href="/decks" class="icon-btn" data-nav title="Back to the deck" aria-label="Back to the deck"><i class="ph ph-arrow-left"></i></a>
+                    <h2 id="pull-title">Pull list</h2>
+                    <div class="pull-actions">
+                        <div class="seg" id="pull-mode" role="group" aria-label="List">
+                            <button type="button" class="seg-btn" data-mode="pull">Pull</button>
+                            <button type="button" class="seg-btn" data-mode="putaway">Put away</button>
+                        </div>
+                        <button id="pull-print" class="btn btn-secondary"><i class="ph ph-printer btn-icon"></i><span class="btn-text">Print</span></button>
+                    </div>
+                </div>
+                <div id="pull-body"></div>
             </div>
 
             <!-- Bulk Add Modal -->
@@ -751,6 +961,7 @@
                             style="font-family: monospace; font-size: 0.875rem; width: 100%;"
                         ></textarea>
                     </div>
+                    <div id="bulk-add-copy-fields"></div>
                     <div id="bulk-add-preview" class="hidden" style="margin-bottom: 1rem;">
                         <h4 style="margin-bottom: 0.5rem;">Preview</h4>
                         <div id="bulk-add-preview-content" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 0.5rem; max-height: 200px; overflow-y: auto;"></div>
@@ -760,6 +971,136 @@
                         <button id="bulk-add-submit-btn" class="btn btn-primary" style="flex: 1">Add to Inventory</button>
                     </div>
                     <div id="bulk-add-result" class="hidden" style="margin-top: 1rem; padding: 1rem; background: var(--bg-tertiary); border-radius: 0.5rem;"></div>
+                </div>
+            </div>
+
+            <!-- Sealed product (Collection → Sealed), rendered by components/sealed.js -->
+            <div id="sealed-page" class="page hidden"></div>
+
+            <!-- Print Page: proxy sheets as a PDF, built in the browser -->
+            <div id="brew-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Brew</h2>
+                </div>
+                <div id="brew-content" class="brew-content"></div>
+            </div>
+
+            <div id="print-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Print proxies</h2>
+                    <span id="print-count" class="page-header-meta" aria-live="polite"></span>
+                    <div class="page-header-actions">
+                        <button id="print-test-btn" class="btn btn-ghost" title="A two-page sheet for checking scale and double-sided alignment">
+                            <i class="ph ph-crosshair btn-icon"></i>
+                            <span class="btn-text">Test sheet</span>
+                        </button>
+                        <button id="print-build-btn" class="btn btn-primary" disabled>
+                            <i class="ph ph-file-pdf btn-icon"></i>
+                            <span class="btn-text">Download PDF</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="print-layout">
+                    <div class="print-main">
+                        <section class="print-add" aria-label="Add cards">
+                            <div class="seg print-add-tabs" role="tablist" aria-label="Add cards from">
+                                <button type="button" class="seg-btn active" data-add-tab="search" role="tab" aria-selected="true"><i class="ph ph-magnifying-glass"></i> Search</button>
+                                <button type="button" class="seg-btn" data-add-tab="paste" role="tab" aria-selected="false"><i class="ph ph-text-align-left"></i> Paste a list</button>
+                                <button type="button" class="seg-btn" data-add-tab="deck" role="tab" aria-selected="false"><i class="ph ph-cards"></i> From a deck</button>
+                                <button type="button" class="seg-btn" data-add-tab="more" role="tab" aria-selected="false"><i class="ph ph-plus-circle"></i> Tokens, backs &amp; images</button>
+                            </div>
+
+                            <div class="print-add-panel" data-add-panel="search">
+                                <div class="shop-search print-search">
+                                    <i class="ph ph-magnifying-glass"></i>
+                                    <input type="search" id="print-search" placeholder="Any card, token or emblem: Sol Ring, Treasure, Elspeth Emblem" autocomplete="off" spellcheck="false" aria-label="Search for a card to print" />
+                                </div>
+                                <div id="print-search-results" class="print-search-results" aria-live="polite"></div>
+                            </div>
+
+                            <div class="print-add-panel hidden" data-add-panel="paste">
+                                <textarea id="print-paste" class="print-paste" rows="5" spellcheck="false" placeholder="4 Lightning Bolt&#10;1 Sol Ring (CMM) 464&#10;Delver of Secrets&#10;Shark&#10;Chandra, Awakened Inferno Emblem&#10;back&#10;set:eld"></textarea>
+                                <div class="print-add-foot">
+                                    <p class="print-hint">One card per line, from any deck site. Tokens and emblems by name, <code>back</code> for the card back, <code>set:eld</code> for a whole set, <code>search: t:goblin c:r</code> for a Scryfall search.</p>
+                                    <button type="button" id="print-paste-btn" class="btn btn-secondary"><i class="ph ph-plus"></i> Add</button>
+                                </div>
+                            </div>
+
+                            <div class="print-add-panel hidden" data-add-panel="deck">
+                                <div class="print-deck-row">
+                                    <select id="print-deck-select" class="filter-select" aria-label="Deck"></select>
+                                    <div class="seg" id="print-deck-scope" role="group" aria-label="Which copies">
+                                        <button type="button" class="seg-btn active" data-scope="all">Every card</button>
+                                        <button type="button" class="seg-btn" data-scope="proxies">Proxied copies</button>
+                                        <button type="button" class="seg-btn" data-scope="missing" title="Copies that aren't yours and aren't proxied">Missing copies</button>
+                                    </div>
+                                </div>
+                                <div class="print-add-foot">
+                                    <div class="print-checks" id="print-deck-checks"></div>
+                                    <div class="btn-row">
+                                        <button type="button" id="print-deck-pick-btn" class="btn btn-ghost" title="List the deck's cards and tick the ones to print"><i class="ph ph-list-checks"></i> Pick cards</button>
+                                        <button type="button" id="print-deck-btn" class="btn btn-secondary"><i class="ph ph-plus"></i> Add deck</button>
+                                    </div>
+                                </div>
+                                <div id="print-deck-pick" class="print-deck-pick hidden"></div>
+                            </div>
+
+                            <div class="print-add-panel hidden" data-add-panel="more">
+                                <div class="print-more">
+                                    <button type="button" class="print-more-btn" id="print-tokens-btn">
+                                        <i class="ph ph-coins"></i>
+                                        <span><strong>Tokens for the queue</strong><small>Every token and emblem the queued cards make</small></span>
+                                    </button>
+                                    <button type="button" class="print-more-btn" id="print-back-btn">
+                                        <i class="ph ph-rectangle"></i>
+                                        <span><strong>Card back</strong><small>The Magic back, as its own card</small></span>
+                                    </button>
+                                    <label class="print-more-btn" for="print-custom-input">
+                                        <i class="ph ph-image"></i>
+                                        <span><strong>Your own images</strong><small>Custom art or alters, cropped to card shape</small></span>
+                                    </label>
+                                    <input type="file" id="print-custom-input" accept="image/*" multiple class="hidden" />
+                                </div>
+                            </div>
+                            <div id="print-add-status" class="print-add-status" aria-live="polite"></div>
+                        </section>
+
+                        <div class="print-queue-bar">
+                            <div id="print-summary" class="print-summary"></div>
+                            <div class="seg" id="print-view" role="group" aria-label="View">
+                                <button type="button" class="seg-btn active" data-view="cards" title="Cards"><i class="ph ph-squares-four"></i> Cards</button>
+                                <button type="button" class="seg-btn" data-view="sheets" title="How the sheets will print"><i class="ph ph-files"></i> Sheets</button>
+                            </div>
+                            <button type="button" id="print-clear-btn" class="btn btn-ghost btn-sm"><i class="ph ph-trash"></i> Clear</button>
+                        </div>
+                        <div id="print-queue" class="print-queue"></div>
+                        <div id="print-sheets" class="print-sheets hidden"></div>
+                    </div>
+
+                    <aside class="print-options" id="print-options" aria-label="Print options"></aside>
+                </div>
+            </div>
+
+            <!-- Art picker for the print queue -->
+            <div id="print-art-drawer" class="modal drawer-mode drawer-wide hidden">
+                <div class="modal-content">
+                    <span class="modal-close">&times;</span>
+                    <h2 id="print-art-title">Choose a printing</h2>
+                    <p class="modal-lede" id="print-art-lede"></p>
+                    <div id="print-art-grid" class="print-art-grid"></div>
+                </div>
+            </div>
+
+            <!-- PDF progress -->
+            <div id="print-progress-modal" class="modal hidden" data-persist>
+                <div class="modal-content modal-sm print-progress">
+                    <h2 id="print-progress-title">Building your PDF</h2>
+                    <p id="print-progress-text" class="print-progress-text">Starting…</p>
+                    <div class="print-progress-meter"><span id="print-progress-bar"></span></div>
+                    <div class="modal-footer">
+                        <button type="button" id="print-cancel-btn" class="btn btn-ghost">Cancel</button>
+                    </div>
                 </div>
             </div>
 
@@ -829,6 +1170,22 @@
                             </select>
                         </div>
                         <div class="form-group">
+                            <label for="pm-rule-type">Alert when</label>
+                            <select id="pm-rule-type">
+                                <option value="price">It reaches a target price, or a new low (live store check)</option>
+                                <option value="pct">It moves by a percentage (from price history)</option>
+                                <option value="new_low">It hits its lowest price in a number of days (from price history)</option>
+                            </select>
+                            <div id="pm-move-fields" class="pm-move-fields hidden">
+                                <select id="pm-direction" aria-label="Direction"><option value="drop">drops</option><option value="rise">rises</option></select>
+                                <span id="pm-pct-wrap"><input type="number" id="pm-pct" min="1" max="1000" step="1" value="15" aria-label="Percent" /> %</span>
+                                <span>within</span>
+                                <input type="number" id="pm-window" min="1" max="365" step="1" value="7" aria-label="Days" />
+                                <span>days</span>
+                            </div>
+                            <p id="pm-move-help" class="hidden" style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.35rem;">Checked after each daily price update, against the cheapest copy (or the printing you pick). Alerts go to ntfy, at most once a day.</p>
+                        </div>
+                        <div class="form-group" id="pm-max-price-group">
                             <label for="pm-max-price">Target Price ($) <span style="font-weight: 400; color: var(--text-secondary);">— optional</span></label>
                             <input type="number" id="pm-max-price" placeholder="Leave blank to alert on any new low" min="0.01" step="0.01" />
                             <p style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.35rem;">If left blank, you'll be alerted whenever the price drops lower than the previously recorded price.</p>
@@ -876,6 +1233,37 @@
                 </div>
             </div>
 
+            <!-- Import Page: collections and decks from other apps -->
+            <div id="import-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Import</h2>
+                    <div id="import-tabs" class="seg" role="tablist" aria-label="Import">
+                        <button class="seg-btn active" data-tab="collection" role="tab" aria-selected="true">Collection</button>
+                        <button class="seg-btn" data-tab="deck" role="tab" aria-selected="false">Deck</button>
+                    </div>
+                </div>
+                <div id="import-collection" class="imp-panel"></div>
+                <div id="import-deck" class="imp-panel hidden"></div>
+            </div>
+
+            <!-- API docs (Settings → API) -->
+            <div id="api-docs-page" class="page hidden">
+                <div class="page-header">
+                    <h2>API</h2>
+                    <a href="/settings" class="btn btn-ghost" id="api-docs-back">
+                        <i class="ph ph-arrow-left btn-icon"></i>
+                        <span class="btn-text">Settings</span>
+                    </a>
+                </div>
+                <div id="api-docs-content" class="apidoc"></div>
+            </div>
+
+            <!-- Set completion (client/src/components/setCompletion.js) -->
+            <div id="sets-page" class="page hidden"></div>
+
+            <!-- Trades, loans, sell list, matches (client/src/components/exchange.js) -->
+            <div id="exchange-page" class="page hidden"></div>
+
             <!-- Settings Page -->
             <div id="settings-page" class="page hidden">
                 <div class="page-header">
@@ -893,6 +1281,24 @@
                         ></div>
                     </section>
 
+                    <section id="features-section" class="settings-section">
+                        <h3>Features</h3>
+                        <p>Optional extras, off until you turn them on. Turning one off hides it again but keeps what you recorded.</p>
+                        <div id="copy-features-settings" class="feature-toggles"></div>
+                        <div id="exchange-feature-settings"></div>
+                        <div id="new-card-watch-settings"></div>
+                        <div id="intel-feature-settings"></div>
+                        <div class="feature-toggles">
+                            <label class="feature-toggle">
+                                <input type="checkbox" id="feature-sealed-value" />
+                                <span class="feature-toggle-text">
+                                    <strong>Count sealed product in collection value</strong>
+                                    <span>Adds what your sealed product is worth to the Value on the Inventory page.</span>
+                                </span>
+                            </label>
+                        </div>
+                    </section>
+
                     <section id="database-section" class="settings-section">
                         <div class="sync-header">
                             <div>
@@ -908,18 +1314,39 @@
                             </button>
                         </div>
                         <div id="sync-panel" aria-live="polite"></div>
+                        <div id="price-history-admin" class="ph-admin"></div>
                     </section>
 
                     <section class="settings-section" style="margin-top: 2rem">
                         <h3>API Keys</h3>
-                        <p>Generate API keys for external integrations</p>
-                        <button
-                            id="generate-api-key-btn"
-                            class="btn btn-primary"
-                        >
-                            Generate New API Key
-                        </button>
+                        <p>Generate API keys for external integrations. Read-only keys can look but not change anything.</p>
+                        <div class="btn-row">
+                            <button
+                                id="generate-api-key-btn"
+                                class="btn btn-primary"
+                            >
+                                Generate New API Key
+                            </button>
+                            <a href="/settings/api" id="open-api-docs-link" class="btn btn-ghost">
+                                <i class="ph ph-book-open-text btn-icon"></i>
+                                <span class="btn-text">API docs</span>
+                            </a>
+                        </div>
                         <div id="api-keys-list" class="api-keys-list"></div>
+                    </section>
+
+                    <section id="notifications-section" class="settings-section" style="margin-top: 2rem">
+                        <div class="sync-header">
+                            <div>
+                                <h3>Notifications</h3>
+                                <p>Send price alerts and other events to ntfy, Discord, or your own webhook. Each channel picks the events it gets.</p>
+                            </div>
+                            <button id="add-channel-btn" class="btn btn-primary">
+                                <i class="ph ph-plus btn-icon"></i>
+                                <span class="btn-text">Add channel</span>
+                            </button>
+                        </div>
+                        <div id="channels-list" class="nc-list" aria-live="polite"></div>
                     </section>
 
                     <section
@@ -1093,6 +1520,23 @@
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
+                        <div class="setting-row">
+                            <div class="setting-row-text">
+                                <div class="setting-row-title">Allow notifications to private network addresses</div>
+                                <div class="setting-row-desc">
+                                    Lets webhook, Discord and ntfy channels reach LAN and localhost targets such as
+                                    Home Assistant or a local ntfy server. Leave off unless every user here is trusted:
+                                    it lets them make this server send requests inside your network.
+                                </div>
+                                <div id="private-targets-locked-note" class="setting-row-desc hidden" style="color: var(--warning); margin-top: 0.25rem;">
+                                    Locked by the NOTIFY_ALLOW_PRIVATE_TARGETS environment variable.
+                                </div>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="toggle-private-targets" />
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
                         <div class="setting-block">
                             <div class="setting-row-title">Canadian Highlander points list</div>
                             <div class="setting-row-desc">
@@ -1124,6 +1568,22 @@
             </div>
 
             <!-- Modal -->
+            <!-- Notification channel editor -->
+            <div id="channel-modal" class="modal hidden">
+                <div class="modal-content nc-modal">
+                    <span class="modal-close">&times;</span>
+                    <div id="channel-modal-body"></div>
+                </div>
+            </div>
+
+            <!-- New API key -->
+            <div id="api-key-modal" class="modal hidden">
+                <div class="modal-content nc-modal">
+                    <span class="modal-close">&times;</span>
+                    <div id="api-key-modal-body"></div>
+                </div>
+            </div>
+
             <div id="modal" class="modal hidden">
                 <div class="modal-content">
                     <span class="modal-close">&times;</span>

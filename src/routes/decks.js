@@ -18,8 +18,30 @@ import {
   checkAllFormats,
   bulkUpdateDeckCards,
   getDeckHistory,
+  getDeckVersions,
+  createDeckVersion,
+  deleteDeckVersion,
+  getDeckTokens,
 } from '../services/deckService.js';
 import { getDeckPrice } from '../services/pricingService.js';
+import {
+  listEvents,
+  createEvent,
+  updateEvent,
+  deleteEvent,
+  addSeat,
+  updateSeat,
+  deleteSeat,
+  pairRound,
+  unpairRound,
+  addMatch,
+  updateMatch,
+  deleteMatch,
+  addPhoto,
+  getPhotoFile,
+  assignPhoto,
+  deletePhoto,
+} from '../services/cubeEventService.js';
 import { parseDeckList, importDeck } from '../services/importService.js';
 import {
   analyzeDeckPrintings,
@@ -30,6 +52,7 @@ import {
 import { getDeckCollection, getSharedDeckCollection, getBinderFits, getDeckSummaries } from '../services/collectionService.js';
 import { getDeckCardOwnership, setDeckCardOwned, claimFreeForDeck, setDeckCardProxies, setDeckProxies } from '../services/ownershipService.js';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
+import { attachBrackets } from '../services/bracketService.js';
 
 const router = express.Router();
 
@@ -40,7 +63,7 @@ const router = express.Router();
 router.get('/', authenticate, (req, res, next) => {
   try {
     const decks = getUserDecks(req.user.id);
-    res.json({ decks });
+    res.json({ decks: attachBrackets(decks) });
   } catch (error) {
     next(error);
   }
@@ -91,7 +114,7 @@ router.get('/:id', authenticate, (req, res, next) => {
       return res.status(404).json({ error: 'Deck not found' });
     }
 
-    res.json({ deck });
+    res.json({ deck: attachBrackets(deck) });
   } catch (error) {
     next(error);
   }
@@ -373,6 +396,93 @@ router.post('/share/:token/import', authenticate, (req, res, next) => {
 });
 
 /**
+ * GET /api/decks/:id/versions
+ * Saved versions of a cube, newest first, each with its card names and counts
+ */
+router.get('/:id/versions', authenticate, (req, res, next) => {
+  try {
+    res.json({ versions: getDeckVersions(parseInt(req.params.id), req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/decks/:id/versions  { name }
+ * Save the main cube as it is now
+ */
+router.post('/:id/versions', authenticate, (req, res, next) => {
+  try {
+    res.status(201).json({ version: createDeckVersion(parseInt(req.params.id), req.user.id, req.body?.name) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * DELETE /api/decks/:id/versions/:versionId
+ */
+router.delete('/:id/versions/:versionId', authenticate, (req, res, next) => {
+  try {
+    deleteDeckVersion(parseInt(req.params.id), req.user.id, parseInt(req.params.versionId));
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---- Cube events: seats, decks, Swiss rounds and results ----
+
+const ids = (req) => ({
+  deckId: parseInt(req.params.id),
+  eventId: parseInt(req.params.eventId),
+  userId: req.user.id,
+});
+const handle = (fn) => (req, res, next) => {
+  try {
+    const out = fn(req, ids(req));
+    res.json(out ?? { ok: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** GET /api/decks/:id/events  every event with seats and matches, plus data for the cards named */
+router.get('/:id/events', authenticate, handle((req, { deckId, userId }) => listEvents(deckId, userId)));
+/** POST /api/decks/:id/events  { name, event_date, kind, rounds, best_of, notes, players | seats, matches } */
+router.post('/:id/events', authenticate, handle((req, { deckId, userId }) => createEvent(deckId, userId, req.body)));
+router.put('/:id/events/:eventId', authenticate, handle((req, { deckId, userId, eventId }) => updateEvent(deckId, userId, eventId, req.body)));
+router.delete('/:id/events/:eventId', authenticate, handle((req, { deckId, userId, eventId }) => deleteEvent(deckId, userId, eventId)));
+/** POST /api/decks/:id/events/:eventId/seats  { player, deckText | main/side, picks, built, lands_known, key_known } */
+router.post('/:id/events/:eventId/seats', authenticate, handle((req, { deckId, userId, eventId }) => addSeat(deckId, userId, eventId, req.body)));
+router.put('/:id/events/:eventId/seats/:seatId', authenticate, handle((req, { deckId, userId, eventId }) => updateSeat(deckId, userId, eventId, parseInt(req.params.seatId), req.body)));
+router.delete('/:id/events/:eventId/seats/:seatId', authenticate, handle((req, { deckId, userId, eventId }) => deleteSeat(deckId, userId, eventId, parseInt(req.params.seatId))));
+/** POST /api/decks/:id/events/:eventId/rounds  pair the next Swiss round */
+router.post('/:id/events/:eventId/rounds', authenticate, handle((req, { deckId, userId, eventId }) => pairRound(deckId, userId, eventId)));
+router.delete('/:id/events/:eventId/rounds/:round', authenticate, handle((req, { deckId, userId, eventId }) => unpairRound(deckId, userId, eventId, parseInt(req.params.round))));
+/** POST /api/decks/:id/events/:eventId/matches  { round, seat_a, seat_b, wins_a, wins_b, draws } */
+router.post('/:id/events/:eventId/matches', authenticate, handle((req, { deckId, userId, eventId }) => addMatch(deckId, userId, eventId, req.body)));
+router.put('/:id/events/:eventId/matches/:matchId', authenticate, handle((req, { deckId, userId, eventId }) => updateMatch(deckId, userId, eventId, parseInt(req.params.matchId), req.body)));
+router.delete('/:id/events/:eventId/matches/:matchId', authenticate, handle((req, { deckId, userId, eventId }) => deleteMatch(deckId, userId, eventId, parseInt(req.params.matchId))));
+/** POST /api/decks/:id/events/:eventId/photos?seat=ID  body: the image itself (JPEG, PNG or WebP) */
+router.post('/:id/events/:eventId/photos', authenticate, express.raw({ type: () => true, limit: '12mb' }), handle((req, { deckId, userId, eventId }) => {
+  const seat = req.query.seat ? parseInt(req.query.seat) : null;
+  return addPhoto(deckId, userId, eventId, Number.isFinite(seat) ? seat : null, req.body);
+}));
+router.get('/:id/events/:eventId/photos/:photoId', authenticate, (req, res, next) => {
+  try {
+    const { deckId, userId, eventId } = ids(req);
+    const { file, mime } = getPhotoFile(deckId, userId, eventId, parseInt(req.params.photoId));
+    res.type(mime).set('Cache-Control', 'private, max-age=86400').sendFile(file);
+  } catch (error) {
+    next(error);
+  }
+});
+/** PUT /api/decks/:id/events/:eventId/photos/:photoId  { seat_id } (null to unassign) */
+router.put('/:id/events/:eventId/photos/:photoId', authenticate, handle((req, { deckId, userId, eventId }) => assignPhoto(deckId, userId, eventId, parseInt(req.params.photoId), req.body?.seat_id == null || req.body.seat_id === '' ? null : parseInt(req.body.seat_id))));
+router.delete('/:id/events/:eventId/photos/:photoId', authenticate, handle((req, { deckId, userId, eventId }) => deletePhoto(deckId, userId, eventId, parseInt(req.params.photoId))));
+
+/**
  * GET /api/decks/:id/legality/:format
  * Check deck legality for a specific format
  */
@@ -541,6 +651,20 @@ router.get('/:id/history', authenticate, (req, res, next) => {
 router.get('/:id/legality', authenticate, (req, res, next) => {
   try {
     res.json({ formats: checkAllFormats(parseInt(req.params.id), req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /api/decks/:id/tokens
+ * The tokens the deck's cards make, each with the cards that make it
+ */
+router.get('/:id/tokens', authenticate, (req, res, next) => {
+  try {
+    const tokens = getDeckTokens(parseInt(req.params.id), req.user.id);
+    if (!tokens) return res.status(404).json({ error: 'Deck not found' });
+    res.json({ tokens });
   } catch (error) {
     next(error);
   }

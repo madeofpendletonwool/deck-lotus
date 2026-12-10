@@ -313,7 +313,7 @@ export function importDeck(userId, deckName, format, cardList) {
   ).run(userId, deckName, format || '', settings);
 
   const deckId = result.lastInsertRowid;
-  const logHistory = isCubeFormat(format);
+  // Every deck keeps its history, starting with the import
 
   const findRow = db.prepare(`SELECT id, board_type FROM deck_cards WHERE deck_id = ? AND printing_id = ? AND is_sideboard = ?`);
   const insertCard = db.prepare(
@@ -362,7 +362,7 @@ export function importDeck(userId, deckName, format, cardList) {
       } else {
         insertCard.run(deckId, printingId, cardData.quantity, isSideboard, cardData.isCommander ? 1 : 0, boardType, tags, cardData.colorCategory || null, cardData.notes || null);
       }
-      if (logHistory) logChange.run(deckId, card.name, cardData.quantity, boardType);
+      logChange.run(deckId, card.name, cardData.quantity, boardType);
       imported += cardData.quantity;
     }
     // The new deck takes copies you own that no other deck is using

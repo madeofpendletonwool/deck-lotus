@@ -46,6 +46,9 @@ router.post('/', authenticate, (req, res, next) => {
       imageUrl: req.body.image_url,
       setCode: req.body.set_code,
       setName: req.body.set_name,
+      ruleType: req.body.rule_type,
+      pctChange: req.body.pct_change,
+      windowDays: req.body.window_days,
     });
     res.status(201).json(watch);
   } catch (err) {
@@ -61,6 +64,9 @@ router.put('/:id', authenticate, (req, res, next) => {
       notes: req.body.notes,
       expiresAt: req.body.expires_at,
       isActive: req.body.is_active,
+      ruleType: req.body.rule_type,
+      pctChange: req.body.pct_change,
+      windowDays: req.body.window_days,
     });
     res.json(watch);
   } catch (err) {

@@ -1,5 +1,5 @@
 /**
- * Reusable Commander Precon picker backed by https://github.com/Westly/CommanderPrecons.
+ * Reusable Commander Precon picker backed by MTGJSON (https://mtgjson.com/downloads/all-decks/).
  * Used in both the Import Deck modal (/decks) and the Import page (/import#deck).
  */
 import api from '../services/api.js';
@@ -11,6 +11,14 @@ function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text ?? '';
   return div.innerHTML;
+}
+
+function formatPreconSubline(precon) {
+  const year = precon.releaseDate ? String(precon.releaseDate).slice(0, 4) : '';
+  const set = precon.set || precon.code || '';
+  if (!year) return set;
+  if (!set) return year;
+  return set.includes(year) ? set : `${set} · ${year}`;
 }
 
 async function loadCatalog({ refresh = false } = {}) {
@@ -32,7 +40,7 @@ async function loadCatalog({ refresh = false } = {}) {
  * Mount a searchable, set-filterable Commander Precon picker inside `container`.
  *
  * @param {HTMLElement} container
- * @param {{ onSelect: (precon: { file: string, name: string, set: string, label: string }) => void }} options
+ * @param {{ onSelect: (precon: { file: string, name: string, code: string, set: string, releaseDate: string|null, label: string }) => void }} options
  * @returns {{ ensureLoaded: () => Promise<void>, resetSelection: () => void, setLoading: (file: string|null) => void }}
  */
 export function mountPreconPicker(container, { onSelect }) {
@@ -49,7 +57,7 @@ export function mountPreconPicker(container, { onSelect }) {
       <div class="precon-toolbar">
         <div class="precon-search">
           <i class="ph ph-magnifying-glass"></i>
-          <input type="search" class="form-control precon-search-input" placeholder="Search Commander precons…" autocomplete="off" spellcheck="false" aria-label="Search Commander precons" />
+          <input type="search" class="form-control precon-search-input" placeholder="Search Commander precons, sets or year…" autocomplete="off" spellcheck="false" aria-label="Search Commander precons" />
         </div>
         <select class="form-control precon-set-select" aria-label="Filter by Commander set">
           <option value="">All sets</option>
@@ -57,7 +65,7 @@ export function mountPreconPicker(container, { onSelect }) {
       </div>
       <div class="precon-meta">
         <span class="precon-count imp-muted"></span>
-        <a class="precon-source imp-muted" href="https://github.com/Westly/CommanderPrecons" target="_blank" rel="noopener">Westly/CommanderPrecons</a>
+        <a class="precon-source imp-muted" href="https://mtgjson.com/downloads/all-decks/" target="_blank" rel="noopener">MTGJSON</a>
       </div>
       <div class="precon-list" role="listbox" aria-label="Available Commander precons"></div>
     </div>
@@ -85,14 +93,19 @@ export function mountPreconPicker(container, { onSelect }) {
     return precons.filter((p) => {
       if (selectedSet && p.set !== selectedSet) return false;
       if (!q) return true;
-      return p.name.toLowerCase().includes(q) || p.set.toLowerCase().includes(q);
+      return (
+        p.name.toLowerCase().includes(q)
+        || (p.set && p.set.toLowerCase().includes(q))
+        || (p.code && p.code.toLowerCase().includes(q))
+        || (p.releaseDate && p.releaseDate.includes(q))
+      );
     });
   }
 
   function renderList() {
     if (isFetching && !catalog) {
       countEl.textContent = 'Loading precons…';
-      listEl.innerHTML = '<div class="precon-empty imp-muted"><i class="ph ph-spinner"></i> Loading Commander precons from GitHub…</div>';
+      listEl.innerHTML = '<div class="precon-empty imp-muted"><i class="ph ph-spinner"></i> Loading official Commander precons from MTGJSON…</div>';
       return;
     }
     if (loadError && !catalog) {
@@ -123,7 +136,7 @@ export function mountPreconPicker(container, { onSelect }) {
       return `
         <button type="button" class="precon-item${active ? ' active' : ''}${busy ? ' is-loading' : ''}" data-file="${escapeHtml(p.file)}" role="option" aria-selected="${active}">
           <span class="precon-item-name">${escapeHtml(p.name)}</span>
-          <span class="precon-item-set">${escapeHtml(p.set)}</span>
+          <span class="precon-item-set">${escapeHtml(formatPreconSubline(p))}</span>
           ${busy ? '<i class="ph ph-spinner precon-item-icon"></i>' : active ? '<i class="ph ph-check precon-item-icon"></i>' : ''}
         </button>`;
     }).join('');

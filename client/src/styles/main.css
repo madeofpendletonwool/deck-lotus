@@ -6535,6 +6535,11 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .precon-status.is-ready > i { color: var(--success); }
 .precon-status.is-error { border-color: var(--danger); color: var(--danger); }
 .precon-status-warn { color: var(--warning); }
+.precon-ownership { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); margin-top: var(--space-3); margin-bottom: var(--space-2); }
+.precon-ownership-label { font-size: 0.8125rem; font-weight: 600; color: var(--text-secondary); }
+.precon-ownership .seg { flex-wrap: wrap; }
+.precon-ownership .seg-btn { height: 28px; padding: 0 0.7rem; font-size: 0.8125rem; }
+.precon-ownership p { margin: 0; }
 
 @media (max-width: 720px) {
   .imp-grid { grid-template-columns: 1fr; }

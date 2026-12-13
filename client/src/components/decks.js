@@ -355,9 +355,29 @@ function openDeckBuilder(deckId) {
 }
 
 let importPreconPicker = null;
+let importModalMode = 'list';
+let importPreconOwnership = 'default';
 let preconRequestSeq = 0;
 
+const OWNERSHIP_HINTS = {
+  default: 'Claims free copies already in your inventory; missing cards stay unowned.',
+  owned: 'Adds all cards from this precon to your inventory and assigns them to this deck.',
+  proxy: 'Marks all cards in this deck as proxies without adding them to your inventory.',
+};
+
+function setImportPreconOwnership(mode) {
+  importPreconOwnership = OWNERSHIP_HINTS[mode] ? mode : 'default';
+  document.querySelectorAll('#import-precon-ownership [data-ownership]').forEach((btn) => {
+    const active = btn.dataset.ownership === importPreconOwnership;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', active);
+  });
+  const hint = document.getElementById('import-precon-ownership-hint');
+  if (hint) hint.textContent = OWNERSHIP_HINTS[importPreconOwnership];
+}
+
 function setImportModalMode(mode) {
+  importModalMode = mode;
   const modeWrap = document.getElementById('import-modal-mode');
   const preconSection = document.getElementById('import-precon-section');
   const listHint = document.getElementById('import-deck-list-hint');
@@ -439,6 +459,9 @@ function showImportModal() {
     document.querySelectorAll('#import-modal-mode [data-import-mode]').forEach((btn) => {
       btn.addEventListener('click', () => setImportModalMode(btn.dataset.importMode));
     });
+    document.querySelectorAll('#import-precon-ownership [data-ownership]').forEach((btn) => {
+      btn.addEventListener('click', () => setImportPreconOwnership(btn.dataset.ownership));
+    });
   }
 
   // Clear form & reset mode
@@ -447,6 +470,7 @@ function showImportModal() {
   renderPreconStatus(statusEl, '');
   if (submitBtn) submitBtn.disabled = false;
   setImportModalMode('list');
+  setImportPreconOwnership('default');
   document.getElementById('import-deck-name').value = '';
   document.getElementById('import-deck-format').value = '';
   document.getElementById('import-deck-list').value = '';
@@ -475,10 +499,16 @@ function showImportModal() {
       showLoading();
       modal.classList.add('hidden');
 
-      const result = await api.importDeck(name, format, deckList);
+      const ownershipMode = importModalMode === 'precon' ? importPreconOwnership : 'default';
+      const result = await api.importDeck(name, format, deckList, { ownershipMode });
 
       hideLoading();
-      showToast(`Successfully imported ${result.imported} cards!`, 'success', 3000);
+      const extra = result.addedToInventory
+        ? ` (${result.addedToInventory} added to inventory)`
+        : result.proxied
+          ? ` (${result.proxied} marked as proxies)`
+          : '';
+      showToast(`Successfully imported ${result.imported} cards${extra}!`, 'success', 3500);
 
       if (result.deck?.id) {
         openDeckBuilder(result.deck.id);

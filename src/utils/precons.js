@@ -1,62 +1,91 @@
 /**
- * Helpers for the Westly/CommanderPrecons GitHub repository:
- *   https://github.com/Westly/CommanderPrecons
+ * Helpers for official Commander preconstructed decks from MTGJSON v5:
+ *   - Catalog: https://mtgjson.com/api/v5/DeckList.json
+ *   - Deck:    https://mtgjson.com/api/v5/decks/<fileName>.json
  *
- * Pure functions only — network fetching and caching live in src/services/preconService.js.
+ * Pure functions only — network fetching, DB set-name lookup and caching live in
+ * src/services/preconService.js.
  */
 
-export const PRECON_REPO = 'Westly/CommanderPrecons';
-export const PRECON_BRANCH = 'main';
-export const PRECON_DIR = 'precon_json';
-export const PRECON_REPO_URL = `https://github.com/${PRECON_REPO}`;
-export const PRECON_LIST_URL = `https://api.github.com/repos/${PRECON_REPO}/contents/${PRECON_DIR}`;
+export const MTGJSON_DECK_LIST_URL = 'https://mtgjson.com/api/v5/DeckList.json';
+export const MTGJSON_DECKS_BASE_URL = 'https://mtgjson.com/api/v5/decks';
+export const MTGJSON_DECKS_PAGE_URL = 'https://mtgjson.com/downloads/all-decks/';
 
-const SAFE_FILENAME_RE = /^[^/\\]+\.json$/i;
+export const PRECON_OWNERSHIP_MODES = new Set(['default', 'owned', 'proxy']);
 
-function collapseSpaces(value) {
-  return String(value || '').replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Turn a filename from precon_json/ into a display name and set label.
- * Examples:
- *   "Abzan Armor (Tarkir Dragonstorm Commander Precon Decklist).json"
- *     -> { file, name: "Abzan Armor", set: "Tarkir Dragonstorm Commander", label: "Abzan Armor (Tarkir Dragonstorm Commander)" }
- *   "Multiverse Reforged (Reality Fracture Commander Decklist).json"
- *     -> { file, name: "Multiverse Reforged", set: "Reality Fracture Commander", label: "Multiverse Reforged (Reality Fracture Commander)" }
- */
-export function parsePreconFilename(fileName) {
-  const file = String(fileName || '');
-  const base = file.replace(/\.json$/i, '');
-  const match = base.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
-  if (!match) {
-    const name = collapseSpaces(base);
-    return { file, name, set: '', label: name };
+/** Validate and normalize an import ownership mode ('default' | 'owned' | 'proxy'). */
+export function parseOwnershipMode(value) {
+  if (value === undefined || value === null || value === '') return 'default';
+  const mode = String(value).trim().toLowerCase();
+  if (!PRECON_OWNERSHIP_MODES.has(mode)) {
+    throw Object.assign(new Error("ownershipMode must be 'default', 'owned', or 'proxy'"), { statusCode: 400, code: 'invalid_ownership_mode' });
   }
-  const name = collapseSpaces(match[1]);
-  const set = collapseSpaces(match[2].replace(/\s*(?:Precon\s+)?Decklist$/i, ''));
-  return {
-    file,
-    name,
-    set,
-    label: set ? `${name} (${set})` : name,
-  };
+  return mode;
+}
+
+const SAFE_FILENAME_RE = /^[A-Za-z0-9._-]+$/;
+
+/** Match official Commander precon product types in MTGJSON DeckList.json (e.g. "Commander Deck"). */
+export function isCommanderPreconType(type) {
+  return /commander/i.test(String(type || ''));
+}
+
+function normalizeFileName(fileName) {
+  const clean = String(fileName || '').trim().replace(/\.json$/i, '');
+  if (!clean || !SAFE_FILENAME_RE.test(clean) || clean.includes('..')) {
+    return null;
+  }
+  return clean;
 }
 
 /**
- * Filter and normalize the JSON array returned by GitHub's /contents/precon_json endpoint.
- * Returns { precons, sets } sorted alphabetically.
+ * Filter and normalize MTGJSON's DeckList.json payload to official Commander precons.
+ *
+ * @param {{ data?: Array } | Array} payload
+ * @param {Map<string, string> | Record<string, string> | null} setNamesByCode Optional map of set code -> full set name
+ * @returns {{ precons: Array, sets: string[] }}
  */
-export function parsePreconCatalog(entries) {
+export function parseMtgjsonDeckList(payload, setNamesByCode = null) {
+  const entries = Array.isArray(payload) ? payload : payload?.data;
   if (!Array.isArray(entries)) return { precons: [], sets: [] };
 
-  const precons = entries
-    .filter((entry) => entry && entry.type === 'file' && typeof entry.name === 'string' && SAFE_FILENAME_RE.test(entry.name) && !entry.name.includes('..'))
-    .map((entry) => ({
-      ...parsePreconFilename(entry.name),
-      sha: entry.sha || null,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.set.localeCompare(b.set));
+  const lookupSetName = (code) => {
+    if (!code || !setNamesByCode) return null;
+    if (setNamesByCode instanceof Map) return setNamesByCode.get(code) || null;
+    return setNamesByCode[code] || null;
+  };
+
+  const seen = new Set();
+  const precons = [];
+  for (const entry of entries) {
+    if (!entry || !isCommanderPreconType(entry.type)) continue;
+    const file = normalizeFileName(entry.fileName);
+    if (!file || seen.has(file)) continue;
+    seen.add(file);
+
+    const code = entry.code ? String(entry.code).trim().toUpperCase() : '';
+    const name = String(entry.name || file).trim();
+    const set = lookupSetName(code) || code;
+    const releaseDate = entry.releaseDate ? String(entry.releaseDate).trim() : null;
+
+    precons.push({
+      file,
+      name,
+      code,
+      set,
+      releaseDate,
+      type: String(entry.type || 'Commander Deck').trim(),
+      label: set ? `${name} (${set})` : name,
+    });
+  }
+
+  // Newest precons first, then alphabetically by name
+  precons.sort((a, b) => {
+    const da = a.releaseDate || '';
+    const db = b.releaseDate || '';
+    if (da !== db) return db.localeCompare(da);
+    return a.name.localeCompare(b.name) || a.set.localeCompare(b.set);
+  });
 
   const sets = [...new Set(precons.map((p) => p.set).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b));
@@ -64,20 +93,69 @@ export function parsePreconCatalog(entries) {
   return { precons, sets };
 }
 
-/** Build the raw.githubusercontent.com URL for a validated precon filename. */
-export function preconRawUrl(fileName) {
-  const file = String(fileName || '');
-  if (!SAFE_FILENAME_RE.test(file) || file.includes('..')) {
-    throw new Error('Invalid precon file name');
-  }
-  return `https://raw.githubusercontent.com/${PRECON_REPO}/${PRECON_BRANCH}/${PRECON_DIR}/${encodeURIComponent(file)}`;
+/** Build the MTGJSON individual deck JSON URL for a validated DeckList fileName. */
+export function mtgjsonDeckUrl(fileName) {
+  const clean = normalizeFileName(fileName);
+  if (!clean) throw new Error('Invalid precon file name');
+  return `${MTGJSON_DECKS_BASE_URL}/${encodeURIComponent(clean)}.json`;
 }
 
-/** Build the GitHub web blob URL for a validated precon filename. */
-export function preconHtmlUrl(fileName) {
-  const file = String(fileName || '');
-  if (!SAFE_FILENAME_RE.test(file) || file.includes('..')) return PRECON_REPO_URL;
-  return `${PRECON_REPO_URL}/blob/${PRECON_BRANCH}/${PRECON_DIR}/${encodeURIComponent(file)}`;
+const MTGJSON_BOARDS = [
+  ['commander', { boardType: 'mainboard', isCommander: true }],
+  ['mainBoard', { boardType: 'mainboard', isCommander: false }],
+  ['sideBoard', { boardType: 'sideboard', isCommander: false }],
+];
+
+/**
+ * Convert an MTGJSON individual deck JSON ({ meta, data: { name, code, commander, mainBoard, sideBoard } })
+ * into Deck Lotus's card list shape:
+ *   { quantity, name, setCode, collectorNumber, isFoil, isSideboard, isCommander, boardType, tags }.
+ */
+export function mtgjsonDeckToDeck(payload) {
+  const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  const cards = [];
+
+  for (const [boardKey, target] of MTGJSON_BOARDS) {
+    const list = Array.isArray(data?.[boardKey]) ? data[boardKey] : [];
+    const frontFaces = new Set();
+    for (const entry of list) {
+      if (entry?.name && entry.side === 'a') {
+        frontFaces.add(`${entry.name}|${entry.setCode || ''}|${entry.number ?? ''}`);
+      }
+    }
+
+    for (const entry of list) {
+      if (!entry?.name) continue;
+      // Guard against multi-face back-side duplicates when the front face is already listed
+      if (entry.side && entry.side !== 'a') {
+        const key = `${entry.name}|${entry.setCode || ''}|${entry.number ?? ''}`;
+        if (frontFaces.has(key)) continue;
+      }
+
+      const quantity = Number(entry.count) > 0 ? Number(entry.count) : 1;
+      const finish = entry.isEtched ? 'etched' : entry.isFoil ? 'foil' : 'nonfoil';
+      cards.push({
+        quantity,
+        name: entry.name,
+        setCode: entry.setCode ? String(entry.setCode).toUpperCase() : null,
+        collectorNumber: entry.number != null && entry.number !== '' ? String(entry.number) : null,
+        isFoil: finish !== 'nonfoil',
+        finish,
+        isSideboard: target.boardType === 'sideboard',
+        isCommander: target.isCommander,
+        boardType: target.boardType,
+        tags: [],
+      });
+    }
+  }
+
+  return {
+    name: data?.name ? String(data.name).trim() : null,
+    code: data?.code ? String(data.code).trim().toUpperCase() : null,
+    releaseDate: data?.releaseDate ? String(data.releaseDate).trim() : null,
+    format: 'commander',
+    cards,
+  };
 }
 
 function formatCardLine(card) {

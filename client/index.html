@@ -1799,6 +1799,44 @@
                                 class="precon-status hidden"
                                 aria-live="polite"
                             ></div>
+                            <div class="precon-ownership">
+                                <span class="precon-ownership-label">Deck cards</span>
+                                <div
+                                    id="import-precon-ownership"
+                                    class="seg"
+                                    role="radiogroup"
+                                    aria-label="Precon card ownership"
+                                >
+                                    <button
+                                        type="button"
+                                        class="seg-btn active"
+                                        data-ownership="default"
+                                        role="radio"
+                                        aria-checked="true"
+                                    >
+                                        From collection
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="seg-btn"
+                                        data-ownership="owned"
+                                        role="radio"
+                                        aria-checked="false"
+                                    >
+                                        I own this deck
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="seg-btn"
+                                        data-ownership="proxy"
+                                        role="radio"
+                                        aria-checked="false"
+                                    >
+                                        Proxied deck
+                                    </button>
+                                </div>
+                                <p id="import-precon-ownership-hint" class="imp-muted"></p>
+                            </div>
                         </div>
                         <div class="form-group">
                             <label for="import-deck-name">Deck Name</label>

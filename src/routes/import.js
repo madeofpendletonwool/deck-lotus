@@ -5,6 +5,7 @@ import {
 } from '../services/collectionImportService.js';
 import { resolveDeckSource } from '../services/deckSourceService.js';
 import { listCommanderPrecons, fetchCommanderPrecon } from '../services/preconService.js';
+import { parseOwnershipMode } from '../utils/precons.js';
 import { findCard, importDeck } from '../services/importService.js';
 import { getDeckById } from '../services/deckService.js';
 import { FORMATS } from '../../shared/formats.js';
@@ -77,7 +78,7 @@ router.post('/deck', authenticate, handle(async (req) => {
 
 /**
  * GET /api/import/precons
- * List all available Commander precons from https://github.com/Westly/CommanderPrecons.
+ * List all official Commander precons from MTGJSON (https://mtgjson.com/api/v5/DeckList.json).
  */
 router.get('/precons', authenticate, handle((req) => listCommanderPrecons({ refresh: req.query.refresh === '1' })));
 
@@ -95,20 +96,24 @@ router.post('/precons/resolve', authenticate, handle(async (req) => {
 }));
 
 /**
- * POST /api/import/precons/import  { file, name?, format? }
+ * POST /api/import/precons/import  { file, name?, format?, ownershipMode? }
  * Download a Commander precon and save it as a new deck.
+ * ownershipMode: 'default' (claim free copies), 'owned' (add to inventory), or 'proxy' (mark all as proxies).
  */
 router.post('/precons/import', authenticate, handle(async (req) => {
+  const ownershipMode = parseOwnershipMode(req.body?.ownershipMode);
   const deck = await fetchCommanderPrecon(req.body?.file);
   const name = String(req.body?.name || deck.name || 'Commander Precon').slice(0, 200);
   const format = req.body?.format !== undefined && req.body.format !== null ? String(req.body.format) : (deck.format || 'commander');
-  const result = importDeck(req.user.id, name, format, deck.cards);
+  const result = importDeck(req.user.id, name, format, deck.cards, { ownershipMode });
   return {
     deck: getDeckById(result.deckId, req.user.id),
     source: deck.source,
     imported: result.imported,
     notFound: result.notFound,
     missing: result.missing,
+    addedToInventory: result.addedToInventory,
+    proxied: result.proxied,
     warnings: deck.warnings,
   };
 }, 201));

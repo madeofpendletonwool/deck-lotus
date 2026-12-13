@@ -72,33 +72,6 @@ test('Moxfield v3: boards map to Deck Lotus boards', () => {
   assert.equal(moxfieldToDeck({ format: 'notaformat', boards: {} }).format, null);
 });
 
-test('Moxfield v2 (CommanderPrecons JSON): top-level boards and commanderPrecons format', () => {
-  const deck = moxfieldToDeck({
-    name: 'Abzan Armor (Tarkir Dragonstorm Commander Precon Decklist)',
-    format: 'commanderPrecons',
-    commanders: {
-      'Felothar the Steadfast': { quantity: 1, finish: 'foil', isFoil: true, card: { name: 'Felothar the Steadfast', set: 'tdc', cn: '4' } },
-    },
-    mainboard: {
-      'Command Tower': { quantity: 1, finish: 'nonFoil', isFoil: false, card: { name: 'Command Tower', set: 'tdc', cn: '107' } },
-      Swamp: { quantity: 6, finish: 'nonFoil', isFoil: false, card: { name: 'Swamp', set: 'tdc', cn: '280' } },
-    },
-    sideboard: {},
-    maybeboard: {},
-    attractions: {
-      'Balloon Stand': { quantity: 1, card: { name: 'Balloon Stand', set: 'unf', cn: '201' } },
-    },
-    tokens: [{ name: 'Spirit' }],
-  });
-  assert.equal(deck.format, 'commander');
-  assert.deepEqual(deck.cards.map((c) => [c.name, c.quantity, c.boardType, c.isCommander, c.isFoil, c.setCode, c.collectorNumber]), [
-    ['Command Tower', 1, 'mainboard', false, false, 'TDC', '107'],
-    ['Swamp', 6, 'mainboard', false, false, 'TDC', '280'],
-    ['Felothar the Steadfast', 1, 'mainboard', true, true, 'TDC', '4'],
-  ]);
-  assert.deepEqual(deck.skippedBoards, ['attractions']);
-});
-
 test('bot protection pages are recognised', () => {
   assert.equal(looksBlocked(403, 'text/html; charset=UTF-8', '<title>Just a moment...</title>'), true);
   assert.equal(looksBlocked(403, 'application/json', '{"error":"private"}'), false);

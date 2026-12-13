@@ -384,6 +384,12 @@ const SOURCE_LABELS = {
   precon: 'Commander Precon',
 };
 
+const PRECON_OWNERSHIP_HINTS = {
+  default: 'Claims free copies already in your inventory; missing cards stay unowned.',
+  owned: 'Adds all cards from this precon to your inventory and assigns them to this deck.',
+  proxy: 'Marks all cards in this deck as proxies without adding them to your inventory.',
+};
+
 let deckPreconReqSeq = 0;
 
 function renderDeckPreview(out, deck, onCreate) {
@@ -399,6 +405,9 @@ function renderDeckPreview(out, deck, onCreate) {
   const sourceLine = deck.source === 'text'
     ? 'Pasted list'
     : `From <strong>${escapeHtml(SOURCE_LABELS[deck.source] || deck.source)}</strong>${deck.set ? ` · ${escapeHtml(deck.set)}` : ''}`;
+  const showOwnership = deck.source === 'precon';
+  let ownershipMode = 'default';
+
   out.innerHTML = `
     <div class="imp-deck-preview">
       <div class="imp-row">
@@ -411,8 +420,34 @@ function renderDeckPreview(out, deck, onCreate) {
       ${deck.warnings.map((w) => `<p class="nc-notice">${escapeHtml(w)}</p>`).join('')}
       ${deck.missing.length ? `<p class="nc-notice"><i class="ph ph-warning"></i> ${deck.missing.length} card${deck.missing.length === 1 ? '' : 's'} not found on this server: ${escapeHtml(deck.missing.slice(0, 10).join(', '))}${deck.missing.length > 10 ? '…' : ''}. They'll be left out.</p>` : ''}
       <div class="imp-deck-list">${list}</div>
+      ${showOwnership ? `
+        <div class="precon-ownership">
+          <span class="precon-ownership-label">Deck cards</span>
+          <div id="imp-precon-ownership" class="seg" role="radiogroup" aria-label="Precon card ownership">
+            <button type="button" class="seg-btn active" data-ownership="default" role="radio" aria-checked="true">From collection</button>
+            <button type="button" class="seg-btn" data-ownership="owned" role="radio" aria-checked="false">I own this deck</button>
+            <button type="button" class="seg-btn" data-ownership="proxy" role="radio" aria-checked="false">Proxied deck</button>
+          </div>
+          <p id="imp-precon-ownership-hint" class="imp-muted">${escapeHtml(PRECON_OWNERSHIP_HINTS.default)}</p>
+        </div>` : ''}
       <div class="btn-row"><span class="spacer"></span><button id="imp-deck-create" class="btn btn-primary"><i class="ph ph-plus"></i> Create deck</button></div>
     </div>`;
+
+  if (showOwnership) {
+    const hintEl = out.querySelector('#imp-precon-ownership-hint');
+    out.querySelectorAll('#imp-precon-ownership [data-ownership]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ownershipMode = btn.dataset.ownership;
+        out.querySelectorAll('#imp-precon-ownership [data-ownership]').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-checked', active);
+        });
+        if (hintEl) hintEl.textContent = PRECON_OWNERSHIP_HINTS[ownershipMode] || '';
+      });
+    });
+  }
+
   document.getElementById('imp-deck-create').addEventListener('click', async (e) => {
     const createBtn = e.currentTarget;
     createBtn.disabled = true;
@@ -420,8 +455,14 @@ function renderDeckPreview(out, deck, onCreate) {
       const result = await onCreate({
         name: document.getElementById('imp-deck-name').value.trim() || undefined,
         format: document.getElementById('imp-deck-format').value,
+        ...(showOwnership ? { ownershipMode } : {}),
       });
-      showToast(`Imported ${result.imported} cards${result.notFound ? ` (${result.notFound} not found)` : ''}`, 'success');
+      const details = [
+        result.addedToInventory ? `${result.addedToInventory} added to inventory` : '',
+        result.proxied ? `${result.proxied} marked as proxies` : '',
+        result.notFound ? `${result.notFound} not found` : '',
+      ].filter(Boolean);
+      showToast(`Imported ${result.imported} cards${details.length ? ` (${details.join(', ')})` : ''}`, 'success');
       window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${result.deck.id}` } }));
     } catch (error) {
       showToast(error.message, 'error', 6000);
@@ -448,7 +489,7 @@ function renderDeckStart(prefill = '') {
         <div class="btn-row"><span class="spacer"></span><button id="imp-deck-resolve" class="btn btn-primary"><i class="ph ph-magnifying-glass"></i> Preview</button></div>
       </div>
       <div id="imp-deck-precon-panel" class="hidden">
-        <p class="imp-muted">Choose any official Commander precon from Westly/CommanderPrecons to load its decklist.</p>
+        <p class="imp-muted">Choose any official Commander precon from MTGJSON to load its decklist.</p>
         <div id="imp-deck-precon-picker"></div>
       </div>
       <div id="imp-deck-result"></div>

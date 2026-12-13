@@ -430,10 +430,10 @@ class ApiClient {
     return this.request(`/decks/${deckId}/price`);
   }
 
-  async importDeck(name, format, deckList) {
+  async importDeck(name, format, deckList, { ownershipMode } = {}) {
     return this.request('/decks/import', {
       method: 'POST',
-      body: JSON.stringify({ name, format, deckList }),
+      body: JSON.stringify({ name, format, deckList, ...(ownershipMode ? { ownershipMode } : {}) }),
     });
   }
 
@@ -795,6 +795,21 @@ class ApiClient {
 
   async importDeckSource(source, { name, format } = {}) {
     return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
+  }
+
+  async getCommanderPrecons({ refresh = false } = {}) {
+    return this.request(`/import/precons${refresh ? '?refresh=1' : ''}`);
+  }
+
+  async resolveCommanderPrecon(file) {
+    return this.request('/import/precons/resolve', { method: 'POST', body: JSON.stringify({ file }) });
+  }
+
+  async importCommanderPrecon(file, { name, format, ownershipMode } = {}) {
+    return this.request('/import/precons/import', {
+      method: 'POST',
+      body: JSON.stringify({ file, name, format, ...(ownershipMode ? { ownershipMode } : {}) }),
+    });
   }
 
   // ---- Deck history and play logs ----

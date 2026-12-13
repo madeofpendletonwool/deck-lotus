@@ -1760,12 +1760,84 @@
 
             <!-- Import Deck Modal -->
             <div id="import-deck-modal" class="modal hidden">
-                <div class="modal-content">
+                <div class="modal-content modal-lg">
                     <span class="modal-close" id="import-modal-close"
                         >&times;</span
                     >
-                    <h2 style="margin-bottom: 1.5rem">Import Deck</h2>
+                    <h2 style="margin-bottom: 1rem">Import Deck</h2>
+                    <div
+                        id="import-modal-mode"
+                        class="seg import-modal-mode"
+                        role="tablist"
+                        aria-label="Import source"
+                    >
+                        <button
+                            type="button"
+                            class="seg-btn active"
+                            data-import-mode="list"
+                            role="tab"
+                            aria-selected="true"
+                        >
+                            Deck list
+                        </button>
+                        <button
+                            type="button"
+                            class="seg-btn"
+                            data-import-mode="precon"
+                            role="tab"
+                            aria-selected="false"
+                        >
+                            Commander Precon
+                        </button>
+                    </div>
                     <form id="import-deck-form">
+                        <div id="import-precon-section" class="form-group hidden">
+                            <label>Commander Precon</label>
+                            <div id="import-precon-picker"></div>
+                            <div
+                                id="import-precon-status"
+                                class="precon-status hidden"
+                                aria-live="polite"
+                            ></div>
+                            <div class="precon-ownership">
+                                <span class="precon-ownership-label">Deck cards</span>
+                                <div
+                                    id="import-precon-ownership"
+                                    class="seg"
+                                    role="radiogroup"
+                                    aria-label="Precon card ownership"
+                                >
+                                    <button
+                                        type="button"
+                                        class="seg-btn active"
+                                        data-ownership="default"
+                                        role="radio"
+                                        aria-checked="true"
+                                    >
+                                        From collection
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="seg-btn"
+                                        data-ownership="owned"
+                                        role="radio"
+                                        aria-checked="false"
+                                    >
+                                        I own this deck
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="seg-btn"
+                                        data-ownership="proxy"
+                                        role="radio"
+                                        aria-checked="false"
+                                    >
+                                        Proxied deck
+                                    </button>
+                                </div>
+                                <p id="import-precon-ownership-hint" class="imp-muted"></p>
+                            </div>
+                        </div>
                         <div class="form-group">
                             <label for="import-deck-name">Deck Name</label>
                             <input type="text" id="import-deck-name" required />
@@ -1779,6 +1851,7 @@
                         <div class="form-group">
                             <label for="import-deck-list">Deck List</label>
                             <p
+                                id="import-deck-list-hint"
                                 style="
                                     font-size: 0.875rem;
                                     color: var(--text-secondary);
@@ -1790,7 +1863,7 @@
                             </p>
                             <textarea
                                 id="import-deck-list"
-                                rows="15"
+                                rows="12"
                                 placeholder="Paste your deck list here...&#10;&#10;Examples:&#10;1 Lightning Bolt&#10;4 Counterspell [DMR]&#10;1 Black Lotus (LEA) 4 *F*"
                                 required
                                 style="
@@ -1802,6 +1875,7 @@
                         <div style="display: flex; gap: 0.5rem">
                             <button
                                 type="submit"
+                                id="import-deck-submit"
                                 class="btn btn-primary"
                                 style="flex: 1"
                             >

@@ -43,6 +43,7 @@ import {
   deletePhoto,
 } from '../services/cubeEventService.js';
 import { parseDeckList, importDeck } from '../services/importService.js';
+import { parseOwnershipMode } from '../utils/precons.js';
 import {
   analyzeDeckPrintings,
   analyzeSpecificSet,
@@ -267,10 +268,17 @@ router.delete('/:id/cards/:cardId', authenticate, (req, res, next) => {
  */
 router.post('/import', authenticate, (req, res, next) => {
   try {
-    const { name, format, deckList } = req.body;
+    const { name, format, deckList, ownershipMode } = req.body;
 
     if (!name || !deckList) {
       return res.status(400).json({ error: 'Name and deck list are required' });
+    }
+
+    let mode = 'default';
+    try {
+      mode = parseOwnershipMode(ownershipMode);
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
     }
 
     // Parse deck list
@@ -281,7 +289,7 @@ router.post('/import', authenticate, (req, res, next) => {
     }
 
     // Import deck
-    const result = importDeck(req.user.id, name, format, cardList);
+    const result = importDeck(req.user.id, name, format, cardList, { ownershipMode: mode });
 
     // Return the created deck
     const deck = getDeckById(result.deckId, req.user.id);
@@ -291,6 +299,8 @@ router.post('/import', authenticate, (req, res, next) => {
       imported: result.imported,
       notFound: result.notFound,
       missing: result.missing,
+      addedToInventory: result.addedToInventory,
+      proxied: result.proxied,
       message: `Successfully imported ${result.imported} cards${result.notFound > 0 ? ` (${result.notFound} not found)` : ''}`
     });
   } catch (error) {

@@ -797,6 +797,18 @@ class ApiClient {
     return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
   }
 
+  async getCommanderPrecons({ refresh = false } = {}) {
+    return this.request(`/import/precons${refresh ? '?refresh=1' : ''}`);
+  }
+
+  async resolveCommanderPrecon(file) {
+    return this.request('/import/precons/resolve', { method: 'POST', body: JSON.stringify({ file }) });
+  }
+
+  async importCommanderPrecon(file, { name, format } = {}) {
+    return this.request('/import/precons/import', { method: 'POST', body: JSON.stringify({ file, name, format }) });
+  }
+
   // ---- Deck history and play logs ----
 
   async renameDeckVersion(deckId, versionId, name) {

@@ -4,6 +4,7 @@ import {
   startPreview, getJob, getJobRows, commitImport, COLLECTION_FORMATS,
 } from '../services/collectionImportService.js';
 import { resolveDeckSource } from '../services/deckSourceService.js';
+import { listCommanderPrecons, fetchCommanderPrecon } from '../services/preconService.js';
 import { findCard, importDeck } from '../services/importService.js';
 import { getDeckById } from '../services/deckService.js';
 import { FORMATS } from '../../shared/formats.js';
@@ -63,6 +64,44 @@ router.post('/deck', authenticate, handle(async (req) => {
   const deck = await resolveDeckSource(req.body?.source);
   const name = String(req.body?.name || deck.name || 'Imported deck').slice(0, 200);
   const format = req.body?.format !== undefined && req.body.format !== null ? String(req.body.format) : (deck.format || '');
+  const result = importDeck(req.user.id, name, format, deck.cards);
+  return {
+    deck: getDeckById(result.deckId, req.user.id),
+    source: deck.source,
+    imported: result.imported,
+    notFound: result.notFound,
+    missing: result.missing,
+    warnings: deck.warnings,
+  };
+}, 201));
+
+/**
+ * GET /api/import/precons
+ * List all available Commander precons from https://github.com/Westly/CommanderPrecons.
+ */
+router.get('/precons', authenticate, handle((req) => listCommanderPrecons({ refresh: req.query.refresh === '1' })));
+
+/**
+ * POST /api/import/precons/resolve  { file }
+ * Download and parse a Commander precon decklist without saving it.
+ */
+router.post('/precons/resolve', authenticate, handle(async (req) => {
+  const deck = await fetchCommanderPrecon(req.body?.file);
+  const missing = [];
+  for (const c of deck.cards) {
+    if (!findCard(c.name, c.setCode, c.collectorNumber) && missing.length < 100) missing.push(c.name);
+  }
+  return { ...deck, missing, formatLabel: FORMATS.find((f) => f.id === deck.format)?.label || null };
+}));
+
+/**
+ * POST /api/import/precons/import  { file, name?, format? }
+ * Download a Commander precon and save it as a new deck.
+ */
+router.post('/precons/import', authenticate, handle(async (req) => {
+  const deck = await fetchCommanderPrecon(req.body?.file);
+  const name = String(req.body?.name || deck.name || 'Commander Precon').slice(0, 200);
+  const format = req.body?.format !== undefined && req.body.format !== null ? String(req.body.format) : (deck.format || 'commander');
   const result = importDeck(req.user.id, name, format, deck.cards);
   return {
     deck: getDeckById(result.deckId, req.user.id),

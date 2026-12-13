@@ -118,13 +118,41 @@ const MOXFIELD_BOARDS = {
   signatureSpells: { boardType: 'mainboard' },
 };
 
-/** A Moxfield v3 deck (API JSON) as { name, format, cards }. Boards Deck Lotus lacks are left out. */
+const MOXFIELD_V2_BOARD_KEYS = [
+  'mainboard',
+  'commanders',
+  'companions',
+  'sideboard',
+  'maybeboard',
+  'signatureSpells',
+  'attractions',
+  'stickers',
+  'contraptions',
+  'planes',
+  'schemes',
+];
+
+const MOXFIELD_FORMAT_ALIASES = {
+  commanderPrecons: 'commander',
+};
+
+/**
+ * A Moxfield deck (v3 API JSON with `boards`, or v2 JSON with top-level `mainboard`/`commanders`/...)
+ * as { name, format, cards, skippedBoards }. Boards Deck Lotus lacks are left out.
+ */
 export function moxfieldToDeck(json) {
   const cards = [];
   const skipped = [];
-  for (const [boardName, board] of Object.entries(json?.boards || {})) {
+  const hasV3Boards = json?.boards && typeof json.boards === 'object';
+  const boardEntries = hasV3Boards
+    ? Object.entries(json.boards).map(([name, board]) => [name, board?.cards])
+    : MOXFIELD_V2_BOARD_KEYS
+        .filter((name) => json?.[name] && typeof json[name] === 'object' && !Array.isArray(json[name]))
+        .map((name) => [name, json[name]]);
+
+  for (const [boardName, cardMap] of boardEntries) {
     const target = MOXFIELD_BOARDS[boardName];
-    const entries = Object.values(board?.cards || {});
+    const entries = Object.values(cardMap || {});
     if (!target) {
       if (entries.length) skipped.push(boardName);
       continue;
@@ -145,7 +173,8 @@ export function moxfieldToDeck(json) {
       });
     }
   }
-  const format = FORMAT_IDS.has(json?.format) ? json.format : null;
+  const rawFormat = MOXFIELD_FORMAT_ALIASES[json?.format] || json?.format;
+  const format = FORMAT_IDS.has(rawFormat) ? rawFormat : null;
   return { name: json?.name || null, format, cards, skippedBoards: skipped };
 }
 

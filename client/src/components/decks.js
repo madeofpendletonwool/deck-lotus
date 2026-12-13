@@ -5,6 +5,7 @@ import { formatLabel, isCubeFormat, CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } fro
 import { filterDecks, formatsInUse, DECK_SORTS } from '../utils/deckList.js';
 import { bracketTag } from './deckBracket.js';
 import { BRACKETS } from '../../../shared/brackets.js';
+import { mountPreconPicker } from './preconPicker.js';
 
 let decks = [];
 let kindFilter = 'all';
@@ -353,11 +354,99 @@ function openDeckBuilder(deckId) {
   window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${deckId}` } }));
 }
 
+let importPreconPicker = null;
+let preconRequestSeq = 0;
+
+function setImportModalMode(mode) {
+  const modeWrap = document.getElementById('import-modal-mode');
+  const preconSection = document.getElementById('import-precon-section');
+  const listHint = document.getElementById('import-deck-list-hint');
+  modeWrap?.querySelectorAll('[data-import-mode]').forEach((btn) => {
+    const active = btn.dataset.importMode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active);
+  });
+  preconSection?.classList.toggle('hidden', mode !== 'precon');
+  if (listHint) {
+    listHint.textContent = mode === 'precon'
+      ? 'Select a Commander Precon above to load its decklist here. You can still edit the name or cards before importing.'
+      : 'Supports Moxfield, Arena, MTGO, plain text, and CSV (including CubeCobra cube exports, with tags and color categories)';
+  }
+  if (mode === 'precon') {
+    importPreconPicker?.ensureLoaded();
+  }
+}
+
+function renderPreconStatus(el, html, kind = '') {
+  if (!el) return;
+  if (!html) {
+    el.innerHTML = '';
+    el.className = 'precon-status hidden';
+    return;
+  }
+  el.innerHTML = html;
+  el.className = `precon-status${kind ? ` is-${kind}` : ''}`;
+}
+
 function showImportModal() {
   const modal = document.getElementById('import-deck-modal');
+  const statusEl = document.getElementById('import-precon-status');
+  const submitBtn = document.getElementById('import-deck-submit');
   modal.classList.remove('hidden');
 
-  // Clear form
+  if (!importPreconPicker) {
+    const pickerHost = document.getElementById('import-precon-picker');
+    if (pickerHost) {
+      importPreconPicker = mountPreconPicker(pickerHost, {
+        async onSelect(precon) {
+          const reqId = ++preconRequestSeq;
+          importPreconPicker.setLoading(precon.file);
+          if (submitBtn) submitBtn.disabled = true;
+          renderPreconStatus(statusEl, `<i class="ph ph-spinner"></i> Loading <strong>${escapeHtml(precon.name)}</strong>…`);
+          try {
+            const deck = await api.resolveCommanderPrecon(precon.file);
+            if (reqId !== preconRequestSeq) return;
+            document.getElementById('import-deck-name').value = deck.name || precon.name;
+            document.getElementById('import-deck-format').value = deck.format || 'commander';
+            document.getElementById('import-deck-list').value = deck.deckList || '';
+            const countParts = [
+              deck.counts?.commander ? `${deck.counts.commander} Commander` : '',
+              deck.counts?.mainboard ? `${deck.counts.mainboard} Main` : '',
+              deck.counts?.sideboard ? `${deck.counts.sideboard} Sideboard` : '',
+            ].filter(Boolean).join(', ');
+            const missingNote = deck.missing?.length
+              ? ` <span class="precon-status-warn">· ${deck.missing.length} card${deck.missing.length === 1 ? '' : 's'} not in local database</span>`
+              : '';
+            renderPreconStatus(
+              statusEl,
+              `<i class="ph ph-check-circle"></i> Loaded <strong>${escapeHtml(deck.name)}</strong>${countParts ? ` (${escapeHtml(countParts)})` : ''}${missingNote}`,
+              'ready',
+            );
+          } catch (error) {
+            if (reqId !== preconRequestSeq) return;
+            renderPreconStatus(statusEl, `<i class="ph ph-warning"></i> ${escapeHtml(error.message)}`, 'error');
+            showToast('Failed to load precon: ' + error.message, 'error');
+          } finally {
+            if (reqId === preconRequestSeq) {
+              importPreconPicker.setLoading(null);
+              if (submitBtn) submitBtn.disabled = false;
+            }
+          }
+        },
+      });
+    }
+
+    document.querySelectorAll('#import-modal-mode [data-import-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => setImportModalMode(btn.dataset.importMode));
+    });
+  }
+
+  // Clear form & reset mode
+  preconRequestSeq++;
+  importPreconPicker?.resetSelection();
+  renderPreconStatus(statusEl, '');
+  if (submitBtn) submitBtn.disabled = false;
+  setImportModalMode('list');
   document.getElementById('import-deck-name').value = '';
   document.getElementById('import-deck-format').value = '';
   document.getElementById('import-deck-list').value = '';

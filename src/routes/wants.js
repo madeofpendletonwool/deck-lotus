@@ -53,12 +53,13 @@ router.post('/', authenticate, (req, res, next) => {
  */
 router.patch('/:id', authenticate, (req, res, next) => {
   try {
+    const b = req.body || {};
     const want = updateWant(req.user.id, parseInt(req.params.id, 10), {
-      quantity: req.body.quantity,
-      targetPrice: req.body.target_price,
-      source: req.body.source,
-      notes: req.body.notes,
-      printingId: req.body.printing_id,
+      quantity: b.quantity,
+      targetPrice: b.target_price,
+      source: b.source,
+      notes: b.notes,
+      printingId: b.printing_id,
     });
     res.json(want);
   } catch (err) {
@@ -73,10 +74,11 @@ router.patch('/:id', authenticate, (req, res, next) => {
  */
 router.post('/:id/transition', authenticate, (req, res, next) => {
   try {
-    const result = transitionWant(req.user.id, parseInt(req.params.id, 10), req.body.status, {
-      printingId: req.body.printing_id ?? null,
-      quantity: req.body.quantity ?? null,
-      finish: req.body.finish ?? 'nonfoil',
+    const b = req.body || {};
+    const result = transitionWant(req.user.id, parseInt(req.params.id, 10), b.status, {
+      printingId: b.printing_id ?? null,
+      quantity: b.quantity ?? null,
+      finish: b.finish ?? 'nonfoil',
     });
     res.json(result);
   } catch (err) {

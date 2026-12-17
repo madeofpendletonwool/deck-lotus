@@ -126,8 +126,14 @@ async function checkWatch(watch) {
     if (watch.sealed_uuid) {
       // Sealed products are judged from the Card Kingdom snapshot in sealed_prices (refreshed on
       // each MTGJSON sync), so no live store fetch and no API credentials needed.
-      const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal'`).get(watch.sealed_uuid);
+      const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal' AND provider = 'cardkingdom'`).get(watch.sealed_uuid);
       foundPrice = row?.p ?? null;
+      if (foundPrice === null) {
+        // The product or its price vanished (e.g. a catalog re-import dropped it) — stop watching
+        // so the alert doesn't stay active forever against nothing.
+        db.prepare(`UPDATE price_watches SET is_active = 0 WHERE id = ?`).run(watch.id);
+        return { id: watch.id, cardName: watch.card_name, foundPrice: null, notified: false };
+      }
     } else {
       const conditionArg = watch.condition === 'any' ? null : watch.condition;
       const result = await getLowestPrice(watch.card_name, conditionArg ?? 'nm', watch.scryfall_id || null);
@@ -220,8 +226,8 @@ export async function runPriceChecks() {
   for (const watch of watches) {
     const r = await checkWatch(watch);
     results.push(r);
-    // Be polite to the API — 1.5s between requests
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    // Be polite to the store API — but sealed watches read the local snapshot, so skip the delay.
+    if (!watch.sealed_uuid) await new Promise((resolve) => setTimeout(resolve, 1500));
   }
 
   // Expire watches whose deadline has passed

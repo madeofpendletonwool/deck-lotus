@@ -35,7 +35,7 @@ export function up(db) {
       created_at    TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at    TEXT NOT NULL DEFAULT (datetime('now')),
       CHECK ((kind = 'card'   AND card_id IS NOT NULL AND sealed_uuid IS NULL)
-          OR (kind = 'sealed' AND sealed_uuid IS NOT NULL AND card_id IS NULL))
+          OR (kind = 'sealed' AND sealed_uuid IS NOT NULL AND card_id IS NULL AND printing_id IS NULL))
     );
 
     CREATE UNIQUE INDEX IF NOT EXISTS uq_want_card

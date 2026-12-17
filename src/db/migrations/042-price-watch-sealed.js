@@ -6,6 +6,8 @@
  * TCGplayer/ManaPool credentials. card_name still holds the product name for display/alerts.
  */
 export function up(db) {
+  const cols = db.pragma(`table_info(price_watches)`).map((c) => c.name);
+  if (cols.includes('sealed_uuid')) { console.log('⊘ price_watches already has sealed_uuid'); return; }
   db.exec(`ALTER TABLE price_watches ADD COLUMN sealed_uuid TEXT;`);
   console.log('✓ Price watches can track sealed products');
 }

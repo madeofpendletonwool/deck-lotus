@@ -45,8 +45,8 @@ export async function add(cardId, opts = {}) {
 // Remove the WANTED rows for a card (the toggle is card-level but must not touch an ordered row).
 export async function removeByCard(cardId) {
   const rows = (wants || []).filter((w) => w.card_id === cardId && w.status === 'wanted');
-  await Promise.all(rows.map((r) => api.removeWant(r.id)));
-  if (wants) wants = wants.filter((w) => !(w.card_id === cardId && w.status === 'wanted'));
+  await Promise.allSettled(rows.map((r) => api.removeWant(r.id)));
+  await refresh();
   emit(cardId);
   return rows.length;
 }
@@ -62,8 +62,8 @@ export function isWantedSealed(uuid) { return (wants || []).some((w) => w.sealed
 export async function toggleSealed(uuid, opts = {}) {
   const existing = (wants || []).filter((w) => w.sealed_uuid === uuid && w.status === 'wanted');
   if (existing.length) {
-    await Promise.all(existing.map((r) => api.removeWant(r.id)));
-    if (wants) wants = wants.filter((w) => !(w.sealed_uuid === uuid && w.status === 'wanted'));
+    await Promise.allSettled(existing.map((r) => api.removeWant(r.id)));
+    await refresh();
     emit(null);
     return false;
   }

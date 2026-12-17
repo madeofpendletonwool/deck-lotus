@@ -308,7 +308,7 @@ function renderPipeline(status) {
   if (!wants.isLoaded()) { wants.ensureLoaded().then(() => render()); el.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>'; return; }
   let rows = wants.wantsByStatus(status);
   const q = query.trim().toLowerCase();
-  if (q) rows = rows.filter((w) => w.name.toLowerCase().includes(q));
+  if (q) rows = rows.filter((w) => (w.name || '').toLowerCase().includes(q));
   if (!rows.length) {
     el.innerHTML = status === 'wanted'
       ? '<div class="grid-message"><i class="ph ph-heart"></i><h3>No cards on your want list</h3><p>Tap the heart on any card, or the Want button in a card, to track what you\'re after.</p></div>'
@@ -324,7 +324,7 @@ function pipelineRowHtml(w, status) {
     ? (w.category || (dp.set_code ? dp.set_code.toUpperCase() : ''))
     : (dp.set_code ? `${dp.set_code.toUpperCase()}${dp.collector_number ? ` #${dp.collector_number}` : ''}` : '');
   const ownedNote = w.owned ? `<span class="shop-owned">have ${w.owned}</span>` : '';
-  const thumb = `<button type="button" class="shop-thumb" data-action="detail" data-card="${w.card_id}" aria-label="Show ${esc(w.name)}">${dp.image_url ? `<img src="${esc(small(dp.image_url))}" alt="" loading="lazy">` : ''}</button>`;
+  const thumb = `<button type="button" class="shop-thumb" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}" aria-label="Show ${esc(w.name)}">${dp.image_url ? `<img src="${esc(small(dp.image_url))}" alt="" loading="lazy">` : ''}</button>`;
   const nameLine = `<div class="shop-row-name"><span class="shop-name">${esc(w.name)}</span>${w.mana_cost ? `<span class="shop-cost">${formatMana(w.mana_cost)}</span>` : ''}</div>`;
   const priceCell = `<div class="shop-row-price">${dp.price != null ? `<strong>${money(dp.price)}</strong>` : '<span class="muted">—</span>'}${status === 'wanted' ? '' : (w.target_price != null ? `<small>target ${money(w.target_price)}</small>` : '')}</div>`;
 
@@ -344,14 +344,14 @@ function pipelineRowHtml(w, status) {
     const target = `<input type="number" class="shop-target-input" data-id="${w.id}" min="0" step="0.01" value="${w.target_price != null ? w.target_price : ''}" placeholder="target $" aria-label="Target price for ${esc(w.name)}">`;
     const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="order" data-id="${w.id}"><i class="ph ph-truck"></i> Order</button>
        <button type="button" class="btn btn-sm btn-ghost" data-action="unwant" data-id="${w.id}" aria-label="Remove from want list"><i class="ph ph-x"></i></button>`;
-    return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}">${nameLine}${subLine}</div>${stepper}<div class="shop-row-price">${priceCell.replace(/^<div class="shop-row-price">|<\/div>$/g, '')}${target}</div><div class="shop-row-actions">${actions}</div></div>`;
+    return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}">${nameLine}${subLine}</div>${stepper}<div class="shop-row-price">${priceCell.replace(/^<div class="shop-row-price">|<\/div>$/g, '')}${target}</div><div class="shop-row-actions">${actions}</div></div>`;
   }
 
   // ordered, not editing
   const qtyNote = w.quantity > 1 ? `<span class="shop-need">${w.quantity}×</span>` : '';
   const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="receive" data-id="${w.id}"><i class="ph ph-package-check"></i> Received</button>
        <button type="button" class="btn btn-sm btn-ghost" data-action="unorder" data-id="${w.id}" aria-label="Back to want list"><i class="ph ph-arrow-u-up-left"></i></button>`;
-  return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}">${nameLine}${subLine}</div>${priceCell}${qtyNote ? `<span class="shop-need">${w.quantity}×</span>` : ''}<div class="shop-row-actions">${actions}</div></div>`;
+  return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}">${nameLine}${subLine}</div>${priceCell}${qtyNote ? `<span class="shop-need">${w.quantity}×</span>` : ''}<div class="shop-row-actions">${actions}</div></div>`;
 }
 
 // Inline editor for confirming receipt: adjust the printing / finish / quantity that actually
@@ -401,7 +401,7 @@ async function bumpQty(id, delta) {
 }
 
 async function openReceiveEditor(id, cardId) {
-  if (!cardPrintings.has(cardId)) {
+  if (Number.isFinite(cardId) && !cardPrintings.has(cardId)) {
     try {
       const res = await api.getCard(cardId);
       cardPrintings.set(cardId, (res.card && res.card.printings) || res.printings || []);
@@ -418,7 +418,11 @@ async function onPipelineClick(target, action) {
   const row = target.closest('.pipeline-row');
   const cardId = row ? Number(row.dataset.card) : null;
   try {
-    if (action === 'detail') { if (cardId) showCardDetail(cardId); return; }
+    if (action === 'detail') {
+      if (Number.isFinite(cardId) && cardId) showCardDetail(cardId);
+      else if (target.dataset.sealed) window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/sealed' } }));
+      return;
+    }
     if (action === 'want-qty-inc') { await bumpQty(id, 1); return; }
     if (action === 'want-qty-dec') { await bumpQty(id, -1); return; }
     if (action === 'order') { await wants.transition(id, 'ordered'); showToast('Marked ordered — it\'s in your incoming pile', 'success'); return; }

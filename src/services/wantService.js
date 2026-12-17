@@ -66,7 +66,7 @@ const SEALED_SELECT = `
               THEN 'https://tcgplayer-cdn.tcgplayer.com/product/' || sp.tcgplayer_product_id || '_200w.jpg'
               ELSE NULL END AS image_url,
          (SELECT MIN(p.price) FROM sealed_prices p
-            WHERE p.sealed_uuid = w.sealed_uuid AND p.price_type = 'normal') AS price,
+            WHERE p.sealed_uuid = w.sealed_uuid AND p.price_type = 'normal' AND p.provider = 'cardkingdom') AS price,
          (SELECT COALESCE(SUM(os.quantity), 0) FROM owned_sealed os
             WHERE os.user_id = w.user_id AND os.sealed_uuid = w.sealed_uuid) AS owned
   FROM want_list w
@@ -273,17 +273,18 @@ export function transitionWant(userId, id, toStatus, { printingId = null, quanti
     return { id, status: 'wanted', failed: true };
   }
 
-  // received: add the item to the collection and drop the row atomically, then remove the watch.
+  // received: add the item to the collection and drop the row + its watch in one transaction.
   const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : want.quantity;
+  const dropWatch = `DELETE FROM price_watches WHERE id = ? AND user_id = ?`;
   if (want.kind === 'sealed') {
     db.transaction(() => {
       addOwnedSealed(userId, { uuid: want.sealed_uuid, quantity: qty });
       db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+      if (want.watch_id) db.run(dropWatch, [want.watch_id, userId]);
     });
-    if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ } }
     return { id, status: 'received', added: qty, kind: 'sealed' };
   }
-  // card: validate the printing, add copies and drop the row atomically, then remove the watch.
+  // card: validate the printing, add copies and drop the row + watch atomically.
   if (printingId != null && !printingBelongsToCard(printingId, want.card_id)) throw badRequest('That printing is not of this card');
   const addPrintingId = printingId || want.printing_id || defaultPrintingId(want.card_id);
   if (!addPrintingId) throw notFound('No printing available to add for this card');
@@ -291,8 +292,8 @@ export function transitionWant(userId, id, toStatus, { printingId = null, quanti
   db.transaction(() => {
     addOwnedCopies(userId, { id: addPrintingId }, fin, qty);
     db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+    if (want.watch_id) db.run(dropWatch, [want.watch_id, userId]);
   });
-  if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* best effort; watch is a bonus */ } }
   return { id, status: 'received', added: qty, printing_id: addPrintingId, finish: fin };
 }
 
@@ -319,7 +320,7 @@ function syncWatchForTarget(userId, want) {
   if (want.target_price != null && !want.watch_id) { linkWatch(want); return; }
   if (want.target_price == null && want.watch_id) {
     try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ }
-    db.run(`UPDATE want_list SET watch_id = NULL WHERE id = ?`, [want.id]);
+    db.run(`UPDATE want_list SET watch_id = NULL WHERE id = ? AND user_id = ?`, [want.id, userId]);
     return;
   }
   if (want.target_price != null && want.watch_id) {
@@ -348,7 +349,7 @@ function linkWatch(want) {
       imageUrl: printing?.image_url || null,
       notes: 'Want list',
     });
-    db.run(`UPDATE want_list SET watch_id = ? WHERE id = ?`, [watch.id, want.id]);
+    db.run(`UPDATE want_list SET watch_id = ? WHERE id = ? AND user_id = ?`, [watch.id, want.id, want.user_id]);
     // A want that is already ordered should not start alerting again.
     if (want.status && want.status !== 'wanted') { try { updateWatch(want.user_id, watch.id, { isActive: false }); } catch { /* ignore */ } }
   } catch (e) {

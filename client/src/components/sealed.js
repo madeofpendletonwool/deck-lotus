@@ -423,6 +423,7 @@ function lotDialog(product, lot = null) {
       <div class="modal-footer">
         ${lot ? '<button type="button" class="btn btn-ghost btn-danger-text" data-act="delete"><i class="ph ph-trash"></i> Remove</button>' : ''}
         <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        ${lot ? '' : '<button type="button" class="btn btn-secondary" data-act="order"><i class="ph ph-truck"></i> Add to ordered</button>'}
         <button type="submit" class="btn btn-primary">${lot ? 'Save' : 'Add to sealed'}</button>
       </div>
     </form>`);
@@ -444,6 +445,18 @@ function lotDialog(product, lot = null) {
       showToast(lot ? 'Saved' : `Added ${product.name}`);
       close();
       await refreshAfterChange();
+      if (state.product?.product.uuid === product.uuid) openProduct(product.uuid);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+  el.querySelector('[data-act="order"]')?.addEventListener('click', async () => {
+    const f = Object.fromEntries(new FormData(form));
+    const quantity = Math.max(1, Number(f.quantity) || 1);
+    try {
+      await wants.addSealedOrdered(product.uuid, { quantity });
+      showToast(`Added ${product.name} to your incoming pile`);
+      close();
       if (state.product?.product.uuid === product.uuid) openProduct(product.uuid);
     } catch (err) {
       showToast(err.message, 'error');

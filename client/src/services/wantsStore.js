@@ -87,6 +87,13 @@ export async function toggleSealedOrdered(uuid, opts = {}) {
   emit(null);
   return true;
 }
+// Always add/set a sealed product as ordered (no toggle) — used by the add-lot dialog's
+// "Add to ordered" button, where re-adding just updates the quantity rather than removing it.
+export async function addSealedOrdered(uuid, opts = {}) {
+  await api.addWant(null, { sealed_uuid: uuid, status: 'ordered', ...opts });
+  await refresh();
+  emit(null);
+}
 
 // After an ordered/received transition, refetch so status changes and removals are reflected.
 export async function transition(id, status, opts = {}) {

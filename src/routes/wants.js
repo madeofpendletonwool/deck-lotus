@@ -32,13 +32,15 @@ router.get('/', authenticate, (req, res, next) => {
  */
 router.post('/', authenticate, (req, res, next) => {
   try {
+    const b = req.body || {};
     const want = addWant(req.user.id, {
-      cardId: req.body.card_id,
-      printingId: req.body.printing_id ?? null,
-      quantity: req.body.quantity ?? 1,
-      targetPrice: req.body.target_price ?? null,
-      source: req.body.source ?? null,
-      notes: req.body.notes ?? null,
+      cardId: b.card_id ?? null,
+      sealedUuid: b.sealed_uuid ?? null,
+      printingId: b.printing_id ?? null,
+      quantity: b.quantity ?? 1,
+      targetPrice: b.target_price ?? null,
+      source: b.source ?? null,
+      notes: b.notes ?? null,
     });
     res.status(201).json(want);
   } catch (err) {

@@ -320,7 +320,9 @@ function renderPipeline(status) {
 
 function pipelineRowHtml(w, status) {
   const dp = w.display_printing || {};
-  const set = dp.set_code ? `${dp.set_code.toUpperCase()}${dp.collector_number ? ` #${dp.collector_number}` : ''}` : '';
+  const set = w.kind === 'sealed'
+    ? (w.category || (dp.set_code ? dp.set_code.toUpperCase() : ''))
+    : (dp.set_code ? `${dp.set_code.toUpperCase()}${dp.collector_number ? ` #${dp.collector_number}` : ''}` : '');
   const ownedNote = w.owned ? `<span class="shop-owned">have ${w.owned}</span>` : '';
   const thumb = `<button type="button" class="shop-thumb" data-action="detail" data-card="${w.card_id}" aria-label="Show ${esc(w.name)}">${dp.image_url ? `<img src="${esc(small(dp.image_url))}" alt="" loading="lazy">` : ''}</button>`;
   const nameLine = `<div class="shop-row-name"><span class="shop-name">${esc(w.name)}</span>${w.mana_cost ? `<span class="shop-cost">${formatMana(w.mana_cost)}</span>` : ''}</div>`;
@@ -355,28 +357,30 @@ function pipelineRowHtml(w, status) {
 // Inline editor for confirming receipt: adjust the printing / finish / quantity that actually
 // arrived, or mark the order failed (a fake) to send it back to the want list.
 function receiveEditorHtml(w, thumb, nameLine) {
-  const ps = cardPrintings.get(w.card_id) || [];
+  const isSealed = w.kind === 'sealed';
+  const ps = isSealed ? [] : (cardPrintings.get(w.card_id) || []);
   const defId = w.printing_id || (w.display_printing && w.display_printing.id) || (ps[0] && ps[0].id) || null;
   const opts = ps.map((p) => {
     const price = p.price_normal ?? p.price_foil ?? p.price_etched;
     const label = `${(p.set_code || '?').toUpperCase()} #${p.collector_number || '?'} · ${p.rarity || ''}${price != null ? ` · ${money(price)}` : ''}`;
     return `<option value="${p.id}" ${p.id === defId ? 'selected' : ''}>${esc(label)}</option>`;
   }).join('');
-  const printingField = ps.length > 1
+  const printingField = isSealed ? '' : (ps.length > 1
     ? `<label class="rcv-field">Printing<select class="rcv-printing">${opts}</select></label>`
-    : `<span class="rcv-static">${esc(((ps[0] && ps[0].set_code) || '').toUpperCase())}${ps[0] ? ` #${esc(ps[0].collector_number || '')}` : ''}</span>`;
+    : `<span class="rcv-static">${esc(((ps[0] && ps[0].set_code) || '').toUpperCase())}${ps[0] ? ` #${esc(ps[0].collector_number || '')}` : ''}</span>`);
   const finish = (w.display_printing && w.display_printing.finish) || 'nonfoil';
-  return `<div class="shop-row pipeline-row is-editing" data-card="${w.card_id}" data-id="${w.id}">
+  const finishField = isSealed ? '' : `<label class="rcv-field">Finish<select class="rcv-finish">
+            <option value="nonfoil"${finish === 'nonfoil' ? ' selected' : ''}>Non-foil</option>
+            <option value="foil"${finish === 'foil' ? ' selected' : ''}>Foil</option>
+            <option value="etched"${finish === 'etched' ? ' selected' : ''}>Etched</option>
+          </select></label>`;
+  return `<div class="shop-row pipeline-row is-editing" data-card="${w.card_id || ''}" data-id="${w.id}">
       ${thumb}
       <div class="shop-row-main">
         ${nameLine}
         <div class="cd-receive-fields">
           ${printingField}
-          <label class="rcv-field">Finish<select class="rcv-finish">
-            <option value="nonfoil"${finish === 'nonfoil' ? ' selected' : ''}>Non-foil</option>
-            <option value="foil"${finish === 'foil' ? ' selected' : ''}>Foil</option>
-            <option value="etched"${finish === 'etched' ? ' selected' : ''}>Etched</option>
-          </select></label>
+          ${finishField}
           <label class="rcv-field">Qty<input type="number" class="rcv-qty" min="1" value="${w.quantity}"></label>
         </div>
       </div>
@@ -425,8 +429,9 @@ async function onPipelineClick(target, action) {
     if (action === 'receive-failed') { receivingId = null; await wants.transition(id, 'failed'); showToast('Marked failed — back on your want list', 'success'); return; }
     if (action === 'receive-confirm') {
       const sel = row.querySelector('.rcv-printing');
-      const finish = row.querySelector('.rcv-finish').value;
-      const quantity = Number(row.querySelector('.rcv-qty').value) || 1;
+      const finish = row.querySelector('.rcv-finish')?.value || 'nonfoil';
+      const qtyEl = row.querySelector('.rcv-qty');
+      const quantity = qtyEl ? (Number(qtyEl.value) || 1) : null;
       const r = await wants.transition(id, 'received', { printingId: sel ? Number(sel.value) : null, finish, quantity });
       receivingId = null;
       stale = true; // owned count changed; the deck-needs list should refetch next time it shows

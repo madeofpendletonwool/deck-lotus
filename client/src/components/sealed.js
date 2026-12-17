@@ -5,6 +5,7 @@ import sealedApi from '../services/sealedApi.js';
 import { showToast, confirmDialog, debounce } from '../utils/ui.js';
 import { showCardDetail } from './cardDetail.js';
 import { PRODUCT_KINDS, categoryLabel, subtypeLabel, lotGain } from '../../../shared/sealed.js';
+import * as wants from '../services/wantsStore.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = (v) => (v == null ? '—' : `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -589,10 +590,11 @@ async function openProduct(uuid) {
       }
     });
   }
+  await wants.ensureLoaded().catch(() => {});
   renderProduct(drawer.el.querySelector('.sealed-detail'), data);
 }
 
-function onDetailClick(e) {
+async function onDetailClick(e) {
   const card = e.target.closest('[data-card]');
   if (card) {
     showCardDetail(Number(card.dataset.card));
@@ -604,6 +606,11 @@ function onDetailClick(e) {
     return;
   }
   const p = state.product;
+  if (e.target.closest('[data-act="want"]')) {
+    try { await wants.toggleSealed(p.product.uuid); renderProduct(e.target.closest('.sealed-detail'), p); }
+    catch (err) { showToast(err.message, 'error'); }
+    return;
+  }
   if (e.target.closest('[data-act="add"]')) lotDialog({ uuid: p.product.uuid, name: p.product.name, price: p.price });
   const open = e.target.closest('[data-open]');
   if (open) openDialog(p.lots.find((l) => l.id === Number(open.dataset.open)));
@@ -631,6 +638,7 @@ function renderProduct(el, data) {
           <label class="inv-select sealed-evmin"><span>Count cards worth at least</span><select data-ev-min>${[0, 0.5, 1, 2, 5].map((v) => `<option value="${v}" ${v === state.evMin ? 'selected' : ''}>${v ? money(v) : 'any price'}</option>`).join('')}</select></label></p>` : ''}
         ${ov.unknown?.length ? `<p class="muted sealed-hint">No data for: ${ov.unknown.map(esc).join(', ')}</p>` : ''}
         <div class="sealed-links">
+          <button type="button" class="btn btn-sm ${wants.isWantedSealed(pr.uuid) ? 'btn-secondary is-wanted' : 'btn-ghost'}" data-act="want"><i class="ph ${wants.isWantedSealed(pr.uuid) ? 'ph-fill ph-heart' : 'ph-heart'}"></i> ${wants.isWantedSealed(pr.uuid) ? 'Wanted' : 'Want'}</button>
           <button type="button" class="btn btn-primary btn-sm" data-act="add"><i class="ph ph-plus"></i> Add to my sealed</button>
           ${pr.tcgplayer_url ? `<a class="btn btn-ghost btn-sm" href="${esc(pr.tcgplayer_url)}" target="_blank" rel="noopener">TCGplayer <i class="ph ph-arrow-square-out"></i></a>` : ''}
         </div>

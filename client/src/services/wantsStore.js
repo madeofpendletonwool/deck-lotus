@@ -57,6 +57,22 @@ export async function toggle(cardId, opts = {}) {
   return true;
 }
 
+// Sealed-product wants (keyed by uuid).
+export function isWantedSealed(uuid) { return (wants || []).some((w) => w.sealed_uuid === uuid && w.status === 'wanted'); }
+export async function toggleSealed(uuid, opts = {}) {
+  const existing = (wants || []).filter((w) => w.sealed_uuid === uuid && w.status === 'wanted');
+  if (existing.length) {
+    await Promise.all(existing.map((r) => api.removeWant(r.id)));
+    if (wants) wants = wants.filter((w) => !(w.sealed_uuid === uuid && w.status === 'wanted'));
+    emit(null);
+    return false;
+  }
+  await api.addWant(null, { sealed_uuid: uuid, ...opts });
+  await refresh();
+  emit(null);
+  return true;
+}
+
 // After an ordered/received transition, refetch so status changes and removals are reflected.
 export async function transition(id, status, opts = {}) {
   const result = await api.transitionWant(id, status, opts);

@@ -13,6 +13,7 @@
 import db from '../db/connection.js';
 import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { addOwnedCopies } from './exchangeCommon.js';
+import { addOwned as addOwnedSealed } from './sealedService.js';
 import { createWatch, updateWatch, deleteWatch } from './priceMonitoringService.js';
 
 const STATUSES = ['wanted', 'ordered', 'received'];
@@ -38,7 +39,7 @@ function defaultPrintingsByCard(cardIds) {
 }
 
 const BASE_SELECT = `
-  SELECT w.id, w.user_id, w.card_id, w.printing_id, w.status, w.quantity, w.target_price,
+  SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price,
          w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
          c.name, c.mana_cost, c.cmc, c.colors, c.color_identity, c.type_line, c.layout,
          c.power, c.toughness,
@@ -54,51 +55,73 @@ const BASE_SELECT = `
   LEFT JOIN sets s ON s.code = p.set_code
 `;
 
+// Sealed wants: name + image + cheapest normal sealed price from the catalog; owned from owned_sealed.
+// Image mirrors sealedService's imageFor (a TCGplayer CDN url from the product id), so the Want tab
+// shows the same thumbnail as the Sealed page.
+const SEALED_SELECT = `
+  SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price,
+         w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
+         sp.name, sp.set_code, sp.category, sp.subtype, sp.release_date,
+         CASE WHEN sp.tcgplayer_product_id IS NOT NULL
+              THEN 'https://tcgplayer-cdn.tcgplayer.com/product/' || sp.tcgplayer_product_id || '_200w.jpg'
+              ELSE NULL END AS image_url,
+         (SELECT MIN(p.price) FROM sealed_prices p
+            WHERE p.sealed_uuid = w.sealed_uuid AND p.price_type = 'normal') AS price,
+         (SELECT COALESCE(SUM(os.quantity), 0) FROM owned_sealed os
+            WHERE os.user_id = w.user_id AND os.sealed_uuid = w.sealed_uuid) AS owned
+  FROM want_list w
+  LEFT JOIN sealed_products sp ON sp.uuid = w.sealed_uuid
+`;
+
+function mapCardWant(r, defaults) {
+  const d = r.linked_printing_id ? null : defaults.get(r.card_id);
+  return {
+    id: r.id, kind: 'card', card_id: r.card_id, sealed_uuid: null, printing_id: r.printing_id,
+    status: r.status, quantity: r.quantity, target_price: r.target_price, source: r.source, notes: r.notes,
+    ordered_at: r.ordered_at, received_at: r.received_at, watch_id: r.watch_id,
+    created_at: r.created_at, updated_at: r.updated_at,
+    name: r.name, mana_cost: r.mana_cost, cmc: r.cmc, colors: r.colors, color_identity: r.color_identity,
+    type_line: r.type_line, layout: r.layout, power: r.power, toughness: r.toughness, owned: r.owned,
+    // The printing shown/bought: the one picked, or the card's default when "any printing".
+    display_printing: r.linked_printing_id
+      ? { id: r.linked_printing_id, set_code: r.set_code, collector_number: r.collector_number, rarity: r.rarity, image_url: r.image_url, set_name: r.set_name, release_date: r.release_date, price: r.price }
+      : (d ? { id: d.id, set_code: d.set_code, collector_number: d.collector_number, rarity: d.rarity, image_url: d.image_url, set_name: d.set_name, release_date: d.release_date, price: d.price } : null),
+  };
+}
+
+function mapSealedWant(r) {
+  return {
+    id: r.id, kind: 'sealed', card_id: null, sealed_uuid: r.sealed_uuid, printing_id: null,
+    status: r.status, quantity: r.quantity, target_price: r.target_price, source: r.source, notes: r.notes,
+    ordered_at: r.ordered_at, received_at: r.received_at, watch_id: r.watch_id,
+    created_at: r.created_at, updated_at: r.updated_at,
+    name: r.name, category: r.category, subtype: r.subtype, set_code: r.set_code, release_date: r.release_date,
+    mana_cost: null, owned: r.owned,
+    // Reuse display_printing so the Want tab renders sealed rows like card rows.
+    display_printing: { id: null, set_code: r.set_code, collector_number: null, rarity: r.category, image_url: r.image_url, set_name: r.name, release_date: r.release_date, price: r.price },
+  };
+}
+
 /**
- * The want list, newest first. Pass `status` to get one stage of the pipeline; omit for all.
- * Wants without a specific printing are filled in with the card's default printing so the UI has
- * an image, set and price to show.
+ * The want list — cards and sealed, newest first. Pass `status` for one pipeline stage; omit for all.
+ * Card wants without a specific printing are filled in with the card's default printing so the UI
+ * has an image, set and price to show.
  */
 export function listWants(userId, { status } = {}) {
-  const rows = status
-    ? db.all(`${BASE_SELECT} WHERE w.user_id = ? AND w.status = ? ORDER BY w.created_at DESC`, [userId, status])
-    : db.all(`${BASE_SELECT} WHERE w.user_id = ? ORDER BY w.created_at DESC`, [userId]);
-
-  const needDefault = rows.filter((r) => !r.linked_printing_id).map((r) => r.card_id);
+  const cardSql = status
+    ? `${BASE_SELECT} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'card' ORDER BY w.created_at DESC`
+    : `${BASE_SELECT} WHERE w.user_id = ? AND w.kind = 'card' ORDER BY w.created_at DESC`;
+  const cardRows = db.all(cardSql, status ? [userId, status] : [userId]);
+  const needDefault = cardRows.filter((r) => !r.linked_printing_id).map((r) => r.card_id);
   const defaults = defaultPrintingsByCard([...new Set(needDefault)]);
+  const cards = cardRows.map((r) => mapCardWant(r, defaults));
 
-  return rows.map((r) => {
-    const d = r.linked_printing_id ? null : defaults.get(r.card_id);
-    return {
-      id: r.id,
-      card_id: r.card_id,
-      printing_id: r.printing_id,
-      status: r.status,
-      quantity: r.quantity,
-      target_price: r.target_price,
-      source: r.source,
-      notes: r.notes,
-      ordered_at: r.ordered_at,
-      received_at: r.received_at,
-      watch_id: r.watch_id,
-      created_at: r.created_at,
-      updated_at: r.updated_at,
-      name: r.name,
-      mana_cost: r.mana_cost,
-      cmc: r.cmc,
-      colors: r.colors,
-      color_identity: r.color_identity,
-      type_line: r.type_line,
-      layout: r.layout,
-      power: r.power,
-      toughness: r.toughness,
-      owned: r.owned,
-      // The printing shown/bought: the one picked, or the card's default when "any printing".
-      display_printing: r.linked_printing_id
-        ? { id: r.linked_printing_id, set_code: r.set_code, collector_number: r.collector_number, rarity: r.rarity, image_url: r.image_url, set_name: r.set_name, release_date: r.release_date, price: r.price }
-        : (d ? { id: d.id, set_code: d.set_code, collector_number: d.collector_number, rarity: d.rarity, image_url: d.image_url, set_name: d.set_name, release_date: d.release_date, price: d.price } : null),
-    };
-  });
+  const sealedSql = status
+    ? `${SEALED_SELECT} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`
+    : `${SEALED_SELECT} WHERE w.user_id = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`;
+  const sealed = db.all(sealedSql, status ? [userId, status] : [userId]).map(mapSealedWant);
+
+  return [...cards, ...sealed].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
 }
 
 export function getWant(userId, id) {
@@ -107,6 +130,10 @@ export function getWant(userId, id) {
 
 function cardExists(cardId) {
   return !!db.get(`SELECT 1 FROM cards WHERE id = ?`, [cardId]);
+}
+
+function productExists(uuid) {
+  return !!db.get(`SELECT 1 FROM sealed_products WHERE uuid = ?`, [String(uuid)]);
 }
 
 function printingBelongsToCard(printingId, cardId) {
@@ -119,13 +146,35 @@ function printingBelongsToCard(printingId, cardId) {
  * failing. Opens a linked price watch when a target price is given (T4 fleshes this out; here we
  * just create the watch so the linkage is real).
  */
-export function addWant(userId, { cardId, printingId = null, quantity = 1, targetPrice = null, source = null, notes = null }) {
-  if (!cardId || !cardExists(cardId)) throw notFound('Card not found');
-  if (printingId != null && !printingBelongsToCard(printingId, cardId)) throw badRequest('That printing is not of this card');
-
+export function addWant(userId, { cardId = null, sealedUuid = null, printingId = null, quantity = 1, targetPrice = null, source = null, notes = null }) {
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
   const target = targetPrice != null && targetPrice !== '' ? parseFloat(targetPrice) : null;
   if (target != null && (!Number.isFinite(target) || target <= 0)) throw badRequest('target_price must be a positive number');
+  if (cardId != null && sealedUuid != null) throw badRequest('a want is either a card or a sealed product, not both');
+
+  // Sealed product want (keyed by uuid). No price-watch yet — the alert engine is card-only.
+  if (sealedUuid != null) {
+    if (!productExists(sealedUuid)) throw notFound('Sealed product not found');
+    const existing = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
+    if (existing) {
+      db.run(
+        `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = 'wanted',
+                ordered_at = NULL, updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
+        [qty, target, source, notes, existing.id, userId],
+      );
+      return getWant(userId, existing.id);
+    }
+    db.run(
+      `INSERT INTO want_list (user_id, kind, sealed_uuid, quantity, target_price, source, notes)
+       VALUES (?, 'sealed', ?, ?, ?, ?, ?)`,
+      [userId, sealedUuid, qty, target, source, notes],
+    );
+    return getWant(userId, db.get(`SELECT id FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]).id);
+  }
+
+  // Card want (optional specific printing).
+  if (!cardId || !cardExists(cardId)) throw notFound('Card not found');
+  if (printingId != null && !printingBelongsToCard(printingId, cardId)) throw badRequest('That printing is not of this card');
 
   const existing = db.get(
     `SELECT * FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`,
@@ -145,8 +194,8 @@ export function addWant(userId, { cardId, printingId = null, quantity = 1, targe
   }
 
   db.run(
-    `INSERT INTO want_list (user_id, card_id, printing_id, quantity, target_price, source, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO want_list (user_id, kind, card_id, printing_id, quantity, target_price, source, notes)
+     VALUES (?, 'card', ?, ?, ?, ?, ?, ?)`,
     [userId, cardId, printingId, qty, target, source, notes],
   );
   const row = db.get(
@@ -185,7 +234,7 @@ export function updateWant(userId, id, updates) {
     db.run(`UPDATE want_list SET ${fields.join(', ')}, updated_at = datetime('now') WHERE id = ? AND user_id = ?`, params);
   }
   const fresh = getWant(userId, id);
-  if (updates.targetPrice !== undefined) syncWatchForTarget(userId, fresh);
+  if (updates.targetPrice !== undefined && fresh.kind === 'card') syncWatchForTarget(userId, fresh);
   return getWant(userId, id); // re-read so a newly linked watch_id is reflected
 }
 
@@ -221,12 +270,21 @@ export function transitionWant(userId, id, toStatus, { printingId = null, quanti
     return { id, status: 'wanted', failed: true };
   }
 
-  // received: validate the printing, add copies and drop the row atomically, then remove the watch.
+  // received: add the item to the collection and drop the row atomically, then remove the watch.
+  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : want.quantity;
+  if (want.kind === 'sealed') {
+    db.transaction(() => {
+      addOwnedSealed(userId, { uuid: want.sealed_uuid, quantity: qty });
+      db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+    });
+    if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ } }
+    return { id, status: 'received', added: qty, kind: 'sealed' };
+  }
+  // card: validate the printing, add copies and drop the row atomically, then remove the watch.
   if (printingId != null && !printingBelongsToCard(printingId, want.card_id)) throw badRequest('That printing is not of this card');
   const addPrintingId = printingId || want.printing_id || defaultPrintingId(want.card_id);
   if (!addPrintingId) throw notFound('No printing available to add for this card');
   const fin = ['nonfoil', 'foil', 'etched'].includes(finish) ? finish : 'nonfoil';
-  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : want.quantity;
   db.transaction(() => {
     addOwnedCopies(userId, { id: addPrintingId }, fin, qty);
     db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);

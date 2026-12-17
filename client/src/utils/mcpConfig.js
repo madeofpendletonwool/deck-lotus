@@ -14,7 +14,7 @@ export function mcpUrl(sidecar, location = globalThis.location) {
 
 /** The URL with the token in its path (/<token>/mcp), for clients that can't send headers. */
 export function mcpTokenUrl(url, token) {
-  const key = token || TOKEN_PLACEHOLDER;
+  const key = token ? encodeURIComponent(token) : TOKEN_PLACEHOLDER;
   return /\/mcp\/?$/.test(url) ? url.replace(/\/mcp\/?$/, `/${key}/mcp`) : `${url.replace(/\/$/, '')}/${key}/mcp`;
 }
 

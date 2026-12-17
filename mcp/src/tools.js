@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import { EXPOSED, matchRoute, exclusionReason } from './routeManifest.js';
+import { assertSafePath } from './path.js';
 import { text, failure, page, pick, printingLabel, deckText } from './format.js';
 
 const BOARDS = ['mainboard', 'sideboard', 'maybeboard'];
@@ -298,9 +299,7 @@ export function registerTools(server, { api, scope }) {
     },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   }, safe(async (a) => {
-    const path = String(a.path || '').trim();
-    if (!path.startsWith('/api/')) throw new Error('path must start with /api/');
-    if (/\/\.\.?(\/|$)/.test(path)) throw new Error('path cannot contain . or .. segments');
+    const path = assertSafePath(a.path);
     const reason = exclusionReason(a.method, path);
     if (reason) throw new Error(`${a.method} ${path} is not available through MCP: ${reason}`);
     const route = matchRoute(a.method, path);

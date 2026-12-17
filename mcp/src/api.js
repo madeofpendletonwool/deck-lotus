@@ -8,6 +8,7 @@
  * written it.
  */
 import { readFileSync } from 'fs';
+import { assertSafePath } from './path.js';
 
 export const API_URL = (process.env.DECK_LOTUS_API_URL || 'http://deck-lotus:3000').replace(/\/+$/, '');
 const SECRET_FILE = process.env.MCP_SECRET_FILE || '/data/mcp-internal.secret';
@@ -52,7 +53,7 @@ export async function apiRequest(token, method, path, { query, body, secret: ove
   if (!key) {
     throw new ApiError('The MCP server cannot read the internal secret yet. Is the Deck Lotus API running and sharing its data volume?', 503);
   }
-  const url = new URL(`${API_URL}${path.startsWith('/') ? '' : '/'}${path}`);
+  const url = new URL(`${API_URL}${assertSafePath(path)}`);
   for (const [k, v] of Object.entries(query || {})) {
     if (v === undefined || v === null || v === '') continue;
     url.searchParams.set(k, Array.isArray(v) ? v.join(',') : String(v));

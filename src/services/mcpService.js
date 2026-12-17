@@ -80,10 +80,12 @@ export function generateMcpToken() {
 const displaySecret = () => process.env.JWT_SECRET || getInternalSecret();
 
 /** Save (or replace) the user's token: its hash to check requests, and an encrypted copy to show its owner. */
-export function saveMcpToken(userId, token, scope = 'full') {
+export function saveMcpToken(userId, token, scope) {
   const clean = String(token ?? '').trim();
   if (clean.length < MCP_TOKEN_MIN_LENGTH) throw httpError(`The MCP token must be at least ${MCP_TOKEN_MIN_LENGTH} characters. Use Auto-generate for a strong one.`);
-  if (/\s/.test(clean)) throw httpError('The MCP token cannot contain spaces.');
+  // The token travels in an Authorization header and in the /<token>/mcp URL, so keep it to characters safe in both
+  if (!/^[A-Za-z0-9._~-]+$/.test(clean)) throw httpError('The MCP token can only contain letters, numbers and . _ ~ - (no spaces or other symbols).');
+  scope ??= getMcpToken(userId)?.scope ?? 'full';
   if (!MCP_SCOPES.includes(scope)) throw httpError(`scope must be one of ${MCP_SCOPES.join(', ')}`);
   const tokenHash = hash(clean);
   const taken = db.get('SELECT user_id FROM mcp_tokens WHERE token_hash = ? AND user_id != ?', [tokenHash, userId]);

@@ -25,6 +25,10 @@ test('the connector URL carries the token in its path', () => {
   assert.equal(mcpSnippets('https://lotus.example.com/mcp', 'dlmcp_abc').find((s) => s.id === 'connector-url').text, 'https://lotus.example.com/dlmcp_abc/mcp');
 });
 
+test('a token with URL-special characters is encoded in the connector URL', () => {
+  assert.equal(mcpTokenUrl('https://lotus.example.com/mcp', 'a/b?c#d'), 'https://lotus.example.com/a%2Fb%3Fc%23d/mcp');
+});
+
 test('without a token the snippets show a placeholder', () => {
   for (const s of mcpSnippets('http://x:3001/mcp')) assert.ok(s.text.includes(TOKEN_PLACEHOLDER));
 });

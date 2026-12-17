@@ -40,6 +40,8 @@ function render() {
   const url = mcpUrl(state.sidecar);
   const scope = state.scope || 'full';
   const snippets = mcpSnippets(url, state.token);
+  // Saving or removing re-renders the panel: keep the snippets open if they were
+  const snippetsOpen = !!root.querySelector('.mcp-snippets[open]');
 
   root.innerHTML = `
     <div class="mcp-status">${statusLine(state.sidecar)}</div>
@@ -76,7 +78,7 @@ function render() {
         ${state.configured ? '<button type="button" class="btn btn-danger" id="mcp-remove">Remove token</button>' : ''}
       </div>
     </form>
-    <details class="mcp-snippets">
+    <details class="mcp-snippets"${snippetsOpen ? ' open' : ''}>
       <summary>Connect an assistant</summary>
       ${state.token ? '' : '<p class="apidoc-muted">Paste your token where it says &lt;your MCP token&gt;.</p>'}
       ${snippets.map((s) => `

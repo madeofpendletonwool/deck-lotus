@@ -38,9 +38,13 @@ function internalOnly(req, res, next) {
 /** GET /api/mcp/settings: the saved token (to show its owner), its scope and last use, and the sidecar's status. */
 router.get('/settings', authenticate, sessionOnly, handle((req) => getMcpSettings(req.user.id)));
 
-/** PUT /api/mcp/settings { token?, scope }: save a new token (replacing the old one at once), or just change the scope. */
+/**
+ * PUT /api/mcp/settings { token?, scope? }: save a new token (replacing the old one at once), or just change the scope.
+ * A new token without a scope keeps the current one (Full access for a first token); a scope change needs a scope,
+ * so an empty body can never widen a read-only token.
+ */
 router.put('/settings', authenticate, sessionOnly, handle((req) => {
-  const { token, scope = 'full' } = req.body || {};
+  const { token, scope } = req.body || {};
   if (token) saveMcpToken(req.user.id, token, scope);
   else setMcpScope(req.user.id, scope);
   return getMcpSettings(req.user.id);

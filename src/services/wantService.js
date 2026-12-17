@@ -152,7 +152,7 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
   if (target != null && (!Number.isFinite(target) || target <= 0)) throw badRequest('target_price must be a positive number');
   if (cardId != null && sealedUuid != null) throw badRequest('a want is either a card or a sealed product, not both');
 
-  // Sealed product want (keyed by uuid). No price-watch yet — the alert engine is card-only.
+  // Sealed product want (keyed by uuid). Alerts read the Card Kingdom snapshot in sealed_prices.
   if (sealedUuid != null) {
     if (!productExists(sealedUuid)) throw notFound('Sealed product not found');
     const existing = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
@@ -162,6 +162,7 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
                 ordered_at = NULL, updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
         [qty, target, source, notes, existing.id, userId],
       );
+      syncWatchForTarget(userId, getWant(userId, existing.id));
       return getWant(userId, existing.id);
     }
     db.run(
@@ -169,7 +170,9 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
        VALUES (?, 'sealed', ?, ?, ?, ?, ?)`,
       [userId, sealedUuid, qty, target, source, notes],
     );
-    return getWant(userId, db.get(`SELECT id FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]).id);
+    const row = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
+    if (target != null) linkWatch(row);
+    return getWant(userId, row.id);
   }
 
   // Card want (optional specific printing).
@@ -234,7 +237,7 @@ export function updateWant(userId, id, updates) {
     db.run(`UPDATE want_list SET ${fields.join(', ')}, updated_at = datetime('now') WHERE id = ? AND user_id = ?`, params);
   }
   const fresh = getWant(userId, id);
-  if (updates.targetPrice !== undefined && fresh.kind === 'card') syncWatchForTarget(userId, fresh);
+  if (updates.targetPrice !== undefined) syncWatchForTarget(userId, fresh);
   return getWant(userId, id); // re-read so a newly linked watch_id is reflected
 }
 
@@ -328,15 +331,19 @@ function syncWatchForTarget(userId, want) {
 // existing watch engine (rule_type 'price', max_price = target) so alerts + history + notifications
 // all come for free.
 function linkWatch(want) {
-  const card = db.get(`SELECT name FROM cards WHERE id = ?`, [want.card_id]);
-  const printing = want.printing_id
+  const isSealed = want.kind === 'sealed';
+  const name = isSealed
+    ? db.get(`SELECT name FROM sealed_products WHERE uuid = ?`, [want.sealed_uuid])?.name
+    : db.get(`SELECT name FROM cards WHERE id = ?`, [want.card_id])?.name;
+  const printing = !isSealed && want.printing_id
     ? db.get(`SELECT set_code, image_url FROM printings WHERE id = ?`, [want.printing_id])
     : null;
   try {
     const watch = createWatch(want.user_id, {
-      cardName: card?.name || `card ${want.card_id}`,
+      cardName: name || (isSealed ? `sealed ${want.sealed_uuid}` : `card ${want.card_id}`),
       maxPrice: want.target_price,
-      cardId: want.card_id,
+      cardId: isSealed ? null : want.card_id,
+      sealedUuid: isSealed ? want.sealed_uuid : null,
       setCode: printing?.set_code || null,
       imageUrl: printing?.image_url || null,
       notes: 'Want list',

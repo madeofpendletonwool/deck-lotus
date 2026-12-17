@@ -136,9 +136,11 @@ export function addWant(userId, { cardId, printingId = null, quantity = 1, targe
     db.run(
       `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = 'wanted',
               ordered_at = NULL, updated_at = datetime('now')
-       WHERE id = ?`,
-      [qty, target, source, notes, existing.id],
+       WHERE id = ? AND user_id = ?`,
+      [qty, target, source, notes, existing.id, userId],
     );
+    // Re-wanting an existing card can change the target and un-mute it, so keep the alert in sync.
+    syncWatchForTarget(userId, getWant(userId, existing.id));
     return getWant(userId, existing.id);
   }
 
@@ -202,39 +204,41 @@ export function transitionWant(userId, id, toStatus, { printingId = null, quanti
   if (!want) throw notFound('Want not found');
 
   if (toStatus === 'ordered') {
-    db.run(`UPDATE want_list SET status = 'ordered', ordered_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`, [id]);
+    db.run(`UPDATE want_list SET status = 'ordered', ordered_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND user_id = ?`, [id, userId]);
     if (want.watch_id) { try { updateWatch(userId, want.watch_id, { isActive: false }); } catch { /* watch may be gone */ } }
     return getWant(userId, id);
   }
 
   if (toStatus === 'wanted') {
-    db.run(`UPDATE want_list SET status = 'wanted', ordered_at = NULL, updated_at = datetime('now') WHERE id = ?`, [id]);
+    db.run(`UPDATE want_list SET status = 'wanted', ordered_at = NULL, updated_at = datetime('now') WHERE id = ? AND user_id = ?`, [id, userId]);
     if (want.watch_id) { try { updateWatch(userId, want.watch_id, { isActive: true }); } catch { /* ignore */ } }
     return getWant(userId, id);
   }
 
   if (toStatus === 'failed') {
-    db.run(`UPDATE want_list SET status = 'wanted', ordered_at = NULL, updated_at = datetime('now') WHERE id = ?`, [id]);
+    db.run(`UPDATE want_list SET status = 'wanted', ordered_at = NULL, updated_at = datetime('now') WHERE id = ? AND user_id = ?`, [id, userId]);
     if (want.watch_id) { try { updateWatch(userId, want.watch_id, { isActive: true }); } catch { /* ignore */ } }
     return { id, status: 'wanted', failed: true };
   }
 
-  // received: add copies, then drop the row and its watch.
+  // received: validate the printing, add copies and drop the row atomically, then remove the watch.
+  if (printingId != null && !printingBelongsToCard(printingId, want.card_id)) throw badRequest('That printing is not of this card');
   const addPrintingId = printingId || want.printing_id || defaultPrintingId(want.card_id);
   if (!addPrintingId) throw notFound('No printing available to add for this card');
   const fin = ['nonfoil', 'foil', 'etched'].includes(finish) ? finish : 'nonfoil';
   const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : want.quantity;
-  addOwnedCopies(userId, { id: addPrintingId }, fin, qty);
-
-  db.run(`DELETE FROM want_list WHERE id = ?`, [id]);
-  if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ } }
+  db.transaction(() => {
+    addOwnedCopies(userId, { id: addPrintingId }, fin, qty);
+    db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+  });
+  if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* best effort; watch is a bonus */ } }
   return { id, status: 'received', added: qty, printing_id: addPrintingId, finish: fin };
 }
 
 export function removeWant(userId, id) {
   const want = getWant(userId, id);
   if (!want) throw notFound('Want not found');
-  db.run(`DELETE FROM want_list WHERE id = ?`, [id]);
+  db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
   if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ } }
   return { id, removed: true };
 }
@@ -280,6 +284,8 @@ function linkWatch(want) {
       notes: 'Want list',
     });
     db.run(`UPDATE want_list SET watch_id = ? WHERE id = ?`, [watch.id, want.id]);
+    // A want that is already ordered should not start alerting again.
+    if (want.status && want.status !== 'wanted') { try { updateWatch(want.user_id, watch.id, { isActive: false }); } catch { /* ignore */ } }
   } catch (e) {
     // A watch is a bonus, not a requirement: the want still exists without it.
     console.warn(`Want ${want.id}: could not open price watch — ${e.message}`);

@@ -14,7 +14,7 @@ let pending = null;  // in-flight refresh promise
 
 export function getWants() { return wants || []; }
 export function wantsByStatus(status) { return (wants || []).filter((w) => w.status === status); }
-export function isWanted(cardId) { return (wants || []).some((w) => w.card_id === cardId); }
+export function isWanted(cardId) { return (wants || []).some((w) => w.card_id === cardId && w.status === 'wanted'); }
 export function isLoaded() { return wants !== null; }
 
 export function refresh() {
@@ -42,11 +42,11 @@ export async function add(cardId, opts = {}) {
   return row;
 }
 
-// Remove every want row for a card (the toggle works at card level).
+// Remove the WANTED rows for a card (the toggle is card-level but must not touch an ordered row).
 export async function removeByCard(cardId) {
-  const rows = (wants || []).filter((w) => w.card_id === cardId);
+  const rows = (wants || []).filter((w) => w.card_id === cardId && w.status === 'wanted');
   await Promise.all(rows.map((r) => api.removeWant(r.id)));
-  if (wants) wants = wants.filter((w) => w.card_id !== cardId);
+  if (wants) wants = wants.filter((w) => !(w.card_id === cardId && w.status === 'wanted'));
   emit(cardId);
   return rows.length;
 }

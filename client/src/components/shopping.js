@@ -142,14 +142,22 @@ export function setupShopping() {
     prefs.tab = btn.dataset.tab;
     receivingId = null;
     savePrefs();
-    render();
+    // Coming back to Deck needs after a receive: the owned counts are stale, so refetch.
+    if (btn.dataset.tab === 'needs' && stale) load();
+    else render();
   });
   // Editing a want's target price (blur/Enter) opens/updates/clears its linked price alert.
   document.getElementById('shop-list').addEventListener('change', (e) => {
     const inp = e.target.closest('.shop-target-input');
     if (!inp) return;
     const val = inp.value.trim();
-    wants.patch(Number(inp.dataset.id), { target_price: val === '' ? null : Number(val) })
+    let target = null;
+    if (val !== '') {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n <= 0) { showToast('Target price must be a positive number', 'error'); render(); return; }
+      target = n;
+    }
+    wants.patch(Number(inp.dataset.id), { target_price: target })
       .catch((err) => showToast(err.message, 'error'));
   });
   // A want added/removed from card detail or search should update the tabs and counts here.

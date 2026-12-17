@@ -421,10 +421,10 @@ function lotDialog(product, lot = null) {
       </div>
       <p class="muted sealed-hint">${product.price != null ? `Market price ${money(product.price)} (Card Kingdom retail).` : 'No market price for this one, so set your own value to count it.'}</p>
       <div class="modal-footer">
-        ${lot ? '<button type="button" class="btn btn-ghost btn-danger-text" data-act="delete"><i class="ph ph-trash"></i> Remove</button>' : ''}
-        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
-        ${lot ? '' : '<button type="button" class="btn btn-secondary" data-act="order"><i class="ph ph-truck"></i> Add to ordered</button>'}
-        <button type="submit" class="btn btn-primary">${lot ? 'Save' : 'Add to sealed'}</button>
+        ${lot ? '<button type="button" class="btn btn-sm btn-ghost btn-danger-text" data-act="delete"><i class="ph ph-trash"></i> Remove</button>' : ''}
+        <button type="button" class="btn btn-sm btn-ghost" data-close>Cancel</button>
+        ${lot ? '' : '<button type="button" class="btn btn-sm btn-secondary" data-act="order"><i class="ph ph-truck"></i> Add to ordered</button>'}
+        <button type="submit" class="btn btn-sm btn-primary">${lot ? 'Save' : 'Add to sealed'}</button>
       </div>
     </form>`);
   const form = el.querySelector('form');

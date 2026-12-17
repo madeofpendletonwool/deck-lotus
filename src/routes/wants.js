@@ -10,6 +10,10 @@ import {
 
 const router = express.Router();
 
+// A unique-index collision (a concurrent duplicate add, or repointing a want onto a printing
+// another want already covers) should be a 409, not a 500.
+const isConstraint = (err) => String((err && err.code) || '').startsWith('SQLITE_CONSTRAINT');
+
 /**
  * GET /api/wants?status=wanted|ordered|received
  * The want list. Omit status for every stage.
@@ -37,7 +41,7 @@ router.post('/', authenticate, (req, res, next) => {
       cardId: b.card_id ?? null,
       sealedUuid: b.sealed_uuid ?? null,
       printingId: b.printing_id ?? null,
-      quantity: b.quantity ?? 1,
+      quantity: b.quantity,
       targetPrice: b.target_price ?? null,
       source: b.source ?? null,
       notes: b.notes ?? null,
@@ -45,6 +49,7 @@ router.post('/', authenticate, (req, res, next) => {
     });
     res.status(201).json(want);
   } catch (err) {
+    if (isConstraint(err)) return res.status(409).json({ error: 'That want already exists.' });
     next(err);
   }
 });
@@ -64,6 +69,7 @@ router.patch('/:id', authenticate, (req, res, next) => {
     });
     res.json(want);
   } catch (err) {
+    if (isConstraint(err)) return res.status(409).json({ error: 'Another want already covers that printing.' });
     next(err);
   }
 });

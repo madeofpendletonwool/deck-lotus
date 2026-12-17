@@ -61,7 +61,7 @@ const BASE_SELECT = `
 const SEALED_SELECT = `
   SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price,
          w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
-         sp.name, sp.set_code, sp.category, sp.subtype, sp.release_date,
+         COALESCE(sp.name, '(sealed product removed)') AS name, sp.set_code, sp.category, sp.subtype, sp.release_date,
          CASE WHEN sp.tcgplayer_product_id IS NOT NULL
               THEN 'https://tcgplayer-cdn.tcgplayer.com/product/' || sp.tcgplayer_product_id || '_200w.jpg'
               ELSE NULL END AS image_url,
@@ -146,11 +146,17 @@ function printingBelongsToCard(printingId, cardId) {
  * failing. Opens a linked price watch when a target price is given (T4 fleshes this out; here we
  * just create the watch so the linkage is real).
  */
-export function addWant(userId, { cardId = null, sealedUuid = null, printingId = null, quantity = 1, targetPrice = null, source = null, notes = null, status = 'wanted' }) {
-  const qty = Math.max(1, parseInt(quantity, 10) || 1);
+export function addWant(userId, { cardId = null, sealedUuid = null, printingId = null, quantity, targetPrice = null, source = null, notes = null, status = 'wanted' }) {
+  if (cardId == null && sealedUuid == null) throw badRequest('card_id or sealed_uuid is required');
+  if (cardId != null && sealedUuid != null) throw badRequest('a want is either a card or a sealed product, not both');
+  // quantity/target_price/source/notes are applied only when provided: re-adding an existing want
+  // (e.g. the heart on an ordered item) must not wipe its target (which would drop the alert) or
+  // reset its count. `qty` is the value for a brand-new row; `qtyUpdate` is null when not provided
+  // so the existing-row UPDATE can COALESCE and keep the stored quantity.
+  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : 1;
+  const qtyUpdate = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : null;
   const target = targetPrice != null && targetPrice !== '' ? parseFloat(targetPrice) : null;
   if (target != null && (!Number.isFinite(target) || target <= 0)) throw badRequest('target_price must be a positive number');
-  if (cardId != null && sealedUuid != null) throw badRequest('a want is either a card or a sealed product, not both');
   // Allow adding straight to the incoming pile (status 'ordered'), skipping 'wanted'.
   const initialStatus = status === 'ordered' ? 'ordered' : 'wanted';
   const orderedAt = initialStatus === 'ordered' ? new Date().toISOString().replace('T', ' ').slice(0, 19) : null;
@@ -161,9 +167,10 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
     const existing = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
     if (existing) {
       db.run(
-        `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = ?, ordered_at = ?,
+        `UPDATE want_list SET quantity = COALESCE(?, quantity), target_price = COALESCE(?, target_price),
+                source = COALESCE(?, source), notes = COALESCE(?, notes), status = ?, ordered_at = ?,
                 updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
-        [qty, target, source, notes, initialStatus, orderedAt, existing.id, userId],
+        [qtyUpdate, target, source, notes, initialStatus, orderedAt, existing.id, userId],
       );
       syncWatchForTarget(userId, getWant(userId, existing.id));
       return getWant(userId, existing.id);
@@ -179,7 +186,7 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
   }
 
   // Card want (optional specific printing).
-  if (!cardId || !cardExists(cardId)) throw notFound('Card not found');
+  if (!cardExists(cardId)) throw notFound('Card not found');
   if (printingId != null && !printingBelongsToCard(printingId, cardId)) throw badRequest('That printing is not of this card');
 
   const existing = db.get(
@@ -188,9 +195,10 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
   );
   if (existing) {
     db.run(
-      `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = ?, ordered_at = ?,
+      `UPDATE want_list SET quantity = COALESCE(?, quantity), target_price = COALESCE(?, target_price),
+              source = COALESCE(?, source), notes = COALESCE(?, notes), status = ?, ordered_at = ?,
               updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
-      [qty, target, source, notes, initialStatus, orderedAt, existing.id, userId],
+      [qtyUpdate, target, source, notes, initialStatus, orderedAt, existing.id, userId],
     );
     syncWatchForTarget(userId, getWant(userId, existing.id));
     return getWant(userId, existing.id);
@@ -236,7 +244,13 @@ export function updateWant(userId, id, updates) {
   }
   const fresh = getWant(userId, id);
   if (updates.targetPrice !== undefined) syncWatchForTarget(userId, fresh);
-  return getWant(userId, id); // re-read so a newly linked watch_id is reflected
+  // If the printing changed, keep the linked alert's set/image pointing at the new printing.
+  if (updates.printingId !== undefined && fresh.watch_id) {
+    const pr = fresh.printing_id ? db.get(`SELECT set_code, image_url FROM printings WHERE id = ?`, [fresh.printing_id]) : null;
+    db.run(`UPDATE price_watches SET set_code = ?, image_url = ? WHERE id = ? AND user_id = ?`,
+      [pr?.set_code ?? null, pr?.image_url ?? null, fresh.watch_id, userId]);
+  }
+  return getWant(userId, id);
 }
 
 /**
@@ -298,8 +312,11 @@ export function transitionWant(userId, id, toStatus, { printingId = null, quanti
 export function removeWant(userId, id) {
   const want = getWant(userId, id);
   if (!want) throw notFound('Want not found');
-  db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
-  if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ } }
+  // Drop the row and its linked watch together so a failure can't leave an orphan alerting watch.
+  db.transaction(() => {
+    db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+    if (want.watch_id) db.run(`DELETE FROM price_watches WHERE id = ? AND user_id = ?`, [want.watch_id, userId]);
+  });
   return { id, removed: true };
 }
 

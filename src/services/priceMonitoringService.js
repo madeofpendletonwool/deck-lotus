@@ -129,9 +129,8 @@ async function checkWatch(watch) {
       const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal' AND provider = 'cardkingdom'`).get(watch.sealed_uuid);
       foundPrice = row?.p ?? null;
       if (foundPrice === null) {
-        // The product or its price vanished (e.g. a catalog re-import dropped it) — stop watching
-        // so the alert doesn't stay active forever against nothing.
-        db.prepare(`UPDATE price_watches SET is_active = 0 WHERE id = ?`).run(watch.id);
+        // No Card Kingdom snapshot for this product yet (not imported, or a re-import dropped it) —
+        // skip this check. The watch stays active so it re-arms automatically once a price returns.
         return { id: watch.id, cardName: watch.card_name, foundPrice: null, notified: false };
       }
     } else {

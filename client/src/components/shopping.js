@@ -158,7 +158,7 @@ export function setupShopping() {
       target = n;
     }
     wants.patch(Number(inp.dataset.id), { target_price: target })
-      .catch((err) => showToast(err.message, 'error'));
+      .catch((err) => { showToast(err.message, 'error'); render(); });
   });
   // A want added/removed from card detail or search should update the tabs and counts here.
   window.addEventListener('want-changed', () => { if (isVisible()) render(); });
@@ -305,7 +305,7 @@ function renderTabBar() {
 
 function renderPipeline(status) {
   const el = document.getElementById('shop-list');
-  if (!wants.isLoaded()) { wants.ensureLoaded().then(() => render()); el.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>'; return; }
+  if (!wants.isLoaded()) { wants.ensureLoaded().then(() => render()).catch(() => render()); el.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>'; return; }
   let rows = wants.wantsByStatus(status);
   const q = query.trim().toLowerCase();
   if (q) rows = rows.filter((w) => (w.name || '').toLowerCase().includes(q));
@@ -436,7 +436,7 @@ async function onPipelineClick(target, action) {
       const finish = row.querySelector('.rcv-finish')?.value || 'nonfoil';
       const qtyEl = row.querySelector('.rcv-qty');
       const quantity = qtyEl ? (Number(qtyEl.value) || 1) : null;
-      const r = await wants.transition(id, 'received', { printingId: sel ? Number(sel.value) : null, finish, quantity });
+      const r = await wants.transition(id, 'received', { printing_id: sel ? Number(sel.value) : null, finish, quantity });
       receivingId = null;
       stale = true; // owned count changed; the deck-needs list should refetch next time it shows
       showToast(`Added ${r.added} to your collection`, 'success');

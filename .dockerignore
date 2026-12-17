@@ -54,3 +54,6 @@ tests/
 
 # Android app
 android/
+
+# MCP sidecar (built from mcp/ on its own)
+mcp/

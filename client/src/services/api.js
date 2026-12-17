@@ -136,6 +136,24 @@ class ApiClient {
     return this.request(`/auth/api-keys/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
   }
 
+  // MCP server (Settings → MCP server)
+  async getMcpSettings() {
+    return this.request('/mcp/settings');
+  }
+
+  /** { token?, scope }: a token replaces the saved one; without one only the scope changes. */
+  async saveMcpSettings(settings) {
+    return this.request('/mcp/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  async deleteMcpToken() {
+    return this.request('/mcp/settings', { method: 'DELETE' });
+  }
+
+  async generateMcpToken() {
+    return this.request('/mcp/settings/generate', { method: 'POST' });
+  }
+
   // Card methods
   async searchCards(query, limit = 20, type = null, { signal } = {}) {
     const params = new URLSearchParams({ q: query, limit });

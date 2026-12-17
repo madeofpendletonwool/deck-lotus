@@ -41,6 +41,7 @@ router.post('/', authenticate, (req, res, next) => {
       targetPrice: b.target_price ?? null,
       source: b.source ?? null,
       notes: b.notes ?? null,
+      status: b.status ?? 'wanted',
     });
     res.status(201).json(want);
   } catch (err) {

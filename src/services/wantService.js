@@ -146,11 +146,14 @@ function printingBelongsToCard(printingId, cardId) {
  * failing. Opens a linked price watch when a target price is given (T4 fleshes this out; here we
  * just create the watch so the linkage is real).
  */
-export function addWant(userId, { cardId = null, sealedUuid = null, printingId = null, quantity = 1, targetPrice = null, source = null, notes = null }) {
+export function addWant(userId, { cardId = null, sealedUuid = null, printingId = null, quantity = 1, targetPrice = null, source = null, notes = null, status = 'wanted' }) {
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
   const target = targetPrice != null && targetPrice !== '' ? parseFloat(targetPrice) : null;
   if (target != null && (!Number.isFinite(target) || target <= 0)) throw badRequest('target_price must be a positive number');
   if (cardId != null && sealedUuid != null) throw badRequest('a want is either a card or a sealed product, not both');
+  // Allow adding straight to the incoming pile (status 'ordered'), skipping 'wanted'.
+  const initialStatus = status === 'ordered' ? 'ordered' : 'wanted';
+  const orderedAt = initialStatus === 'ordered' ? new Date().toISOString().replace('T', ' ').slice(0, 19) : null;
 
   // Sealed product want (keyed by uuid). Alerts read the Card Kingdom snapshot in sealed_prices.
   if (sealedUuid != null) {
@@ -158,17 +161,17 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
     const existing = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
     if (existing) {
       db.run(
-        `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = 'wanted',
-                ordered_at = NULL, updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
-        [qty, target, source, notes, existing.id, userId],
+        `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = ?, ordered_at = ?,
+                updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
+        [qty, target, source, notes, initialStatus, orderedAt, existing.id, userId],
       );
       syncWatchForTarget(userId, getWant(userId, existing.id));
       return getWant(userId, existing.id);
     }
     db.run(
-      `INSERT INTO want_list (user_id, kind, sealed_uuid, quantity, target_price, source, notes)
-       VALUES (?, 'sealed', ?, ?, ?, ?, ?)`,
-      [userId, sealedUuid, qty, target, source, notes],
+      `INSERT INTO want_list (user_id, kind, sealed_uuid, quantity, target_price, source, notes, status, ordered_at)
+       VALUES (?, 'sealed', ?, ?, ?, ?, ?, ?, ?)`,
+      [userId, sealedUuid, qty, target, source, notes, initialStatus, orderedAt],
     );
     const row = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
     if (target != null) linkWatch(row);
@@ -183,29 +186,24 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
     `SELECT * FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`,
     [userId, cardId, printingId ?? 0],
   );
-
   if (existing) {
     db.run(
-      `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = 'wanted',
-              ordered_at = NULL, updated_at = datetime('now')
-       WHERE id = ? AND user_id = ?`,
-      [qty, target, source, notes, existing.id, userId],
+      `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = ?, ordered_at = ?,
+              updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
+      [qty, target, source, notes, initialStatus, orderedAt, existing.id, userId],
     );
-    // Re-wanting an existing card can change the target and un-mute it, so keep the alert in sync.
     syncWatchForTarget(userId, getWant(userId, existing.id));
     return getWant(userId, existing.id);
   }
-
   db.run(
-    `INSERT INTO want_list (user_id, kind, card_id, printing_id, quantity, target_price, source, notes)
-     VALUES (?, 'card', ?, ?, ?, ?, ?, ?)`,
-    [userId, cardId, printingId, qty, target, source, notes],
+    `INSERT INTO want_list (user_id, kind, card_id, printing_id, quantity, target_price, source, notes, status, ordered_at)
+     VALUES (?, 'card', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [userId, cardId, printingId, qty, target, source, notes, initialStatus, orderedAt],
   );
   const row = db.get(
     `SELECT * FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`,
     [userId, cardId, printingId ?? 0],
   );
-
   if (target != null) linkWatch(row);
   return getWant(userId, row.id);
 }

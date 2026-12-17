@@ -59,6 +59,7 @@ export async function toggle(cardId, opts = {}) {
 
 // Sealed-product wants (keyed by uuid).
 export function isWantedSealed(uuid) { return (wants || []).some((w) => w.sealed_uuid === uuid && w.status === 'wanted'); }
+export function isOrderedSealed(uuid) { return (wants || []).some((w) => w.sealed_uuid === uuid && w.status === 'ordered'); }
 export async function toggleSealed(uuid, opts = {}) {
   const existing = (wants || []).filter((w) => w.sealed_uuid === uuid && w.status === 'wanted');
   if (existing.length) {
@@ -68,6 +69,20 @@ export async function toggleSealed(uuid, opts = {}) {
     return false;
   }
   await api.addWant(null, { sealed_uuid: uuid, ...opts });
+  await refresh();
+  emit(null);
+  return true;
+}
+// Add a sealed product straight to the incoming (ordered) pile, or remove it if already ordered.
+export async function toggleSealedOrdered(uuid, opts = {}) {
+  const existing = (wants || []).filter((w) => w.sealed_uuid === uuid && w.status === 'ordered');
+  if (existing.length) {
+    await Promise.allSettled(existing.map((r) => api.removeWant(r.id)));
+    await refresh();
+    emit(null);
+    return false;
+  }
+  await api.addWant(null, { sealed_uuid: uuid, status: 'ordered', ...opts });
   await refresh();
   emit(null);
   return true;

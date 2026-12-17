@@ -611,6 +611,11 @@ async function onDetailClick(e) {
     catch (err) { showToast(err.message, 'error'); }
     return;
   }
+  if (e.target.closest('[data-act="order"]')) {
+    try { await wants.toggleSealedOrdered(p.product.uuid); renderProduct(e.target.closest('.sealed-detail'), p); }
+    catch (err) { showToast(err.message, 'error'); }
+    return;
+  }
   if (e.target.closest('[data-act="add"]')) lotDialog({ uuid: p.product.uuid, name: p.product.name, price: p.price });
   const open = e.target.closest('[data-open]');
   if (open) openDialog(p.lots.find((l) => l.id === Number(open.dataset.open)));
@@ -639,6 +644,7 @@ function renderProduct(el, data) {
         ${ov.unknown?.length ? `<p class="muted sealed-hint">No data for: ${ov.unknown.map(esc).join(', ')}</p>` : ''}
         <div class="sealed-links">
           <button type="button" class="btn btn-sm ${wants.isWantedSealed(pr.uuid) ? 'btn-secondary is-wanted' : 'btn-ghost'}" data-act="want"><i class="ph ${wants.isWantedSealed(pr.uuid) ? 'ph-fill ph-heart' : 'ph-heart'}"></i> ${wants.isWantedSealed(pr.uuid) ? 'Wanted' : 'Want'}</button>
+          <button type="button" class="btn btn-sm ${wants.isOrderedSealed(pr.uuid) ? 'btn-secondary is-ordered' : 'btn-ghost'}" data-act="order"><i class="ph ${wants.isOrderedSealed(pr.uuid) ? 'ph-fill ph-truck' : 'ph-truck'}"></i> ${wants.isOrderedSealed(pr.uuid) ? 'Incoming' : 'Order'}</button>
           <button type="button" class="btn btn-primary btn-sm" data-act="add"><i class="ph ph-plus"></i> Add to my sealed</button>
           ${pr.tcgplayer_url ? `<a class="btn btn-ghost btn-sm" href="${esc(pr.tcgplayer_url)}" target="_blank" rel="noopener">TCGplayer <i class="ph ph-arrow-square-out"></i></a>` : ''}
         </div>

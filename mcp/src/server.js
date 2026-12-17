@@ -1,7 +1,9 @@
 /**
  * Deck Lotus MCP server: a sidecar container beside the API.
  *
- *   POST /mcp      Streamable HTTP (stateless). Authorization: Bearer <MCP token from Settings>
+ *   POST /mcp          Streamable HTTP (stateless). Authorization: Bearer <MCP token from Settings>
+ *   POST /<token>/mcp  the same, token in the path, for clients that can't send headers
+ *                      (claude.ai custom connectors)
  *   GET  /health   for the container health check
  *
  * Every request is checked against the API (GET /api/mcp/internal/whoami), so a token saved,
@@ -27,8 +29,9 @@ Write tools (create_deck, edit_deck, move_cards, apply_mana_package, add_price_w
 show the user the dry run, then call again with dry_run: false once they agree. Deck edits save a version first, so they can be undone.
 list_api_endpoints and call_api reach every other endpoint.`;
 
-/** The token from Authorization: Bearer, or X-MCP-Token. */
+/** The token from the path, Authorization: Bearer, or X-MCP-Token. */
 function tokenOf(req) {
+  if (req.params?.token) return req.params.token;
   const auth = req.headers.authorization || '';
   if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
   return String(req.headers['x-mcp-token'] || '').trim() || null;
@@ -45,9 +48,11 @@ app.use(express.json({ limit: '4mb' }));
 
 app.get('/health', (req, res) => res.json({ status: 'ok', version }));
 
-app.post('/mcp', async (req, res) => {
+const MCP_PATHS = ['/mcp', '/:token/mcp'];
+
+app.post(MCP_PATHS, async (req, res) => {
   const token = tokenOf(req);
-  if (!token) return rpcError(res, 401, 'Missing MCP token. Create one in Deck Lotus under Settings → MCP server and send it as "Authorization: Bearer <token>".');
+  if (!token) return rpcError(res, 401, 'Missing MCP token. Create one in Deck Lotus under Settings → MCP server and send it as "Authorization: Bearer <token>" (or put it in the URL: /<token>/mcp).');
 
   let who;
   try {
@@ -74,7 +79,7 @@ app.post('/mcp', async (req, res) => {
 });
 
 // Stateless: no server-sent stream to open and no session to end
-app.all('/mcp', (req, res) => rpcError(res, 405, 'Method not allowed: send JSON-RPC with POST.', -32000));
+app.all(MCP_PATHS, (req, res) => rpcError(res, 405, 'Method not allowed: send JSON-RPC with POST.', -32000));
 
 /** Tell the API we're here, and where assistants should connect, so Settings can show it. */
 async function heartbeat() {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mcpUrl, mcpSnippets, TOKEN_PLACEHOLDER } from './mcpConfig.js';
+import { mcpUrl, mcpSnippets, mcpTokenUrl, TOKEN_PLACEHOLDER } from './mcpConfig.js';
 
 test('the sidecar URL wins, else this host on port 3001', () => {
   assert.equal(mcpUrl({ publicUrl: 'https://mtg.example.com/mcp' }), 'https://mtg.example.com/mcp');
@@ -10,13 +10,19 @@ test('the sidecar URL wins, else this host on port 3001', () => {
 
 test('snippets carry the URL and token', () => {
   const snippets = mcpSnippets('https://mtg.example.com/mcp', 'dlmcp_abc');
-  assert.equal(snippets.length, 3);
-  for (const s of snippets) {
+  assert.equal(snippets.length, 4);
+  for (const s of snippets.filter((x) => x.id !== 'connector-url')) {
     assert.match(s.text, /https:\/\/mtg\.example\.com\/mcp/);
     assert.match(s.text, /Bearer dlmcp_abc/);
   }
   const json = JSON.parse(snippets.find((s) => s.id === 'http-json').text);
   assert.equal(json.mcpServers['deck-lotus'].headers.Authorization, 'Bearer dlmcp_abc');
+});
+
+test('the connector URL carries the token in its path', () => {
+  assert.equal(mcpTokenUrl('https://lotus.example.com/mcp', 'dlmcp_abc'), 'https://lotus.example.com/dlmcp_abc/mcp');
+  assert.equal(mcpTokenUrl('http://x:3001/mcp/', 'dlmcp_abc'), 'http://x:3001/dlmcp_abc/mcp');
+  assert.equal(mcpSnippets('https://lotus.example.com/mcp', 'dlmcp_abc').find((s) => s.id === 'connector-url').text, 'https://lotus.example.com/dlmcp_abc/mcp');
 });
 
 test('without a token the snippets show a placeholder', () => {

@@ -327,6 +327,8 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 | `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
 | `MCP_PUBLIC_URL` | `http://<host>:3001/mcp` | No | (`deck-lotus-mcp` container) The URL assistants connect to, shown in Settings → MCP server. Set it when the MCP server is behind a reverse proxy. |
 | `MCP_PORT` | `3001` | No | (compose) Host port for the MCP server |
+| `IMAGE_PREFIX` | *(empty: build locally)* | No | (compose) Pull published images instead of building, e.g. `ghcr.io/<owner>/` (with the trailing `/`). Applies to `deck-lotus` and `deck-lotus-mcp`. |
+| `IMAGE_TAG` | `latest` | No | (compose) Image tag to run. Every build on `main` is also tagged `sha-<commit>`. |
 | `MCP_INTERNAL_SECRET` | (generated) | No | Secret the API and the MCP container share. Generated into the data volume on first start; set it on both only to manage it yourself. |
 
 ### Mana Pool setup
@@ -477,7 +479,7 @@ curl -H "X-API-Key: your-api-key" http://localhost:3000/api/cards/search?q=light
 
 Deck Lotus ships an optional [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI assistant can work with your own instance: "build me a Golgari aristocrats deck mostly from cards I own", "where is my spare Sol Ring?", "what am I missing across these three decks?". It talks only to your server, as you.
 
-- **Its own container.** `deck-lotus-mcp` (in `mcp/`) runs beside the API in `docker-compose.yml` and listens on port 3001 (`POST /mcp`, Streamable HTTP). It reaches the API over the compose network with a secret the two containers share, so nobody has to create an API key for it. Remove the service to leave MCP out.
+- **Its own container.** `deck-lotus-mcp` (in `mcp/`) runs beside the API in `docker-compose.yml` and listens on port 3001 (`POST /mcp`, Streamable HTTP; clients that can't send headers, such as claude.ai custom connectors, use `POST /<token>/mcp`). It reaches the API over the compose network with a secret the two containers share, so nobody has to create an API key for it. Remove the service to leave MCP out.
 - **Turn it on per user.** In **Settings → MCP server** (below API Keys), press **Auto-generate**, pick Full access or Read-only, and **Save**. The MCP server accepts the new token on the very next request and the old one stops working. The saved token loads as dots; the eye shows it (it is kept encrypted with `JWT_SECRET`, and only a signed-in session can read it). The same panel shows whether the MCP server is running, its URL, and ready-to-paste config for Claude Code, JSON-configured clients and local-only clients (via `mcp-remote`).
 - **Tools.** `search_cards`, `get_card`, `list_decks`, `get_deck`, `deck_health`, `check_decklist`, `shopping_list`, `search_collection`, `find_card`, `list_locations`, `location_contents`, `pull_list`, `put_away_list`; with Full access also `create_deck`, `edit_deck`, `apply_mana_package`, `move_cards` and `add_price_watch`. `list_api_endpoints` and `call_api` reach every other endpoint the token is allowed.
 - **Safe by default.** Write tools default to `dry_run: true` and return exactly what would change. Deleting or replacing data also needs `confirm: true`. Every deck edit saves a deck version first, so you can restore it from the deck's History. Admin, account and API key routes are never exposed.

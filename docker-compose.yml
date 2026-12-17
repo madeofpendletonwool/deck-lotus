@@ -3,8 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    # Set DECK_LOTUS_IMAGE in .env (e.g. ghcr.io/berv63/deck-lotus:latest) to pull a published image instead of building
-    image: ${DECK_LOTUS_IMAGE:-deck-lotus:latest}
+    # Built locally by default. To pull published images instead, set IMAGE_PREFIX in .env to the
+    # registry path ending in "/" (e.g. ghcr.io/<owner>/); IMAGE_TAG picks the tag (default latest).
+    image: ${IMAGE_PREFIX:-}deck-lotus:${IMAGE_TAG:-latest}
     container_name: deck-lotus
     restart: unless-stopped
     ports:
@@ -68,7 +69,7 @@ services:
     build:
       context: ./mcp
       dockerfile: Dockerfile
-    image: deck-lotus-mcp:latest
+    image: ${IMAGE_PREFIX:-}deck-lotus-mcp:${IMAGE_TAG:-latest}
     container_name: deck-lotus-mcp
     restart: unless-stopped
     depends_on:

@@ -12,6 +12,12 @@ export function mcpUrl(sidecar, location = globalThis.location) {
   return `${protocol}//${host}:3001/mcp`;
 }
 
+/** The URL with the token in its path (/<token>/mcp), for clients that can't send headers. */
+export function mcpTokenUrl(url, token) {
+  const key = token || TOKEN_PLACEHOLDER;
+  return /\/mcp\/?$/.test(url) ? url.replace(/\/mcp\/?$/, `/${key}/mcp`) : `${url.replace(/\/$/, '')}/${key}/mcp`;
+}
+
 /** [{ id, label, hint, text }] for each client. */
 export function mcpSnippets(url, token) {
   const key = token || TOKEN_PLACEHOLDER;
@@ -34,6 +40,12 @@ export function mcpSnippets(url, token) {
       label: 'Clients that only run local servers (Claude Desktop)',
       hint: 'Bridges to the HTTP server with mcp-remote (needs Node.js).',
       text: json({ 'deck-lotus': { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', `Authorization: Bearer ${key}`] } }),
+    },
+    {
+      id: 'connector-url',
+      label: 'claude.ai custom connector (and other clients without headers)',
+      hint: 'Paste as the connector URL. The token is part of it, so keep it private. It needs a public HTTPS address.',
+      text: mcpTokenUrl(url, token),
     },
   ];
 }

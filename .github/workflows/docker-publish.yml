@@ -9,6 +9,9 @@ on:
   pull_request:
     branches:
       - main
+  # Build on demand too (Actions tab, or: gh workflow run docker-publish.yml), so a
+  # fork can publish its own image without a new commit.
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io

@@ -35,6 +35,8 @@ import copiesRoutes from './routes/copies.js';
 import healthRoutes from './routes/health.js';
 import { setupPriceHistory } from './services/priceHistoryService.js';
 import bracketRoutes from './routes/brackets.js';
+import mcpRoutes from './routes/mcp.js';
+import { getInternalSecret } from './services/mcpService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -115,6 +117,7 @@ app.use('/api/price-history', priceHistoryRoutes);
 app.use('/api/copies', copiesRoutes);
 app.use('/api/health', healthRoutes);
 app.use('/api/brackets', bracketRoutes);
+app.use('/api/mcp', mcpRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', playLogRoutes);
 
@@ -137,6 +140,9 @@ async function start() {
     console.log('Initializing database...');
     await runMigrations();
     console.log('✓ Database initialized');
+
+    // The secret the MCP sidecar presents; written beside the database on first start
+    if (getInternalSecret()) console.log('✓ MCP internal secret ready');
 
     // Deck photos whose event, cube or account is gone
     try {

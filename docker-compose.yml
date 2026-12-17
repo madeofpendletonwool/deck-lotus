@@ -46,6 +46,11 @@ services:
       # User decks are preserved via UUIDs during reimport.
       - FORCE_REIMPORT=${FORCE_REIMPORT:-false}
 
+      # ── MCP sidecar (optional) ─────────────────────────────────────────────
+      # The API and the deck-lotus-mcp container share a secret, written to the data volume on
+      # first start. Set MCP_INTERNAL_SECRET in .env only if you'd rather manage it yourself.
+      - MCP_INTERNAL_SECRET=${MCP_INTERNAL_SECRET:-}
+
     volumes:
       - deck-lotus-data:/app/data
 
@@ -55,6 +60,33 @@ services:
       timeout: 3s
       retries: 3
       start_period: 60s
+
+  # MCP server for AI assistants (Claude, ChatGPT, IDE agents). Each user turns it on by saving
+  # an MCP token in Settings → MCP server; until then it answers nobody. Remove this service to
+  # leave MCP out entirely.
+  deck-lotus-mcp:
+    build:
+      context: ./mcp
+      dockerfile: Dockerfile
+    image: deck-lotus-mcp:latest
+    container_name: deck-lotus-mcp
+    restart: unless-stopped
+    depends_on:
+      deck-lotus:
+        # started, not healthy: the first-boot card import can outlast the health check, and
+        # the sidecar copes with the API not answering yet
+        condition: service_started
+    ports:
+      - "${MCP_PORT:-3001}:3001"
+    environment:
+      - DECK_LOTUS_API_URL=http://deck-lotus:3000
+      # The URL assistants connect to, shown in Settings → MCP server (e.g.
+      # https://mtg.example.com/mcp behind your reverse proxy). Defaults to this host, port 3001.
+      - MCP_PUBLIC_URL=${MCP_PUBLIC_URL:-}
+      - MCP_INTERNAL_SECRET=${MCP_INTERNAL_SECRET:-}
+    volumes:
+      # Read-only, just to read the internal secret the API writes there
+      - deck-lotus-data:/data:ro
 
 volumes:
   deck-lotus-data:

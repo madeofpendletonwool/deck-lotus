@@ -70,6 +70,8 @@ function renderDocs() {
       ${codeBlock('export DECK_LOTUS_KEY=paste-your-key-here')}
       <p class="apidoc-muted">Responses are JSON. Errors come back as <code>{ "error": "message" }</code> with a 4xx or 5xx status.
         While card data is updating, writes answer 503 for a minute or two.</p>
+      <p class="apidoc-muted">Connecting an AI assistant? Use the MCP server instead, no API key needed:
+        <a href="/settings" data-nav>Settings → MCP server</a>.</p>
       <nav class="apidoc-toc">${toc}</nav>
     </section>
     ${groups}

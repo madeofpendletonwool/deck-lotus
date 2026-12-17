@@ -1,0 +1,96 @@
+import express from 'express';
+import { authenticate } from '../middleware/auth.js';
+import {
+  listWants,
+  addWant,
+  updateWant,
+  transitionWant,
+  removeWant,
+} from '../services/wantService.js';
+
+const router = express.Router();
+
+/**
+ * GET /api/wants?status=wanted|ordered|received
+ * The want list. Omit status for every stage.
+ */
+router.get('/', authenticate, (req, res, next) => {
+  try {
+    const status = req.query.status;
+    if (status && !['wanted', 'ordered', 'received'].includes(status)) {
+      return res.status(400).json({ error: 'status must be wanted, ordered or received' });
+    }
+    res.json(listWants(req.user.id, { status }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/wants  { card_id, printing_id?, quantity?, target_price?, source?, notes? }
+ * Add a card to the want list (or re-want one already there).
+ */
+router.post('/', authenticate, (req, res, next) => {
+  try {
+    const want = addWant(req.user.id, {
+      cardId: req.body.card_id,
+      printingId: req.body.printing_id ?? null,
+      quantity: req.body.quantity ?? 1,
+      targetPrice: req.body.target_price ?? null,
+      source: req.body.source ?? null,
+      notes: req.body.notes ?? null,
+    });
+    res.status(201).json(want);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PATCH /api/wants/:id  { quantity?, target_price?, source?, notes?, printing_id? }
+ */
+router.patch('/:id', authenticate, (req, res, next) => {
+  try {
+    const want = updateWant(req.user.id, parseInt(req.params.id, 10), {
+      quantity: req.body.quantity,
+      targetPrice: req.body.target_price,
+      source: req.body.source,
+      notes: req.body.notes,
+      printingId: req.body.printing_id,
+    });
+    res.json(want);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/wants/:id/transition  { status, printing_id?, quantity? }
+ * Move the want along the pipeline: wanted -> ordered -> received.
+ * `received` adds the copies to the collection and removes the want.
+ */
+router.post('/:id/transition', authenticate, (req, res, next) => {
+  try {
+    const result = transitionWant(req.user.id, parseInt(req.params.id, 10), req.body.status, {
+      printingId: req.body.printing_id ?? null,
+      quantity: req.body.quantity ?? null,
+      finish: req.body.finish ?? 'nonfoil',
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DELETE /api/wants/:id
+ */
+router.delete('/:id', authenticate, (req, res, next) => {
+  try {
+    res.json(removeWant(req.user.id, parseInt(req.params.id, 10)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

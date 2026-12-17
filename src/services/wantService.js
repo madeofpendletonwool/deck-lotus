@@ -1,0 +1,290 @@
+/**
+ * Want list and purchase pipeline: wanted -> ordered -> received.
+ *
+ * A want is a card (optionally a specific printing) Kyle is after. It may be a card he already
+ * owns — wanting another copy or a better printing is normal — so nothing here filters on
+ * ownership. Moving a want to `received` adds the copies to the collection and drops the row;
+ * the pipeline is a to-do list, not a history log.
+ *
+ * Price alerts reuse the existing price-watch engine (priceMonitoringService): when a want is
+ * created with a target price we open a linked price_watch and remember its id. Ordering mutes
+ * the alert (you already bought it); receiving removes it. The linkage lives in watch_id.
+ */
+import db from '../db/connection.js';
+import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { addOwnedCopies } from './exchangeCommon.js';
+import { createWatch, updateWatch, deleteWatch } from './priceMonitoringService.js';
+
+const STATUSES = ['wanted', 'ordered', 'received'];
+
+// Printings for these cards, best-first; the first row per card is its default printing, chosen
+// exactly like the shopping list does so "any printing" wants show the copy you'd actually buy.
+function defaultPrintingsByCard(cardIds) {
+  if (!cardIds.length) return new Map();
+  const placeholders = cardIds.map(() => '?').join(',');
+  const rows = db.all(
+    `SELECT p.id, p.card_id, p.set_code, p.collector_number, p.rarity, p.image_url,
+            s.name AS set_name, s.release_date,
+            ${PRINTING_PRICE_SQL} AS price
+     FROM printings p
+     LEFT JOIN sets s ON s.code = p.set_code
+     WHERE p.card_id IN (${placeholders})
+     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}`,
+    cardIds,
+  );
+  const byCard = new Map();
+  for (const r of rows) if (!byCard.has(r.card_id)) byCard.set(r.card_id, r);
+  return byCard;
+}
+
+const BASE_SELECT = `
+  SELECT w.id, w.user_id, w.card_id, w.printing_id, w.status, w.quantity, w.target_price,
+         w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
+         c.name, c.mana_cost, c.cmc, c.colors, c.color_identity, c.type_line, c.layout,
+         c.power, c.toughness,
+         p.id AS linked_printing_id, p.set_code, p.collector_number, p.rarity, p.image_url,
+         s.name AS set_name, s.release_date,
+         ${PRINTING_PRICE_SQL} AS price,
+         (SELECT COALESCE(SUM(op.quantity), 0)
+            FROM owned_printings op JOIN printings op_p ON op.printing_id = op_p.id
+           WHERE op.user_id = w.user_id AND op_p.card_id = w.card_id) AS owned
+  FROM want_list w
+  JOIN cards c ON c.id = w.card_id
+  LEFT JOIN printings p ON p.id = w.printing_id
+  LEFT JOIN sets s ON s.code = p.set_code
+`;
+
+/**
+ * The want list, newest first. Pass `status` to get one stage of the pipeline; omit for all.
+ * Wants without a specific printing are filled in with the card's default printing so the UI has
+ * an image, set and price to show.
+ */
+export function listWants(userId, { status } = {}) {
+  const rows = status
+    ? db.all(`${BASE_SELECT} WHERE w.user_id = ? AND w.status = ? ORDER BY w.created_at DESC`, [userId, status])
+    : db.all(`${BASE_SELECT} WHERE w.user_id = ? ORDER BY w.created_at DESC`, [userId]);
+
+  const needDefault = rows.filter((r) => !r.linked_printing_id).map((r) => r.card_id);
+  const defaults = defaultPrintingsByCard([...new Set(needDefault)]);
+
+  return rows.map((r) => {
+    const d = r.linked_printing_id ? null : defaults.get(r.card_id);
+    return {
+      id: r.id,
+      card_id: r.card_id,
+      printing_id: r.printing_id,
+      status: r.status,
+      quantity: r.quantity,
+      target_price: r.target_price,
+      source: r.source,
+      notes: r.notes,
+      ordered_at: r.ordered_at,
+      received_at: r.received_at,
+      watch_id: r.watch_id,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      name: r.name,
+      mana_cost: r.mana_cost,
+      cmc: r.cmc,
+      colors: r.colors,
+      color_identity: r.color_identity,
+      type_line: r.type_line,
+      layout: r.layout,
+      power: r.power,
+      toughness: r.toughness,
+      owned: r.owned,
+      // The printing shown/bought: the one picked, or the card's default when "any printing".
+      display_printing: r.linked_printing_id
+        ? { id: r.linked_printing_id, set_code: r.set_code, collector_number: r.collector_number, rarity: r.rarity, image_url: r.image_url, set_name: r.set_name, release_date: r.release_date, price: r.price }
+        : (d ? { id: d.id, set_code: d.set_code, collector_number: d.collector_number, rarity: d.rarity, image_url: d.image_url, set_name: d.set_name, release_date: d.release_date, price: d.price } : null),
+    };
+  });
+}
+
+export function getWant(userId, id) {
+  return db.get(`SELECT * FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+}
+
+function cardExists(cardId) {
+  return !!db.get(`SELECT 1 FROM cards WHERE id = ?`, [cardId]);
+}
+
+function printingBelongsToCard(printingId, cardId) {
+  const row = db.get(`SELECT card_id FROM printings WHERE id = ?`, [printingId]);
+  return row && row.card_id === cardId;
+}
+
+/**
+ * Add a card to the want list. If it's already wanted (same card + printing), bump it instead of
+ * failing. Opens a linked price watch when a target price is given (T4 fleshes this out; here we
+ * just create the watch so the linkage is real).
+ */
+export function addWant(userId, { cardId, printingId = null, quantity = 1, targetPrice = null, source = null, notes = null }) {
+  if (!cardId || !cardExists(cardId)) throw notFound('Card not found');
+  if (printingId != null && !printingBelongsToCard(printingId, cardId)) throw badRequest('That printing is not of this card');
+
+  const qty = Math.max(1, parseInt(quantity, 10) || 1);
+  const target = targetPrice != null && targetPrice !== '' ? parseFloat(targetPrice) : null;
+  if (target != null && (!Number.isFinite(target) || target <= 0)) throw badRequest('target_price must be a positive number');
+
+  const existing = db.get(
+    `SELECT * FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`,
+    [userId, cardId, printingId ?? 0],
+  );
+
+  if (existing) {
+    db.run(
+      `UPDATE want_list SET quantity = ?, target_price = ?, source = ?, notes = ?, status = 'wanted',
+              ordered_at = NULL, updated_at = datetime('now')
+       WHERE id = ?`,
+      [qty, target, source, notes, existing.id],
+    );
+    return getWant(userId, existing.id);
+  }
+
+  db.run(
+    `INSERT INTO want_list (user_id, card_id, printing_id, quantity, target_price, source, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [userId, cardId, printingId, qty, target, source, notes],
+  );
+  const row = db.get(
+    `SELECT * FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`,
+    [userId, cardId, printingId ?? 0],
+  );
+
+  if (target != null) linkWatch(row);
+  return getWant(userId, row.id);
+}
+
+export function updateWant(userId, id, updates) {
+  const want = getWant(userId, id);
+  if (!want) throw notFound('Want not found');
+
+  const fields = [];
+  const params = [];
+  const set = (col, val) => { fields.push(`${col} = ?`); params.push(val); };
+
+  if (updates.quantity != null) set('quantity', Math.max(1, parseInt(updates.quantity, 10) || 1));
+  if (updates.targetPrice !== undefined) {
+    const t = updates.targetPrice === null || updates.targetPrice === '' ? null : parseFloat(updates.targetPrice);
+    if (t != null && (!Number.isFinite(t) || t <= 0)) throw badRequest('target_price must be a positive number');
+    set('target_price', t);
+  }
+  if (updates.source !== undefined) set('source', updates.source);
+  if (updates.notes !== undefined) set('notes', updates.notes);
+  if (updates.printingId !== undefined) {
+    const pid = updates.printingId || null;
+    if (pid != null && !printingBelongsToCard(pid, want.card_id)) throw badRequest('That printing is not of this card');
+    set('printing_id', pid);
+  }
+
+  if (fields.length) {
+    params.push(id, userId);
+    db.run(`UPDATE want_list SET ${fields.join(', ')}, updated_at = datetime('now') WHERE id = ? AND user_id = ?`, params);
+  }
+  const fresh = getWant(userId, id);
+  if (updates.targetPrice !== undefined) syncWatchForTarget(userId, fresh);
+  return getWant(userId, id); // re-read so a newly linked watch_id is reflected
+}
+
+/**
+ * Move a want along the pipeline: wanted -> ordered -> received.
+ *  - ordered: stamps ordered_at and mutes the price alert (you already bought it).
+ *  - received: adds `quantity` copies to the collection (printing/finish/quantity adjustable by
+ *    the confirm dialog), then removes the want and its watch.
+ *  - failed: the order fell through (a fake, wrong card) — add nothing, put it back on the want
+ *    list and re-arm the alert so you can try again.
+ * Going back to wanted is allowed (received/failed drop the row or reset it).
+ */
+export function transitionWant(userId, id, toStatus, { printingId = null, quantity = null, finish = 'nonfoil' } = {}) {
+  if (![...STATUSES, 'failed'].includes(toStatus)) throw badRequest('status must be wanted, ordered, received or failed');
+  const want = getWant(userId, id);
+  if (!want) throw notFound('Want not found');
+
+  if (toStatus === 'ordered') {
+    db.run(`UPDATE want_list SET status = 'ordered', ordered_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`, [id]);
+    if (want.watch_id) { try { updateWatch(userId, want.watch_id, { isActive: false }); } catch { /* watch may be gone */ } }
+    return getWant(userId, id);
+  }
+
+  if (toStatus === 'wanted') {
+    db.run(`UPDATE want_list SET status = 'wanted', ordered_at = NULL, updated_at = datetime('now') WHERE id = ?`, [id]);
+    if (want.watch_id) { try { updateWatch(userId, want.watch_id, { isActive: true }); } catch { /* ignore */ } }
+    return getWant(userId, id);
+  }
+
+  if (toStatus === 'failed') {
+    db.run(`UPDATE want_list SET status = 'wanted', ordered_at = NULL, updated_at = datetime('now') WHERE id = ?`, [id]);
+    if (want.watch_id) { try { updateWatch(userId, want.watch_id, { isActive: true }); } catch { /* ignore */ } }
+    return { id, status: 'wanted', failed: true };
+  }
+
+  // received: add copies, then drop the row and its watch.
+  const addPrintingId = printingId || want.printing_id || defaultPrintingId(want.card_id);
+  if (!addPrintingId) throw notFound('No printing available to add for this card');
+  const fin = ['nonfoil', 'foil', 'etched'].includes(finish) ? finish : 'nonfoil';
+  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : want.quantity;
+  addOwnedCopies(userId, { id: addPrintingId }, fin, qty);
+
+  db.run(`DELETE FROM want_list WHERE id = ?`, [id]);
+  if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ } }
+  return { id, status: 'received', added: qty, printing_id: addPrintingId, finish: fin };
+}
+
+export function removeWant(userId, id) {
+  const want = getWant(userId, id);
+  if (!want) throw notFound('Want not found');
+  db.run(`DELETE FROM want_list WHERE id = ?`, [id]);
+  if (want.watch_id) { try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ } }
+  return { id, removed: true };
+}
+
+// The card's default printing id, chosen like the shopping list.
+function defaultPrintingId(cardId) {
+  const row = db.get(
+    `SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`,
+    [cardId],
+  );
+  return row?.id || null;
+}
+
+// Keep a want's linked price watch in step with its target price: create one when a target is
+// set, drop it when cleared, update the threshold when changed (re-arming only if still wanted).
+function syncWatchForTarget(userId, want) {
+  if (want.target_price != null && !want.watch_id) { linkWatch(want); return; }
+  if (want.target_price == null && want.watch_id) {
+    try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ }
+    db.run(`UPDATE want_list SET watch_id = NULL WHERE id = ?`, [want.id]);
+    return;
+  }
+  if (want.target_price != null && want.watch_id) {
+    try { updateWatch(userId, want.watch_id, { maxPrice: want.target_price, isActive: want.status === 'wanted' }); } catch { /* ignore */ }
+  }
+}
+
+// Open a linked price watch for a want with a target price and remember its id. Reuses the
+// existing watch engine (rule_type 'price', max_price = target) so alerts + history + notifications
+// all come for free.
+function linkWatch(want) {
+  const card = db.get(`SELECT name FROM cards WHERE id = ?`, [want.card_id]);
+  const printing = want.printing_id
+    ? db.get(`SELECT set_code, image_url FROM printings WHERE id = ?`, [want.printing_id])
+    : null;
+  try {
+    const watch = createWatch(want.user_id, {
+      cardName: card?.name || `card ${want.card_id}`,
+      maxPrice: want.target_price,
+      cardId: want.card_id,
+      setCode: printing?.set_code || null,
+      imageUrl: printing?.image_url || null,
+      notes: 'Want list',
+    });
+    db.run(`UPDATE want_list SET watch_id = ? WHERE id = ?`, [watch.id, want.id]);
+  } catch (e) {
+    // A watch is a bonus, not a requirement: the want still exists without it.
+    console.warn(`Want ${want.id}: could not open price watch — ${e.message}`);
+  }
+}
+
+function badRequest(message) { const e = new Error(message); e.statusCode = 400; return e; }
+function notFound(message) { const e = new Error(message); e.statusCode = 404; return e; }

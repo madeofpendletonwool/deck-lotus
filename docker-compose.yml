@@ -3,7 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: deck-lotus:latest
+    # Set DECK_LOTUS_IMAGE in .env (e.g. ghcr.io/berv63/deck-lotus:latest) to pull a published image instead of building
+    image: ${DECK_LOTUS_IMAGE:-deck-lotus:latest}
     container_name: deck-lotus
     restart: unless-stopped
     ports:

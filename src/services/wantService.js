@@ -76,7 +76,7 @@ const SEALED_SELECT = `
 function mapCardWant(r, defaults) {
   const d = r.linked_printing_id ? null : defaults.get(r.card_id);
   return {
-    id: r.id, kind: 'card', card_id: r.card_id, sealed_uuid: null, printing_id: r.printing_id,
+    id: r.id, user_id: r.user_id, kind: 'card', card_id: r.card_id, sealed_uuid: null, printing_id: r.printing_id,
     status: r.status, quantity: r.quantity, target_price: r.target_price, source: r.source, notes: r.notes,
     ordered_at: r.ordered_at, received_at: r.received_at, watch_id: r.watch_id,
     created_at: r.created_at, updated_at: r.updated_at,
@@ -91,7 +91,7 @@ function mapCardWant(r, defaults) {
 
 function mapSealedWant(r) {
   return {
-    id: r.id, kind: 'sealed', card_id: null, sealed_uuid: r.sealed_uuid, printing_id: null,
+    id: r.id, user_id: r.user_id, kind: 'sealed', card_id: null, sealed_uuid: r.sealed_uuid, printing_id: null,
     status: r.status, quantity: r.quantity, target_price: r.target_price, source: r.source, notes: r.notes,
     ordered_at: r.ordered_at, received_at: r.received_at, watch_id: r.watch_id,
     created_at: r.created_at, updated_at: r.updated_at,
@@ -125,7 +125,15 @@ export function listWants(userId, { status } = {}) {
 }
 
 export function getWant(userId, id) {
-  return db.get(`SELECT * FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+  const meta = db.get(`SELECT kind FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+  if (!meta) return null;
+  if (meta.kind === 'sealed') {
+    const r = db.get(`${SEALED_SELECT} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
+    return r ? mapSealedWant(r) : null;
+  }
+  const r = db.get(`${BASE_SELECT} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
+  if (!r) return null;
+  return mapCardWant(r, r.linked_printing_id ? new Map() : defaultPrintingsByCard([r.card_id]));
 }
 
 function cardExists(cardId) {

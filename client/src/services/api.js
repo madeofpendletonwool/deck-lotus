@@ -616,6 +616,30 @@ class ApiClient {
     return this.request(`/shopping?${params}`);
   }
 
+  // Want list / purchase pipeline methods
+  async getWants(status) {
+    const q = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request(`/wants${q}`);
+  }
+  async addWant(cardId, opts = {}) {
+    return this.request('/wants', {
+      method: 'POST',
+      body: JSON.stringify({ card_id: cardId, ...opts }),
+    });
+  }
+  async updateWant(id, updates) {
+    return this.request(`/wants/${id}`, { method: 'PATCH', body: JSON.stringify(updates) });
+  }
+  async transitionWant(id, status, opts = {}) {
+    return this.request(`/wants/${id}/transition`, {
+      method: 'POST',
+      body: JSON.stringify({ status, ...opts }),
+    });
+  }
+  async removeWant(id) {
+    return this.request(`/wants/${id}`, { method: 'DELETE' });
+  }
+
   // Inventory methods
   async getInventory(filters = {}) {
     const params = new URLSearchParams();

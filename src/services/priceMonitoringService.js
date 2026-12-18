@@ -38,7 +38,7 @@ function parseRule({ ruleType = 'price', pctChange, windowDays }) {
   return { ruleType, pctChange: pct, windowDays: window };
 }
 
-export function createWatch(userId, { cardName, maxPrice, condition = 'nm', notes, expiresAt, cardId, scryfallId, imageUrl, setCode, setName, ruleType, pctChange, windowDays }) {
+export function createWatch(userId, { cardName, maxPrice, condition = 'nm', notes, expiresAt, cardId, scryfallId, imageUrl, setCode, setName, ruleType, pctChange, windowDays, sealedUuid }) {
   if (!cardName?.trim()) throw new Error('card_name is required');
   const rule = parseRule({ ruleType: ruleType || 'price', pctChange, windowDays });
 
@@ -49,11 +49,11 @@ export function createWatch(userId, { cardName, maxPrice, condition = 'nm', note
 
   const db = getDb();
   const result = db.prepare(`
-    INSERT INTO price_watches (user_id, card_name, max_price, condition, notes, expires_at, card_id, scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO price_watches (user_id, card_name, max_price, condition, notes, expires_at, card_id, scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days, sealed_uuid)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(userId, cardName.trim(), rule.ruleType === 'price' ? parsedMax : null, condition, notes || null, expiresAt || null,
     cardId || null, scryfallId || null, imageUrl || null, setCode || null, setName || null,
-    rule.ruleType, rule.pctChange, rule.windowDays);
+    rule.ruleType, rule.pctChange, rule.windowDays, sealedUuid || null);
 
   return db.prepare('SELECT * FROM price_watches WHERE id = ?').get(result.lastInsertRowid);
 }
@@ -122,9 +122,22 @@ async function checkWatch(watch) {
   const db = getDb();
 
   try {
-    const conditionArg = watch.condition === 'any' ? null : watch.condition;
-    const result = await getLowestPrice(watch.card_name, conditionArg ?? 'nm', watch.scryfall_id || null);
-    const foundPrice = result?.lowPrice ?? null;
+    let foundPrice;
+    if (watch.sealed_uuid) {
+      // Sealed products are judged from the Card Kingdom snapshot in sealed_prices (refreshed on
+      // each MTGJSON sync), so no live store fetch and no API credentials needed.
+      const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal' AND provider = 'cardkingdom'`).get(watch.sealed_uuid);
+      foundPrice = row?.p ?? null;
+      if (foundPrice === null) {
+        // No Card Kingdom snapshot for this product yet (not imported, or a re-import dropped it) —
+        // skip this check. The watch stays active so it re-arms automatically once a price returns.
+        return { id: watch.id, cardName: watch.card_name, foundPrice: null, notified: false };
+      }
+    } else {
+      const conditionArg = watch.condition === 'any' ? null : watch.condition;
+      const result = await getLowestPrice(watch.card_name, conditionArg ?? 'nm', watch.scryfall_id || null);
+      foundPrice = result?.lowPrice ?? null;
+    }
 
     let notified = 0;
 
@@ -212,8 +225,8 @@ export async function runPriceChecks() {
   for (const watch of watches) {
     const r = await checkWatch(watch);
     results.push(r);
-    // Be polite to the API — 1.5s between requests
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    // Be polite to the store API — but sealed watches read the local snapshot, so skip the delay.
+    if (!watch.sealed_uuid) await new Promise((resolve) => setTimeout(resolve, 1500));
   }
 
   // Expire watches whose deadline has passed

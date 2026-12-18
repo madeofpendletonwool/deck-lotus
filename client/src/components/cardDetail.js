@@ -8,6 +8,7 @@
  */
 import { openLendDialog } from './lendDialog.js';
 import api from '../services/api.js';
+import * as wants from '../services/wantsStore.js';
 import { formatMana, showToast, popover } from '../utils/ui.js';
 import { uniquePrintings, sortPrintings, printingMatches, formatPrice } from '../utils/printings.js';
 import { mountCardPrices } from './cardPrices.js';
@@ -199,6 +200,7 @@ function renderShell() {
         <div class="cd-actions">
           <button type="button" class="btn btn-primary btn-sm" data-action="add-to-deck"><i class="ph ph-plus"></i> Add to deck <i class="ph ph-caret-down"></i></button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="add-selected" title="Add one nonfoil copy of the printing shown"><i class="ph ph-archive"></i> Add to collection</button>
+          <button type="button" class="btn btn-secondary btn-sm cd-want-btn" data-action="toggle-want" aria-pressed="false" title="Add this card to your want list"><i class="ph ph-heart"></i> <span class="cd-want-label">Want</span></button>
           <span class="spacer"></span>
           <a class="btn btn-ghost btn-sm" data-part="scryfall" href="${scryfallUrl(selectedPrinting(), card)}" target="_blank" rel="noopener">Scryfall <i class="ph ph-arrow-up-right"></i></a>
         </div>
@@ -215,8 +217,22 @@ function renderShell() {
   renderImage();
   renderPrinting();
   renderOwnSummary();
+  renderWantButton();
   renderTabs();
   renderPanel();
+}
+
+// Reflect want-list membership on the Want button without reloading the modal.
+function renderWantButton() {
+  const btn = root().querySelector('.cd-want-btn');
+  if (!btn || !state) return;
+  const on = wants.isWanted(state.card.id);
+  btn.setAttribute('aria-pressed', String(on));
+  btn.classList.toggle('is-wanted', on);
+  const icon = btn.querySelector('i');
+  if (icon) icon.className = on ? 'ph-fill ph-heart' : 'ph ph-heart';
+  const label = btn.querySelector('.cd-want-label');
+  if (label) label.textContent = on ? 'Wanted' : 'Want';
 }
 
 function leadTitle(skills) {
@@ -739,6 +755,13 @@ function bindEvents(el) {
         if (p) await addCopy(p.id, finishesOf(p).includes('nonfoil') ? 'nonfoil' : finishesOf(p)[0]);
         break;
       }
+      case 'toggle-want': {
+        const p = selectedPrinting();
+        const now = await wants.toggle(state.card.id, { printing_id: p ? p.id : null });
+        renderWantButton();
+        showToast(now ? `Wanting ${state.card.name}` : `Stopped wanting ${state.card.name}`, 'success');
+        break;
+      }
       case 'add-printing':
         await addCopy(Number(target.dataset.printingId), target.dataset.finish);
         break;
@@ -834,6 +857,7 @@ export async function showCardDetail(cardId, { tab } = {}) {
     const [cardResult, ownership] = await Promise.all([
       api.getCard(cardId),
       api.getCardOwnershipAndUsage(cardId).catch(() => null),
+      wants.ensureLoaded().catch(() => null),
     ]);
     clearTimeout(placeholder);
     if (seq !== openSeq) return;

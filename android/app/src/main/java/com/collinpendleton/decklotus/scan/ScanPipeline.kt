@@ -55,9 +55,10 @@ data class PrintingUpdate(val key: Long, val entry: Int, val certain: Boolean, v
  * sits there, pooling what each frame reads, and sends a [PrintingUpdate]
  * once that settles it.
  *
- * The card currently under the camera isn't counted again. Once no card has
- * been seen for a few frames the loop re-arms, so a second copy of the same
- * card counts.
+ * The card currently under the camera isn't counted again, and neither is the
+ * last card scanned if the camera loses it and finds it again. More copies of the
+ * same card are set with the count stepper in the tray; scanning a different card
+ * in between lets the first be scanned again.
  */
 class ScanPipeline(
     private val ocr: CardOcr,
@@ -93,6 +94,12 @@ class ScanPipeline(
     }
 
     private var current: Current? = null
+    /**
+     * The last card reported. It outlives [current] so a card the camera loses and finds
+     * again (poor light, a nudge) isn't counted twice. Only a different card makes
+     * another entry; extra copies come from the count stepper in the tray.
+     */
+    @Volatile private var last: Current? = null
     private var prevQuad: Quad? = null
     private var seenFrames = 0
     private var lostFrames = 0
@@ -171,11 +178,13 @@ class ScanPipeline(
             val upright = CardHasher.hash(gray)
             val flipped = CardHasher.hash(gray.rotated180())
 
-            if (cur != null) {
-                val same = minOf(CardHasher.distance(upright, 0, cur.hash), CardHasher.distance(flipped, 0, cur.hash)) < SAME_CARD_BITS
+            val ref = cur ?: last
+            if (ref != null) {
+                val same = minOf(CardHasher.distance(upright, 0, ref.hash), CardHasher.distance(flipped, 0, ref.hash)) < SAME_CARD_BITS
                 if (same) {
-                    if (!cur.settled) refinePrinting(cur, id, upright, flipped)
-                    return state(if (cur.settled) Phase.HOLDING else Phase.CHECKING_PRINTING)
+                    current = ref // found again after losing it: still the card already counted
+                    if (!ref.settled) refinePrinting(ref, id, upright, flipped)
+                    return state(if (ref.settled) Phase.HOLDING else Phase.CHECKING_PRINTING)
                 }
                 // A different card landed on top of the last one.
                 current = null
@@ -221,6 +230,7 @@ class ScanPipeline(
             val key = System.nanoTime()
             val c = Current(key, hash, match, border, printing, SystemClock.elapsedRealtime())
             current = c
+            last = c
             onCard(
                 ScanEvent(
                     key, printing.entry, match.confidence, printing.certain, hash,
@@ -254,6 +264,11 @@ class ScanPipeline(
         if (p.certain || c.reads >= MAX_COLLECTOR_READS || SystemClock.elapsedRealtime() - c.since > MAX_REFINE_MS) {
             c.settled = true
         }
+    }
+
+    /** The scan with [key] was removed (null: all of them), so laying that card down again counts. */
+    fun forgetLast(key: Long?) {
+        if (key == null || last?.key == key) last = null
     }
 
     private fun orient(flip: Boolean) {

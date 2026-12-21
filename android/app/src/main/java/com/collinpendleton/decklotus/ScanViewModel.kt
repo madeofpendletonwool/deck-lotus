@@ -172,7 +172,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         // Cards that only go in a deck aren't new copies, so they don't go anywhere
         val location = _scanLocation.value.takeIf { target == null || target.collection }
         viewModelScope.launch(Dispatchers.IO) {
-            uploads.enqueue(cards.reversed(), target, location) // oldest scan first
+            uploads.enqueue(cards.reversed().flatMap { c -> List(c.count) { c } }, target, location) // oldest scan first
             mutate { list -> list.filterNot { c -> cards.any { it.key == c.key } } }
             send()
         }
@@ -347,11 +347,16 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFoil(key: Long) = mutate { list -> list.map { if (it.key == key) it.copy(foil = !it.foil) else it } }
 
-    fun remove(key: Long) = mutate { list -> list.filterNot { it.key == key } }
+    fun remove(key: Long) { pipeline.forgetLast(key); mutate { list -> list.filterNot { it.key == key } } }
 
-    fun undo() = mutate { it.drop(1) }
+    fun undo() { _session.value.firstOrNull()?.let { pipeline.forgetLast(it.key) }; mutate { it.drop(1) } }
 
-    fun clear() = mutate { emptyList() }
+    fun clear() { pipeline.forgetLast(null); mutate { emptyList() } }
+
+    /** How many copies of a scanned card are in hand; the scanner never counts the same card twice on its own. */
+    fun setCount(key: Long, count: Int) = mutate { list ->
+        list.map { if (it.key == key) it.copy(count = count.coerceIn(1, MAX_COPIES)) else it }
+    }
 
     /** Other printings of the same card, closest picture match first. */
     fun printingsFor(card: ScannedCard): List<IndexEntry> {
@@ -448,5 +453,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_LAST_BOARD = "last_board"
         const val KEY_ALSO_COLLECTION = "also_collection"
         const val KEY_LOCATION = "location"
+        const val MAX_COPIES = 99
     }
 }

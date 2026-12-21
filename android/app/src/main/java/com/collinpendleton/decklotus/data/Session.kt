@@ -23,6 +23,8 @@ data class ScannedCard(
     val scannedAt: Long,
     /** Chosen in the printing picker; background collector reads leave it alone. */
     val pickedByHand: Boolean = false,
+    /** Copies in hand: one scan is one copy, the stepper in the tray adds more. */
+    val count: Int = 1,
 ) {
     val imageUrl: String
         get() = "https://cards.scryfall.io/normal/${if (face == 1) "back" else "front"}/${scryfallId[0]}/${scryfallId[1]}/$scryfallId.jpg"
@@ -52,7 +54,7 @@ class SessionStore(private val file: File) {
                 .sortedBy { it.first().cardName }
                 .joinToString("\n") { g ->
                     val c = g.first()
-                    "${g.size} ${c.cardName} (${c.setCode}) ${c.collectorNumber}${if (c.foil) " *F*" else ""}"
+                    "${g.sumOf { it.count }} ${c.cardName} (${c.setCode}) ${c.collectorNumber}${if (c.foil) " *F*" else ""}"
                 }
     }
 }

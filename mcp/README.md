@@ -87,7 +87,7 @@ Set these under `environment:` on the `deck-lotus-mcp` service (`MCP_PUBLIC_URL`
 **Reading the timing log.** Each request logs a line like:
 
 ```
-mcp tools/call edit_deck user=berv 812ms (auth 6ms, api 3 calls 790ms, mcp 16ms) | GET /api/decks/12 95ms, ...
+mcp tools/call edit_deck user=alice 812ms (auth 6ms, api 3 calls 790ms, mcp 16ms) | GET /api/decks/12 95ms, ...
 ```
 
 `auth` is the token check, `api` the calls made to Deck Lotus, `mcp` everything else. Tokens are never logged. Check it with `docker compose logs deck-lotus-mcp`.

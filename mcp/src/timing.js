@@ -1,7 +1,7 @@
 /**
  * One log line per MCP request, to see where the time goes:
  *
- *   mcp tools/call edit_deck user=berv 812ms (auth 6ms, api 3 calls 790ms, mcp 16ms) | GET /api/decks/12 95ms, ...
+ *   mcp tools/call edit_deck user=alice 812ms (auth 6ms, api 3 calls 790ms, mcp 16ms) | GET /api/decks/12 95ms, ...
  *
  * auth is the whoami check, api the calls the tool made to the Deck Lotus API (their time added
  * up, so calls made side by side can add up to more than the total) and mcp the rest: the SDK,

@@ -12,10 +12,10 @@ test('describeRpc names the method, the tool, and batches', () => {
 
 test('formatTiming splits the total into auth, api and the rest', () => {
   const line = formatTiming({
-    rpc: 'tools/call get_deck', user: 'berv', totalMs: 412, authMs: 7,
+    rpc: 'tools/call get_deck', user: 'alice', totalMs: 412, authMs: 7,
     calls: [{ method: 'GET', path: '/api/decks/3', ms: 300, status: 'ok' }, { method: 'GET', path: '/api/decks/3/stats', ms: 95, status: 404 }],
   });
-  assert.equal(line, 'mcp tools/call get_deck user=berv 412ms (auth 7ms, api 2 calls 395ms, mcp 10ms) | GET /api/decks/3 300ms, GET /api/decks/3/stats 95ms [404]');
+  assert.equal(line, 'mcp tools/call get_deck user=alice 412ms (auth 7ms, api 2 calls 395ms, mcp 10ms) | GET /api/decks/3 300ms, GET /api/decks/3/stats 95ms [404]');
 });
 
 test('formatTiming flags slow requests, HTTP errors and long call lists', () => {

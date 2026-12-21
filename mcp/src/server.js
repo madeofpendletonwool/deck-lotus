@@ -8,7 +8,10 @@
  *
  * Every request is checked against the API (GET /api/mcp/internal/whoami), so a token saved,
  * changed or removed in Settings → MCP server applies to the very next request. Tools are listed
- * for the token's scope: read-only tokens see read tools only.
+ * for the token's scope: read-only tokens see read tools only. Whether write tools preview first
+ * (dry_run by default) follows the token's "Preview changes before saving" setting.
+ *
+ * Each request logs one timing line (see timing.js); MCP_TIMING_LOG=off turns that off.
  */
 import express from 'express';
 import { readFileSync } from 'fs';
@@ -17,17 +20,28 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { apiFor, apiRequest, API_URL } from './api.js';
 import { registerTools } from './tools.js';
 import { EXPOSED } from './routeManifest.js';
+import { describeRpc, formatTiming, slowThreshold, timingEnabled } from './timing.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const PORT = Number(process.env.MCP_PORT || process.env.PORT) || 3001;
 const PUBLIC_URL = process.env.MCP_PUBLIC_URL || '';
+const TIMING = timingEnabled();
+const SLOW_MS = slowThreshold();
 
-const INSTRUCTIONS = `Deck Lotus is the user's self-hosted Magic: The Gathering deck builder and collection tracker.
+const WRITE_TOOLS = 'Write tools (create_deck, edit_deck, move_cards, apply_mana_package, add_price_watch, call_api for writes)';
+
+/** The server instructions, for the token's preview setting. */
+function instructionsFor(preview) {
+  return `Deck Lotus is the user's self-hosted Magic: The Gathering deck builder and collection tracker.
 Use list_decks / get_deck for decks, search_collection / find_card / location_contents for what they own and where it is,
 check_decklist to compare any list with the collection, and search_cards / get_card for card data.
-Write tools (create_deck, edit_deck, move_cards, apply_mana_package, add_price_watch, call_api for writes) default to dry_run: true:
-show the user the dry run, then call again with dry_run: false once they agree. Deck edits save a version first, so they can be undone.
+${preview
+    ? `${WRITE_TOOLS} default to dry_run: true:
+show the user the dry run, then call again with dry_run: false once they agree.`
+    : `${WRITE_TOOLS} make the change straight away: the user turned off the preview step, so don't ask before routine changes.
+Deleting or replacing data still needs confirm: true, so get the user's OK for those.`} Deck edits save a version first, so they can be undone.
 list_api_endpoints and call_api reach every other endpoint.`;
+}
 
 /** The token from the path, Authorization: Bearer, or X-MCP-Token. */
 function tokenOf(req) {
@@ -51,6 +65,15 @@ app.get('/health', (req, res) => res.json({ status: 'ok', version }));
 const MCP_PATHS = ['/mcp', '/:token/mcp'];
 
 app.post(MCP_PATHS, async (req, res) => {
+  const started = performance.now();
+  const timing = { authMs: 0, calls: [], user: null };
+  if (TIMING) {
+    res.on('close', () => console.log(formatTiming({
+      rpc: describeRpc(req.body), user: timing.user, totalMs: performance.now() - started,
+      authMs: timing.authMs, calls: timing.calls, status: res.statusCode, slowMs: SLOW_MS,
+    })));
+  }
+
   const token = tokenOf(req);
   if (!token) return rpcError(res, 401, 'Missing MCP token. Create one in Deck Lotus under Settings → MCP server and send it as "Authorization: Bearer <token>" (or put it in the URL: /<token>/mcp).');
 
@@ -60,10 +83,14 @@ app.post(MCP_PATHS, async (req, res) => {
   } catch (error) {
     const status = error.status === 401 || error.status === 403 ? 401 : 503;
     return rpcError(res, status, error.message);
+  } finally {
+    timing.authMs = performance.now() - started;
   }
+  timing.user = who.user?.username || null;
 
-  const server = new McpServer({ name: 'deck-lotus', version }, { instructions: INSTRUCTIONS });
-  registerTools(server, { api: apiFor(token), scope: who.scope, user: who.user });
+  const preview = who.previewWrites !== false;
+  const server = new McpServer({ name: 'deck-lotus', version }, { instructions: instructionsFor(preview) });
+  registerTools(server, { api: apiFor(token, TIMING ? timing.calls : null), scope: who.scope, user: who.user, preview });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     transport.close();

@@ -141,7 +141,7 @@ class ApiClient {
     return this.request('/mcp/settings');
   }
 
-  /** { token?, scope }: a token replaces the saved one; without one only the scope changes. */
+  /** { token?, scope, previewWrites? }: a token replaces the saved one; without one only the scope (and preview setting) change. */
   async saveMcpSettings(settings) {
     return this.request('/mcp/settings', { method: 'PUT', body: JSON.stringify(settings) });
   }

@@ -7,7 +7,7 @@
 import express from 'express';
 import { authenticate } from '../middleware/auth.js';
 import {
-  getMcpSettings, saveMcpToken, setMcpScope, clearMcpToken, generateMcpToken,
+  getMcpSettings, saveMcpToken, setMcpScope, setMcpPreview, clearMcpToken, generateMcpToken,
   isInternalSecret, recordHeartbeat,
 } from '../services/mcpService.js';
 
@@ -39,14 +39,16 @@ function internalOnly(req, res, next) {
 router.get('/settings', authenticate, sessionOnly, handle((req) => getMcpSettings(req.user.id)));
 
 /**
- * PUT /api/mcp/settings { token?, scope? }: save a new token (replacing the old one at once), or just change the scope.
+ * PUT /api/mcp/settings { token?, scope?, previewWrites? }: save a new token (replacing the old one at once),
+ * change the scope, and/or turn the preview step for write tools on or off.
  * A new token without a scope keeps the current one (Full access for a first token); a scope change needs a scope,
- * so an empty body can never widen a read-only token.
+ * so an empty body can never widen a read-only token. A new token keeps the current preview setting.
  */
 router.put('/settings', authenticate, sessionOnly, handle((req) => {
-  const { token, scope } = req.body || {};
+  const { token, scope, previewWrites } = req.body || {};
   if (token) saveMcpToken(req.user.id, token, scope);
-  else setMcpScope(req.user.id, scope);
+  else if (scope !== undefined || previewWrites === undefined) setMcpScope(req.user.id, scope);
+  if (previewWrites !== undefined) setMcpPreview(req.user.id, previewWrites);
   return getMcpSettings(req.user.id);
 }));
 
@@ -62,10 +64,11 @@ router.post('/settings/generate', authenticate, sessionOnly, handle(() => ({ tok
 /** POST /api/mcp/internal/heartbeat { version, publicUrl, tools }: the sidecar checking in. */
 router.post('/internal/heartbeat', internalOnly, handle((req) => recordHeartbeat(req.body || {})));
 
-/** GET /api/mcp/internal/whoami: who an MCP token belongs to, and its scope. */
+/** GET /api/mcp/internal/whoami: who an MCP token belongs to, its scope, and whether writes are previewed first. */
 router.get('/internal/whoami', internalOnly, authenticate, handle((req) => ({
   user: { id: req.user.id, username: req.user.username },
   scope: req.user.apiKeyScope,
+  previewWrites: req.user.mcpPreviewWrites !== false,
 })));
 
 export default router;

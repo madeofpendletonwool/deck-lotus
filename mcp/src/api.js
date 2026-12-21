@@ -89,14 +89,33 @@ export async function apiRequest(token, method, path, { query, body, secret: ove
   return data;
 }
 
-/** A client bound to one token. */
-export function apiFor(token) {
+/**
+ * apiRequest, timed: when calls is an array, each call adds { method, path, ms, status } to it
+ * (path without its query string), for the per-request timing log in server.js.
+ */
+export async function timedApiRequest(calls, token, method, path, opts) {
+  if (!calls) return apiRequest(token, method, path, opts);
+  const started = performance.now();
+  let status = 'ok';
+  try {
+    return await apiRequest(token, method, path, opts);
+  } catch (error) {
+    status = error.status || 'error';
+    throw error;
+  } finally {
+    calls.push({ method, path: String(path ?? '').split('?')[0], ms: performance.now() - started, status });
+  }
+}
+
+/** A client bound to one token. calls (optional) collects the timing of every API call it makes. */
+export function apiFor(token, calls = null) {
+  const call = (method, path, opts) => timedApiRequest(calls, token, method, path, opts);
   return {
-    get: (path, query) => apiRequest(token, 'GET', path, { query }),
-    post: (path, body, query) => apiRequest(token, 'POST', path, { body, query }),
-    put: (path, body) => apiRequest(token, 'PUT', path, { body }),
-    patch: (path, body) => apiRequest(token, 'PATCH', path, { body }),
-    del: (path, query) => apiRequest(token, 'DELETE', path, { query }),
-    request: (method, path, opts) => apiRequest(token, method, path, opts),
+    get: (path, query) => call('GET', path, { query }),
+    post: (path, body, query) => call('POST', path, { body, query }),
+    put: (path, body) => call('PUT', path, { body }),
+    patch: (path, body) => call('PATCH', path, { body }),
+    del: (path, query) => call('DELETE', path, { query }),
+    request: (method, path, opts) => call(method, path, opts),
   };
 }

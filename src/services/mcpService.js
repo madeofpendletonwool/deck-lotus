@@ -108,13 +108,22 @@ export function setMcpScope(userId, scope) {
   return getMcpToken(userId);
 }
 
+/** Turn the preview step for MCP write tools on (the default) or off. */
+export function setMcpPreview(userId, previewWrites) {
+  if (typeof previewWrites !== 'boolean') throw httpError('previewWrites must be true or false');
+  if (!db.run('UPDATE mcp_tokens SET preview_writes = ? WHERE user_id = ?', [previewWrites ? 1 : 0, userId]).changes) {
+    throw httpError('Save an MCP token first.', 404);
+  }
+  return getMcpToken(userId);
+}
+
 export function clearMcpToken(userId) {
   return db.run('DELETE FROM mcp_tokens WHERE user_id = ?', [userId]).changes > 0;
 }
 
-/** { scope, last_used, created_at, token } or null. token is null when it can't be shown (saved before it was kept, or JWT_SECRET changed). */
+/** { scope, preview_writes, last_used, created_at, token } or null. token is null when it can't be shown (saved before it was kept, or JWT_SECRET changed). */
 export function getMcpToken(userId) {
-  const row = db.get('SELECT scope, last_used, created_at, token_enc FROM mcp_tokens WHERE user_id = ?', [userId]);
+  const row = db.get('SELECT scope, preview_writes, last_used, created_at, token_enc FROM mcp_tokens WHERE user_id = ?', [userId]);
   if (!row) return null;
   const { token_enc: stored, ...rest } = row;
   return { ...rest, token: decryptToken(stored, displaySecret()) };
@@ -124,7 +133,7 @@ export function getMcpToken(userId) {
 export function validateMcpToken(token) {
   if (!token) return null;
   const row = db.get(
-    `SELECT t.user_id, t.scope, u.username, u.email
+    `SELECT t.user_id, t.scope, t.preview_writes, u.username, u.email
      FROM mcp_tokens t JOIN users u ON u.id = t.user_id
      WHERE t.token_hash = ?`,
     [hash(String(token).trim())]
@@ -156,6 +165,7 @@ export function authenticateMcpRequest(req) {
       email: row.email,
       is_admin: false, // admin routes are never reachable through MCP
       apiKeyScope: row.scope,
+      mcpPreviewWrites: row.preview_writes !== 0,
       viaMcp: true,
     },
   };
@@ -194,6 +204,7 @@ export function getMcpSettings(userId) {
     configured: !!token,
     token: token?.token || null,
     scope: token?.scope || 'full',
+    previewWrites: token ? token.preview_writes !== 0 : true,
     lastUsed: token?.last_used || null,
     createdAt: token?.created_at || null,
     sidecar: getSidecarStatus(),

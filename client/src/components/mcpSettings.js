@@ -39,6 +39,7 @@ function render() {
   if (!root || !state) return;
   const url = mcpUrl(state.sidecar);
   const scope = state.scope || 'full';
+  const preview = state.previewWrites !== false;
   const snippets = mcpSnippets(url, state.token);
   // Saving or removing re-renders the panel: keep the snippets open if they were
   const snippetsOpen = !!root.querySelector('.mcp-snippets[open]');
@@ -69,9 +70,12 @@ function render() {
       <fieldset class="nc-fieldset">
         <legend>Access</legend>
         <label class="nc-radio"><input type="radio" name="mcp-scope" value="full" ${scope === 'full' ? 'checked' : ''} />
-          <span><strong>Full access</strong><br><small>Read and change decks and collection. Changes are previewed first, and deck edits save a version you can restore.</small></span></label>
+          <span><strong>Full access</strong><br><small>Read and change decks and collection. Deck edits save a version you can restore.</small></span></label>
         <label class="nc-radio"><input type="radio" name="mcp-scope" value="read" ${scope === 'read' ? 'checked' : ''} />
           <span><strong>Read-only</strong><br><small>Look things up only.</small></span></label>
+        <label class="nc-radio mcp-preview"><input type="checkbox" id="mcp-preview" ${preview ? 'checked' : ''} ${scope === 'read' ? 'disabled' : ''} />
+          <span><strong>Preview changes before saving</strong><br><small>The assistant shows what would change and asks first. Turn off to let it make
+          changes straight away (faster). Deck edits still save a version, and deleting a deck or replacing your collection still needs your OK.</small></span></label>
       </fieldset>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" id="mcp-save">Save</button>
@@ -114,6 +118,7 @@ async function load() {
 async function save(root) {
   const token = root.querySelector('#mcp-token').value.trim();
   const scope = root.querySelector('input[name="mcp-scope"]:checked')?.value || 'full';
+  const previewWrites = root.querySelector('#mcp-preview')?.checked !== false;
   if (!token && !state.configured) {
     showToast('Enter a token or use Auto-generate first', 'warning');
     return;
@@ -122,7 +127,7 @@ async function save(root) {
   button.disabled = true;
   try {
     const changed = !!token && token !== state.token;
-    state = await api.saveMcpSettings(changed ? { token, scope } : { scope });
+    state = await api.saveMcpSettings(changed ? { token, scope, previewWrites } : { scope, previewWrites });
     render();
     showToast(changed ? 'MCP token saved. The MCP server uses it from now on' : 'MCP access updated', 'success');
   } catch (error) {
@@ -178,6 +183,13 @@ export function setupMcpSettings() {
         showToast(`Couldn't remove: ${error.message}`, 'error');
       }
     }
+  });
+
+  // Previewing only applies to Full access: read-only tokens can't change anything
+  root.addEventListener('change', (e) => {
+    if (e.target.name !== 'mcp-scope') return;
+    const preview = root.querySelector('#mcp-preview');
+    if (preview) preview.disabled = e.target.value === 'read';
   });
 
   root.addEventListener('submit', (e) => {

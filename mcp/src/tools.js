@@ -2,10 +2,12 @@
  * The MCP tools. Each is a thin layer over the API (see routeManifest.js for the full map), run as
  * the user whose MCP token came with the request.
  *
- * Read tools are there for every token; write tools only for a Full access token. Write tools
- * default to dry_run: true and return what would change; the assistant calls again with
- * dry_run: false to apply. Deck edits save a deck version first, so anything an assistant does
- * can be undone from the deck's History. call_api reaches every other exposed endpoint.
+ * Read tools are there for every token; write tools only for a Full access token. With "Preview
+ * changes before saving" on (Settings → MCP server, the default), write tools default to
+ * dry_run: true and return what would change; the assistant calls again with dry_run: false to
+ * apply. With it off they default to dry_run: false and act at once. Either way deleting or
+ * replacing data needs confirm: true, and deck edits save a deck version first, so anything an
+ * assistant does can be undone from the deck's History. call_api reaches every other exposed endpoint.
  */
 import { z } from 'zod';
 import { EXPOSED, matchRoute, exclusionReason } from './routeManifest.js';
@@ -13,7 +15,18 @@ import { assertSafePath } from './path.js';
 import { text, failure, page, pick, printingLabel, deckText } from './format.js';
 
 const BOARDS = ['mainboard', 'sideboard', 'maybeboard'];
-const dryRun = z.boolean().default(true).describe('true (default): only show what would change. false: make the change.');
+/** The dry_run argument, defaulting to the token's "Preview changes before saving" setting. */
+export const dryRunArg = (preview) => z.boolean().default(preview).describe(preview
+  ? 'true (default): only show what would change. false: make the change.'
+  : 'false (default): make the change. true: only show what would change.');
+
+/** Tool descriptions are written for the preview default; say the right default when it's off. */
+export const describeDryRun = (description, preview) => (preview
+  ? description
+  : description
+    .replace('dry_run (default)', 'dry_run: true')
+    .replace('default to dry_run and need dry_run: false to run', 'run straight away (dry_run: true previews them)'));
+
 const offset = z.number().int().min(0).default(0).describe('Skip this many results (for paging).');
 const limit = (n = 50, max = 200) => z.number().int().min(1).max(max).default(n).describe(`Results per page (max ${max}).`);
 
@@ -73,13 +86,20 @@ const LOCATIONS_OFF = 'Storage locations are off for this account. Turn on "Trac
 /**
  * Register every tool the token's scope allows.
  * @param server McpServer
- * @param ctx { api, scope, user }
+ * @param ctx { api, scope, user, preview } preview: the token's "Preview changes before saving" (default true)
  */
-export function registerTools(server, { api, scope }) {
+export function registerTools(server, { api, scope, preview = true }) {
   const full = scope === 'full';
+  const dryRun = dryRunArg(preview);
   const read = (name, config, fn) => server.registerTool(name, { ...config, annotations: { readOnlyHint: true, openWorldHint: false, ...config.annotations } }, safe(fn));
   const write = (name, config, fn) => {
-    if (full) server.registerTool(name, { ...config, annotations: { readOnlyHint: false, openWorldHint: false, ...config.annotations } }, safe(fn));
+    if (full) {
+      server.registerTool(name, {
+        ...config,
+        description: describeDryRun(config.description, preview),
+        annotations: { readOnlyHint: false, openWorldHint: false, ...config.annotations },
+      }, safe(fn));
+    }
   };
 
   // ── Cards ──
@@ -287,8 +307,8 @@ export function registerTools(server, { api, scope }) {
 
   server.registerTool('call_api', {
     title: 'Call any Deck Lotus API endpoint',
-    description: 'Call an endpoint from list_api_endpoints directly, for anything the other tools don\'t cover. '
-      + 'Changes (POST/PUT/PATCH/DELETE that write) default to dry_run and need dry_run: false to run; deleting, and replacing the whole collection, also need confirm: true.',
+    description: describeDryRun('Call an endpoint from list_api_endpoints directly, for anything the other tools don\'t cover. '
+      + 'Changes (POST/PUT/PATCH/DELETE that write) default to dry_run and need dry_run: false to run; deleting, and replacing the whole collection, also need confirm: true.', preview),
     inputSchema: {
       method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
       path: z.string().describe('e.g. /api/decks/12/stats. Fill in every :param.'),

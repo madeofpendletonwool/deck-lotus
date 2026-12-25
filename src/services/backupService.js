@@ -11,6 +11,7 @@ import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
 import { copiesForBackup, restoreLocations, linkRestoredLocations, restoreStack } from './copiesService.js';
 import { bracketsForBackup, restoreBrackets } from './bracketService.js';
 import { snapshotFeeds, reinstateFeeds } from './phaseFeedService.js';
+import { snapshotPlayTokens, reinstatePlayTokens } from './phasePlayService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -189,8 +190,8 @@ export function createBackup(userId = null) {
     SELECT deck_id, day, value_cents, card_count FROM deck_value_snapshots WHERE deck_id IN (${deckIds.join(',')})
   `).all() : [];
 
-  // phase_feeds is left out on purpose: its tokens open a user's decks to anyone who has them.
-  // Restores keep the feeds already here (reinstateFeeds).
+  // phase_feeds and phase_play are left out on purpose: their tokens open a user's decks, or log
+  // games on them, for anyone who has them. Restores keep the ones already here (reinstateFeeds).
 
   // Notification channels (ntfy, Discord, webhooks); the delivery log is not kept
   backup.data.notification_channels = channelsForBackup(userIds);
@@ -244,6 +245,7 @@ export function restoreBackup(backupData, options = {}) {
   // Start transaction
   const restore = db.transaction(() => {
     const phaseFeeds = overwrite && !userId ? snapshotFeeds() : [];
+    const phasePlay = overwrite && !userId ? snapshotPlayTokens() : [];
     // If overwrite is enabled, delete existing data
     if (overwrite && userId) {
       // api_keys are left alone: scoped restores don't bring keys back
@@ -309,6 +311,7 @@ export function restoreBackup(backupData, options = {}) {
     }
 
     reinstateFeeds(phaseFeeds);
+    reinstatePlayTokens(phasePlay);
 
     const restoredUserIds = usersToRestore.map(u => u.id);
 

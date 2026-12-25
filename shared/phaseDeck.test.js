@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { phaseCardName, phaseDeckNames, toPhaseDeck, toPhaseFeed } from './phaseDeck.js';
+import { fromPhaseFormat, phaseCardName, phaseDecklist, phaseDeckNames, phaseFormat, toPhaseDeck, toPhaseFeed } from './phaseDeck.js';
 
 const card = (name, quantity, extra = {}) => ({ name, quantity, board_type: 'mainboard', is_commander: 0, color_identity: '[]', ...extra });
 
@@ -58,4 +58,21 @@ test('deck names are unique, and never one of the deck\'s own cards', () => {
     { id: 6, name: '', cards: [] },
   ]);
   assert.deepEqual([...names.values()], ['Burn', 'Burn (3)', 'Burn (2)', 'Delver of Secrets deck', 'Sol Ring', 'Untitled deck']);
+});
+
+test('formats keep their meaning on the way to Phase and back', () => {
+  assert.equal(phaseFormat('brawl'), 'HistoricBrawl');
+  assert.equal(phaseFormat('modern'), 'modern');
+  assert.equal(phaseFormat(''), null);
+  for (const id of ['commander', 'duel', 'brawl', 'standardbrawl', 'predh', 'modern']) assert.equal(fromPhaseFormat(phaseFormat(id), id), id);
+  assert.equal(fromPhaseFormat('Brawl', 'commander'), 'standardbrawl');
+  assert.equal(fromPhaseFormat('Commander', 'modern'), 'commander');
+  assert.equal(fromPhaseFormat('Horde', 'modern'), 'horde');
+  assert.equal(fromPhaseFormat('', 'modern'), 'modern');
+});
+
+test('a decklist names its sections', () => {
+  const list = phaseDecklist({ commander: ['Krenko, Mob Boss'], main: [{ count: 99, name: 'Mountain' }], sideboard: [{ count: 1, name: 'Pyroblast' }] });
+  assert.equal(list, 'Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain\n\nSideboard\n1 Pyroblast');
+  assert.equal(phaseDecklist({ main: [{ count: 60, name: 'Island' }], sideboard: [] }), 'Deck\n60 Island');
 });

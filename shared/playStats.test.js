@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordOf, deckPlayStats, leaderboard, playgroup, versionVerdict, parOf, ordinal, groupBy, parseTime, gameLength, matchRecord, durationLabel } from './playStats.js';
+import { recordOf, deckPlayStats, leaderboard, playgroup, versionVerdict, parOf, ordinal, groupBy, parseTime, gameLength, matchRecord, durationLabel, gamesOfKind, digitalOpponent } from './playStats.js';
 
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
@@ -165,4 +165,18 @@ test('game length and best-of-three matches from counter games', () => {
   assert.equal(s.length.avg, 1800);
   assert.equal(s.matches.won, 1);
   assert.equal(gameLength([]).avg, null);
+});
+
+test('digital games stay out of the paper record unless asked for', () => {
+  const paper = game({ result: 'win' });
+  const counter = game({ result: 'win', source: 'counter' });
+  const ai = game({ result: 'loss', source: 'phase', vs_ai: true, ai_difficulty: 'Hard' });
+  const people = game({ result: 'loss', source: 'phase', vs_ai: false });
+  const unknown = game({ result: 'draw', source: 'phase', vs_ai: null });
+  const all = [paper, counter, ai, people, unknown];
+  assert.deepEqual(gamesOfKind(all), [paper, counter]);
+  assert.deepEqual(gamesOfKind(all, 'digital'), [ai, people, unknown]);
+  assert.equal(gamesOfKind(all, 'all').length, 5);
+  assert.deepEqual(all.map(digitalOpponent), ['', '', 'AI, Hard', 'Online', '']);
+  assert.deepEqual(deckPlayStats(all).byDigital.map((r) => [r.key, r.games]), [['AI, Hard', 1], ['Online', 1]]);
 });

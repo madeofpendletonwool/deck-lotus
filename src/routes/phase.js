@@ -12,6 +12,16 @@
  * No sign-in, the token is the credential:
  *   GET /feed/:token[?format=commander]   a Phase Feed of the user's decks; 409 when there are none
  *   GET /feed/:token/decks/:id            one of them as a Phase FeedDeck
+ *
+ * Play in Phase (src/services/phasePlayService.js):
+ *   POST /decks/:id/play       { path, decklist }: an address for the deck, good for an hour
+ *   GET /play/settings         { auto_log, last_result_at }
+ *   PUT /play/settings         { auto_log }
+ *   POST /play/reset           a new results token; decks opened earlier can't report games any more
+ *
+ * No sign-in, the link or token is the credential:
+ *   GET /play/:link                                the deck, with its resultsUrl when auto-logging is on
+ *   POST /results/:token/:deckId[?version=<id>]    log a finished game on that deck, once per game id
  */
 import express from 'express';
 import { authenticate } from '../middleware/auth.js';
@@ -19,6 +29,10 @@ import { requirePhase } from '../middleware/requirePhase.js';
 import {
   getFeed, createFeed, regenerateFeed, revokeFeed, readFeed, readFeedDeck,
 } from '../services/phaseFeedService.js';
+import {
+  createPlayLink, getPlaySettings, setPlaySettings, resetPlayToken, readLinkedDeck, phaseResultUser, logPhaseResult,
+} from '../services/phasePlayService.js';
+import { slidingLimit } from '../utils/slidingLimit.js';
 import { publicPhaseStatus } from '../utils/phaseConfig.js';
 
 const router = express.Router();
@@ -53,5 +67,30 @@ router.delete('/feed', authenticate, handle((req) => revokeFeed(req.user.id)));
 
 router.get('/feed/:token', noStore, handle((req) => readFeed(req.params.token, { format: req.query.format })));
 router.get('/feed/:token/decks/:id', noStore, handle((req) => readFeedDeck(req.params.token, req.params.id)));
+
+router.post('/decks/:id/play', authenticate, handle((req) => createPlayLink(Number(req.params.id), req.user.id)));
+router.get('/play/settings', authenticate, noStore, handle((req) => getPlaySettings(req.user.id)));
+router.put('/play/settings', authenticate, handle((req) => setPlaySettings(req.user.id, req.body)));
+router.post('/play/reset', authenticate, handle((req) => resetPlayToken(req.user.id)));
+
+router.get('/play/:link', noStore, handle((req) => readLinkedDeck(req.params.link)));
+
+// Games take minutes, so 60 in ten minutes is a backlog arriving at once, not play. Phase keeps what
+// it couldn't send and tries again later.
+const resultLimit = slidingLimit({ max: 60, windowMs: 10 * 60 * 1000 });
+const badTokenLimit = slidingLimit({ max: 60, windowMs: 60 * 1000 });
+const tooMany = () => Object.assign(new Error('Too many results at once, try again later'), { statusCode: 429 });
+
+router.post('/results/:token/:deckId', noStore, handle((req) => {
+  let userId;
+  try {
+    userId = phaseResultUser(req.params.token);
+  } catch (error) {
+    if (!badTokenLimit(req.ip)) throw tooMany();
+    throw error;
+  }
+  if (!resultLimit(userId)) throw tooMany();
+  return logPhaseResult(userId, Number(req.params.deckId), req.body, Number(req.query.version) || null);
+}));
 
 export default router;

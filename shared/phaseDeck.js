@@ -89,3 +89,31 @@ export function toPhaseFeed({ id, name, description, format, updated, decks }) {
     decks,
   };
 }
+
+/** Our formats whose name in Phase is not just ours in another case. Phase's "Brawl" is the 60 card one. */
+const PHASE_FORMATS = { duel: 'DuelCommander', brawl: 'HistoricBrawl', standardbrawl: 'Brawl', predh: 'Commander' };
+
+/** What Phase calls one of our formats. It ignores case, and a name it doesn't know. */
+export const phaseFormat = (id) => PHASE_FORMATS[id] || id || null;
+
+/**
+ * Our id for a format Phase played, preferring the deck's own when that is what it was sent as
+ * (a Pre-EDH deck is played as Commander).
+ */
+export function fromPhaseFormat(name, deckFormat) {
+  const played = String(name || '').toLowerCase();
+  if (!played) return deckFormat || null;
+  if (deckFormat && phaseFormat(deckFormat).toLowerCase() === played) return deckFormat;
+  const renamed = Object.entries(PHASE_FORMATS).find(([id, f]) => id !== 'predh' && f.toLowerCase() === played);
+  return renamed ? renamed[0] : played;
+}
+
+/** A Phase deck as the text its import box reads. */
+export function phaseDecklist({ commander, main, sideboard }) {
+  const lines = (cards) => cards.map((c) => `${c.count} ${c.name}`);
+  return [
+    ...(commander?.length ? ['Commander', ...commander.map((name) => `1 ${name}`), ''] : []),
+    'Deck', ...lines(main),
+    ...(sideboard?.length ? ['', 'Sideboard', ...lines(sideboard)] : []),
+  ].join('\n');
+}

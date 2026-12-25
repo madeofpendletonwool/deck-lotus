@@ -19,6 +19,11 @@ const newToken = () => crypto.randomBytes(32).toString('base64url');
 const isoTime = (sqlTime) => (sqlTime ? new Date(`${String(sqlTime).replace(' ', 'T')}Z`).toISOString() : null);
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
+/** One of a user's decks as the feed has it, or null when it isn't there or has no cards. */
+export function feedDeck(userId, deckId) {
+  return loadDecks(userId).find((d) => d.id === Number(deckId) && usable(d)) || null;
+}
+
 /** A user's decks that aren't cubes, with only what a feed needs, oldest first, and named for Phase. */
 function loadDecks(userId) {
   const decks = db.all(`SELECT id, name, format, updated_at FROM decks WHERE user_id = ? ORDER BY id`, [userId])

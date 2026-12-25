@@ -58,6 +58,7 @@ app.use(helmet({
 })); // Security headers
 app.use(cors()); // CORS
 app.use(compression()); // Gzip compression
+app.use('/api/phase/results', express.json({ limit: '32kb' })); // open to anyone with a results address
 app.use(express.json({ limit: '10mb' })); // JSON body parser with increased limit for backups
 // Express 5 leaves req.body undefined when a request has no JSON body; routes destructure it
 app.use((req, res, next) => {

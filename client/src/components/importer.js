@@ -10,6 +10,7 @@ import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { formatOptionsHtml } from '../utils/formatUi.js';
 import { dryRun } from '../utils/importPlan.js';
+import { mountPreconPicker } from './preconPicker.js';
 
 const PAGE_SIZE = 100;
 
@@ -375,19 +376,160 @@ function renderDone(r) {
 
 // ── Deck ─────────────────────────────────────────────────────────────────────
 
-const SOURCE_LABELS = { archidekt: 'Archidekt', moxfield: 'Moxfield', mtggoldfish: 'MTGGoldfish', tappedout: 'TappedOut' };
+const SOURCE_LABELS = {
+  archidekt: 'Archidekt',
+  moxfield: 'Moxfield',
+  mtggoldfish: 'MTGGoldfish',
+  tappedout: 'TappedOut',
+  precon: 'Commander Precon',
+};
+
+const PRECON_OWNERSHIP_HINTS = {
+  default: 'Claims free copies already in your inventory; missing cards stay unowned.',
+  owned: 'Adds all cards from this precon to your inventory and assigns them to this deck.',
+  proxy: 'Marks all cards in this deck as proxies without adding them to your inventory.',
+};
+
+let deckPreconReqSeq = 0;
+
+function renderDeckPreview(out, deck, onCreate) {
+  const boards = [['commander', 'Commander'], ['mainboard', 'Main'], ['sideboard', 'Sideboard'], ['maybeboard', 'Maybe']]
+    .filter(([k]) => deck.counts[k]).map(([k, label]) => `<span class="imp-chip">${label} ${deck.counts[k]}</span>`).join('');
+  const byBoard = (key) => deck.cards.filter((c) => (c.isCommander ? 'commander' : c.boardType) === key);
+  const list = ['commander', 'mainboard', 'sideboard', 'maybeboard'].map((k) => {
+    const cards = byBoard(k);
+    if (!cards.length) return '';
+    return `<div class="imp-deck-board"><h4>${{ commander: 'Commander', mainboard: 'Main', sideboard: 'Sideboard', maybeboard: 'Maybeboard' }[k]}</h4>
+      <ul>${cards.map((c) => `<li${deck.missing.includes(c.name) ? ' class="imp-missing"' : ''}>${c.quantity} ${escapeHtml(c.name)}${c.setCode ? ` <span class="imp-muted">${escapeHtml(c.setCode)}</span>` : ''}</li>`).join('')}</ul></div>`;
+  }).join('');
+  const sourceLine = deck.source === 'text'
+    ? 'Pasted list'
+    : `From <strong>${escapeHtml(SOURCE_LABELS[deck.source] || deck.source)}</strong>${deck.set ? ` · ${escapeHtml(deck.set)}` : ''}`;
+  const showOwnership = deck.source === 'precon';
+  let ownershipMode = 'default';
+
+  out.innerHTML = `
+    <div class="imp-deck-preview">
+      <div class="imp-row">
+        <div class="form-group imp-grow"><label for="imp-deck-name">Deck name</label>
+          <input id="imp-deck-name" value="${escapeHtml(deck.name || '')}" placeholder="Imported deck" /></div>
+        <div class="form-group"><label for="imp-deck-format">Format</label>
+          <select id="imp-deck-format">${formatOptionsHtml({ selected: deck.format || '' })}</select></div>
+      </div>
+      <p>${sourceLine} · ${boards}</p>
+      ${deck.warnings.map((w) => `<p class="nc-notice">${escapeHtml(w)}</p>`).join('')}
+      ${deck.missing.length ? `<p class="nc-notice"><i class="ph ph-warning"></i> ${deck.missing.length} card${deck.missing.length === 1 ? '' : 's'} not found on this server: ${escapeHtml(deck.missing.slice(0, 10).join(', '))}${deck.missing.length > 10 ? '…' : ''}. They'll be left out.</p>` : ''}
+      <div class="imp-deck-list">${list}</div>
+      ${showOwnership ? `
+        <div class="precon-ownership">
+          <span class="precon-ownership-label">Deck cards</span>
+          <div id="imp-precon-ownership" class="seg" role="radiogroup" aria-label="Precon card ownership">
+            <button type="button" class="seg-btn active" data-ownership="default" role="radio" aria-checked="true">From collection</button>
+            <button type="button" class="seg-btn" data-ownership="owned" role="radio" aria-checked="false">I own this deck</button>
+            <button type="button" class="seg-btn" data-ownership="proxy" role="radio" aria-checked="false">Proxied deck</button>
+          </div>
+          <p id="imp-precon-ownership-hint" class="imp-muted">${escapeHtml(PRECON_OWNERSHIP_HINTS.default)}</p>
+        </div>` : ''}
+      <div class="btn-row"><span class="spacer"></span><button id="imp-deck-create" class="btn btn-primary"><i class="ph ph-plus"></i> Create deck</button></div>
+    </div>`;
+
+  if (showOwnership) {
+    const hintEl = out.querySelector('#imp-precon-ownership-hint');
+    out.querySelectorAll('#imp-precon-ownership [data-ownership]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ownershipMode = btn.dataset.ownership;
+        out.querySelectorAll('#imp-precon-ownership [data-ownership]').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-checked', active);
+        });
+        if (hintEl) hintEl.textContent = PRECON_OWNERSHIP_HINTS[ownershipMode] || '';
+      });
+    });
+  }
+
+  document.getElementById('imp-deck-create').addEventListener('click', async (e) => {
+    const createBtn = e.currentTarget;
+    createBtn.disabled = true;
+    try {
+      const result = await onCreate({
+        name: document.getElementById('imp-deck-name').value.trim() || undefined,
+        format: document.getElementById('imp-deck-format').value,
+        ...(showOwnership ? { ownershipMode } : {}),
+      });
+      const details = [
+        result.addedToInventory ? `${result.addedToInventory} added to inventory` : '',
+        result.proxied ? `${result.proxied} marked as proxies` : '',
+        result.notFound ? `${result.notFound} not found` : '',
+      ].filter(Boolean);
+      showToast(`Imported ${result.imported} cards${details.length ? ` (${details.join(', ')})` : ''}`, 'success');
+      window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${result.deck.id}` } }));
+    } catch (error) {
+      showToast(error.message, 'error', 6000);
+      createBtn.disabled = false;
+    }
+  });
+}
 
 function renderDeckStart(prefill = '') {
   const root = document.getElementById('import-deck');
   root.innerHTML = `
     <section class="imp-card">
-      <h3>Import a deck</h3>
-      <p class="imp-muted">Paste a link to a public deck on Archidekt, Moxfield, MTGGoldfish or TappedOut, or paste the deck list itself
-        (Arena, MTGO, Moxfield text or CSV).</p>
-      <div class="form-group"><textarea id="imp-deck-source" class="mono" rows="6" spellcheck="false" placeholder="https://archidekt.com/decks/123456/my-deck&#10;&#10;or&#10;&#10;1 Sol Ring (CMR) 472&#10;1 Arcane Signet">${escapeHtml(prefill)}</textarea></div>
-      <div class="btn-row"><span class="spacer"></span><button id="imp-deck-resolve" class="btn btn-primary"><i class="ph ph-magnifying-glass"></i> Preview</button></div>
+      <div class="imp-head">
+        <h3>Import a deck</h3>
+        <div class="seg imp-deck-mode" role="tablist" aria-label="Deck import source">
+          <button type="button" class="seg-btn active" data-deck-mode="source" role="tab" aria-selected="true">Link or list</button>
+          <button type="button" class="seg-btn" data-deck-mode="precon" role="tab" aria-selected="false">Commander Precon</button>
+        </div>
+      </div>
+      <div id="imp-deck-source-panel">
+        <p class="imp-muted">Paste a link to a public deck on Archidekt, Moxfield, MTGGoldfish or TappedOut, or paste the deck list itself
+          (Arena, MTGO, Moxfield text or CSV).</p>
+        <div class="form-group"><textarea id="imp-deck-source" class="mono" rows="6" spellcheck="false" placeholder="https://archidekt.com/decks/123456/my-deck&#10;&#10;or&#10;&#10;1 Sol Ring (CMR) 472&#10;1 Arcane Signet">${escapeHtml(prefill)}</textarea></div>
+        <div class="btn-row"><span class="spacer"></span><button id="imp-deck-resolve" class="btn btn-primary"><i class="ph ph-magnifying-glass"></i> Preview</button></div>
+      </div>
+      <div id="imp-deck-precon-panel" class="hidden">
+        <p class="imp-muted">Choose any official Commander precon from MTGJSON to load its decklist.</p>
+        <div id="imp-deck-precon-picker"></div>
+      </div>
       <div id="imp-deck-result"></div>
     </section>`;
+
+  const sourcePanel = root.querySelector('#imp-deck-source-panel');
+  const preconPanel = root.querySelector('#imp-deck-precon-panel');
+  const resultEl = root.querySelector('#imp-deck-result');
+
+  const picker = mountPreconPicker(root.querySelector('#imp-deck-precon-picker'), {
+    async onSelect(precon) {
+      const reqId = ++deckPreconReqSeq;
+      picker.setLoading(precon.file);
+      resultEl.innerHTML = `<p class="imp-muted">Loading ${escapeHtml(precon.name)}…</p>`;
+      try {
+        const deck = await api.resolveCommanderPrecon(precon.file);
+        if (reqId !== deckPreconReqSeq) return;
+        renderDeckPreview(resultEl, deck, (opts) => api.importCommanderPrecon(precon.file, opts));
+      } catch (error) {
+        if (reqId !== deckPreconReqSeq) return;
+        resultEl.innerHTML = `<div class="nc-notice imp-error" role="alert"><i class="ph ph-warning"></i> ${escapeHtml(error.message)}</div>`;
+      } finally {
+        if (reqId === deckPreconReqSeq) picker.setLoading(null);
+      }
+    },
+  });
+
+  root.querySelectorAll('[data-deck-mode]').forEach((btn) => btn.addEventListener('click', () => {
+    const mode = btn.dataset.deckMode;
+    root.querySelectorAll('[data-deck-mode]').forEach((b) => {
+      const active = b === btn;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active);
+    });
+    sourcePanel.classList.toggle('hidden', mode !== 'source');
+    preconPanel.classList.toggle('hidden', mode !== 'precon');
+    resultEl.innerHTML = '';
+    if (mode === 'precon') picker.ensureLoaded();
+  }));
+
   root.querySelector('#imp-deck-resolve').addEventListener('click', resolveDeck);
 }
 
@@ -400,40 +542,7 @@ async function resolveDeck() {
   out.innerHTML = '<p class="imp-muted">Reading the deck…</p>';
   try {
     const deck = await api.resolveDeckSource(source);
-    const boards = [['commander', 'Commander'], ['mainboard', 'Main'], ['sideboard', 'Sideboard'], ['maybeboard', 'Maybe']]
-      .filter(([k]) => deck.counts[k]).map(([k, label]) => `<span class="imp-chip">${label} ${deck.counts[k]}</span>`).join('');
-    const byBoard = (key) => deck.cards.filter((c) => (c.isCommander ? 'commander' : c.boardType) === key);
-    const list = ['commander', 'mainboard', 'sideboard', 'maybeboard'].map((k) => {
-      const cards = byBoard(k);
-      if (!cards.length) return '';
-      return `<div class="imp-deck-board"><h4>${{ commander: 'Commander', mainboard: 'Main', sideboard: 'Sideboard', maybeboard: 'Maybeboard' }[k]}</h4>
-        <ul>${cards.map((c) => `<li${deck.missing.includes(c.name) ? ' class="imp-missing"' : ''}>${c.quantity} ${escapeHtml(c.name)}${c.setCode ? ` <span class="imp-muted">${escapeHtml(c.setCode)}</span>` : ''}</li>`).join('')}</ul></div>`;
-    }).join('');
-    out.innerHTML = `
-      <div class="imp-deck-preview">
-        <div class="imp-row">
-          <div class="form-group imp-grow"><label for="imp-deck-name">Deck name</label>
-            <input id="imp-deck-name" value="${escapeHtml(deck.name || '')}" placeholder="Imported deck" /></div>
-          <div class="form-group"><label for="imp-deck-format">Format</label>
-            <select id="imp-deck-format">${formatOptionsHtml({ selected: deck.format || '' })}</select></div>
-        </div>
-        <p>${deck.source === 'text' ? 'Pasted list' : `From <strong>${escapeHtml(SOURCE_LABELS[deck.source] || deck.source)}</strong>`} · ${boards}</p>
-        ${deck.warnings.map((w) => `<p class="nc-notice">${escapeHtml(w)}</p>`).join('')}
-        ${deck.missing.length ? `<p class="nc-notice"><i class="ph ph-warning"></i> ${deck.missing.length} card${deck.missing.length === 1 ? '' : 's'} not found on this server: ${escapeHtml(deck.missing.slice(0, 10).join(', '))}${deck.missing.length > 10 ? '…' : ''}. They'll be left out.</p>` : ''}
-        <div class="imp-deck-list">${list}</div>
-        <div class="btn-row"><span class="spacer"></span><button id="imp-deck-create" class="btn btn-primary"><i class="ph ph-plus"></i> Create deck</button></div>
-      </div>`;
-    document.getElementById('imp-deck-create').addEventListener('click', async (e) => {
-      e.target.disabled = true;
-      try {
-        const result = await api.importDeckSource(source, { name: document.getElementById('imp-deck-name').value.trim() || undefined, format: document.getElementById('imp-deck-format').value });
-        showToast(`Imported ${result.imported} cards${result.notFound ? ` (${result.notFound} not found)` : ''}`, 'success');
-        window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${result.deck.id}` } }));
-      } catch (error) {
-        showToast(error.message, 'error', 6000);
-        e.target.disabled = false;
-      }
-    });
+    renderDeckPreview(out, deck, (opts) => api.importDeckSource(source, opts));
   } catch (error) {
     out.innerHTML = `<div class="nc-notice imp-error" role="alert"><i class="ph ph-warning"></i> ${escapeHtml(error.message)}</div>`;
   } finally {

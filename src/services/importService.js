@@ -2,6 +2,8 @@ import db from '../db/connection.js';
 import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { isCubeFormat, DEFAULT_CUBE_SETTINGS } from '../../shared/formats.js';
 import { claimFreeCopiesForDeck } from './ownershipService.js';
+import { addToStack } from '../db/stacks.js';
+import { BOARD_SQL } from '../db/ownership.js';
 
 /**
  * Split one CSV line into fields, honoring quotes ("a, b" and doubled "" escapes).
@@ -301,11 +303,19 @@ export function findCard(name, setCode = null, collectorNumber = null) {
   return dfcCard;
 }
 
+const VALID_FINISHES = new Set(['nonfoil', 'foil', 'etched']);
+
 /**
  * Import deck from parsed card list. Lines that resolve to the same printing and board are
  * summed, since a deck holds each printing once per board.
+ *
+ * `options.ownershipMode`:
+ *   - 'default': claim any free copies already in the user's collection (default)
+ *   - 'owned':   add every mainboard/sideboard card to the user's inventory and claim them for this deck
+ *   - 'proxy':   mark every mainboard/sideboard card in this deck as proxied (without touching inventory)
  */
-export function importDeck(userId, deckName, format, cardList) {
+export function importDeck(userId, deckName, format, cardList, { ownershipMode = 'default' } = {}) {
+  const mode = ownershipMode === 'owned' || ownershipMode === 'proxy' ? ownershipMode : 'default';
   const settings = isCubeFormat(format) ? JSON.stringify(DEFAULT_CUBE_SETTINGS) : null;
   const result = db.prepare(
     `INSERT INTO decks (user_id, name, format, settings, created_at, updated_at)
@@ -330,9 +340,15 @@ export function importDeck(userId, deckName, format, cardList) {
   );
   const addCopies = db.prepare(`UPDATE deck_cards SET quantity = quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`);
   const logChange = db.prepare(`INSERT INTO deck_changes (deck_id, action, card_name, quantity, board_type) VALUES (?, 'add', ?, ?, ?)`);
+  const markOwnedCard = db.prepare(
+    `INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
+     ON CONFLICT(user_id, card_id) DO UPDATE SET quantity = 1`
+  );
 
   let imported = 0;
   let notFound = 0;
+  let addedToInventory = 0;
+  let proxied = 0;
   const missing = [];
 
   db.transaction(() => {
@@ -362,12 +378,30 @@ export function importDeck(userId, deckName, format, cardList) {
       } else {
         insertCard.run(deckId, printingId, cardData.quantity, isSideboard, cardData.isCommander ? 1 : 0, boardType, tags, cardData.colorCategory || null, cardData.notes || null);
       }
+      if (mode === 'owned' && boardType !== 'maybeboard') {
+        const finish = VALID_FINISHES.has(cardData.finish) ? cardData.finish : (cardData.isFoil ? 'foil' : 'nonfoil');
+        addToStack(db, { userId, printingId, finish, quantity: cardData.quantity });
+        markOwnedCard.run(userId, card.id);
+        addedToInventory += cardData.quantity;
+      }
       logChange.run(deckId, card.name, cardData.quantity, boardType);
       imported += cardData.quantity;
     }
-    // The new deck takes copies you own that no other deck is using
-    claimFreeCopiesForDeck(userId, deckId);
+
+    if (mode === 'proxy') {
+      // Mark every mainboard/sideboard card as proxied without claiming real copies from inventory
+      db.prepare(
+        `UPDATE deck_cards SET proxy_quantity = quantity
+         WHERE deck_id = ? AND ${BOARD_SQL.replace(/dc\./g, '')} != 'maybeboard'`
+      ).run(deckId);
+      proxied = Number(
+        db.prepare(`SELECT COALESCE(SUM(proxy_quantity), 0) AS n FROM deck_cards WHERE deck_id = ?`).get(deckId)?.n || 0
+      );
+    } else {
+      // The new deck takes copies you own that no other deck is using
+      claimFreeCopiesForDeck(userId, deckId);
+    }
   });
 
-  return { deckId, imported, notFound, missing };
+  return { deckId, imported, notFound, missing, addedToInventory, proxied };
 }

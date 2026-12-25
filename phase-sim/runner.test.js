@@ -57,6 +57,12 @@ test('a hung game is cut off and the rest go on', async () => {
   assert.equal(results[2].reason, 'timeout');
 });
 
+test('a hung game does not take the game beside it along', async () => {
+  const queue = newQueue();
+  const { results } = await over(queue, queue.add(job({ hang: 2, beside: 3 })).id);
+  assert.deepEqual(results.map((r) => [r.game, r.outcome]), [[0, 'win'], [1, 'win'], [2, 'unfinished'], [3, 'win']]);
+});
+
 test('cancelling kills the process and lets the next job start', async () => {
   const queue = newQueue({ timeoutSecs: 60 });
   const { id } = queue.add(job({ slow: 100 }, 100));

@@ -102,8 +102,8 @@ export class SimQueue {
 
   /**
    * Play `games` in a fresh process. A panic inside a game is caught by deck-sim, which carries
-   * on; when the process itself dies (out of memory, stack overflow) or hangs, the games it was
-   * playing are recorded as lost and a new process plays the rest.
+   * on; when the process itself dies (out of memory, stack overflow), the games it was playing are
+   * recorded as lost and a new process plays the rest. When it hangs, only the hung game is.
    */
   launch(j, games) {
     const [program, ...args] = this.command;
@@ -123,10 +123,10 @@ export class SimQueue {
 
     const began = Date.now();
     const watchdog = setInterval(() => {
-      const late = ready
-        ? [...playing.values()].some((at) => Date.now() - at > this.timeoutSecs * 1000 + this.graceMs)
-        : Date.now() - began > LOAD_MS;
-      if (late) {
+      const late = [...playing].filter(([, at]) => Date.now() - at > this.timeoutSecs * 1000 + this.graceMs);
+      if (late.length || (!ready && Date.now() - began > LOAD_MS)) {
+        // The other games did nothing wrong: they are left out of the results, so they get replayed
+        if (late.length) for (const game of [...playing.keys()]) if (!late.some(([g]) => g === game)) playing.delete(game);
         hung = true;
         child.kill('SIGKILL');
       }
@@ -145,7 +145,7 @@ export class SimQueue {
         j.coverage ??= e.decks;
         j.loadMs ??= e.load_ms;
       } else if (e.event === 'start') {
-        playing.set(e.game, Date.now());
+        if (!hung) playing.set(e.game, Date.now());
       } else if (e.event === 'game') {
         playing.delete(e.game);
         const { event, ...result } = e;

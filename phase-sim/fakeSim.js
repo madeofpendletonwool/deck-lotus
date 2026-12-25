@@ -14,7 +14,10 @@ say({ event: 'ready', load_ms: 1, decks: job.decks.map(() => ({ unknown: [], par
 for (const g of job.games) {
   say({ event: 'start', game: g.game });
   if (plan.die === g.game) process.kill(process.pid, 'SIGKILL');
-  if (plan.hang === g.game) await new Promise(() => setInterval(() => {}, 1000));
+  if (plan.hang === g.game) {
+    if (plan.beside) setTimeout(() => say({ event: 'start', game: plan.beside }), 700);
+    await new Promise(() => setInterval(() => {}, 1000));
+  }
   if (plan.slow) await new Promise((r) => setTimeout(r, plan.slow));
   say({ event: 'game', game: g.game, outcome: 'win', winner: g.table[0], first: 0, turns: 8, ms: 5 });
 }

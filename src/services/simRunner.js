@@ -10,7 +10,7 @@ const FEEDS_MS = 10 * 60_000;
 
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 
-async function call(path, options = {}) {
+async function call(path, options = {}, again = !options.method) {
   const { simUrl, simToken } = phaseConfig();
   if (!simUrl) throw fail('Simulations are not set up', 503);
   let res;
@@ -23,6 +23,8 @@ async function call(path, options = {}) {
     });
     body = await res.json().catch(() => null);
   } catch {
+    // Reads get a second try: a busy moment here can outlast the timeout with the runner fine
+    if (again) return call(path, options, false);
     throw fail('The simulation runner isn’t answering. Check that phase-sim is running.', 503);
   }
   if (res.ok && body) return body;

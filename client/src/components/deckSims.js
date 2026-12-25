@@ -272,7 +272,7 @@ export class DeckSims {
     const [a, b] = s.arms.map((x) => `<strong>${escapeHtml(x.label)}</strong>`);
     const over = ACTIVE.includes(s.state) ? ' so far' : '';
     if (c.verdict === 'none') return `<p class="pl-verdict">No game has been finished by both versions${over || ''}, so there is nothing to compare.</p>`;
-    const range = `The real difference is likely between ${c.low < 0 ? `${points(c.low)} worse` : `${points(c.low)} better`} and ${c.high > 0 ? `${points(c.high)} better` : `${points(c.high)} worse`}.`;
+    const range = `For ${b} the real difference is likely between ${c.low < 0 ? `${points(c.low)} worse` : `${points(c.low)} better`} and ${c.high > 0 ? `${points(c.high)} better` : `${points(c.high)} worse`}.`;
     const same = c.pairs - c.onlyA - c.onlyB;
     const detail = `Over ${plural(c.pairs, 'game')} both finished, ${same} came out the same, ${b} won ${c.onlyB} that ${a} lost, and ${a} won ${c.onlyA} that ${b} lost.`;
     if (c.verdict === 'unclear') {

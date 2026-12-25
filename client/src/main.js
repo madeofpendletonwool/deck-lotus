@@ -56,7 +56,7 @@ const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sea
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
-  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|combos|upgrades|health))?\/?$/);
+  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|simulate|combos|upgrades|health))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
   if (/^\/settings\/api\/?$/.test(pathname)) return { page: 'api-docs', deckId: null };

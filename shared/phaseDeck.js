@@ -33,6 +33,29 @@ function entries(cards) {
 }
 
 /**
+ * Deck names Phase can tell apart, by deck id. It files decks under their names, so a second "Burn"
+ * becomes "Burn (2)": pass decks oldest first and names don't move when decks are added. It also
+ * takes a card in the main deck for the commander when the deck is called the same and has none, so
+ * a 60-card "Delver of Secrets" becomes "Delver of Secrets deck".
+ */
+export function phaseDeckNames(decks) {
+  const names = new Map();
+  const taken = new Set(decks.map((d) => String(d.name)));
+  const used = new Set();
+  for (const deck of decks) {
+    const { name: base, main, commander } = toPhaseDeck(deck);
+    let name = base;
+    if (!commander && main.some((c) => c.name === base)) name = `${base} deck`;
+    // A made-up name steps around the names other decks were given by hand
+    const wanted = name;
+    for (let n = 2; used.has(name) || (name !== base && taken.has(name)); n++) name = `${wanted} (${n})`;
+    used.add(name);
+    names.set(deck.id, name);
+  }
+  return names;
+}
+
+/**
  * One deck with its cards (deckService.getDeckById) as a Phase feed deck. The maybeboard is left
  * out. Commanders are listed only under `commander`, as plain names, which every Phase reader takes.
  */

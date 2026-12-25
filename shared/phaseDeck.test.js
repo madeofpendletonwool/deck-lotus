@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { phaseCardName, toPhaseDeck, toPhaseFeed } from './phaseDeck.js';
+import { phaseCardName, phaseDeckNames, toPhaseDeck, toPhaseFeed } from './phaseDeck.js';
 
 const card = (name, quantity, extra = {}) => ({ name, quantity, board_type: 'mainboard', is_commander: 0, color_identity: '[]', ...extra });
 
@@ -46,4 +46,16 @@ test('a feed has the fields Phase insists on', () => {
   assert.equal(feed.version, 1798070400);
   assert.equal(feed.updated, '2026-12-24T00:00:00.000Z');
   assert.equal('format' in feed, false);
+});
+
+test('deck names are unique, and never one of the deck\'s own cards', () => {
+  const names = phaseDeckNames([
+    { id: 1, name: 'Burn', cards: [] },
+    { id: 2, name: 'Burn', cards: [] },
+    { id: 3, name: 'Burn (2)', cards: [] },
+    { id: 4, name: 'Delver of Secrets', cards: [card('Delver of Secrets // Insectile Aberration', 4)] },
+    { id: 5, name: 'Sol Ring', cards: [card('Sol Ring', 1), card('Golos, Tireless Pilgrim', 1, { is_commander: 1 })] },
+    { id: 6, name: '', cards: [] },
+  ]);
+  assert.deepEqual([...names.values()], ['Burn', 'Burn (3)', 'Burn (2)', 'Delver of Secrets deck', 'Sol Ring', 'Untitled deck']);
 });

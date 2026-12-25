@@ -6435,6 +6435,23 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .apikey-read { background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--info); }
 .apikey-full { background: var(--bg-hover); color: var(--text-secondary); }
 
+/* Settings → MCP server (components/mcpSettings.js) */
+.mcp-status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.mcp-online { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.mcp-offline { background: var(--bg-hover); color: var(--text-muted); }
+.mcp-online i, .mcp-offline i { font-size: 0.625rem; }
+.mcp-field-row { display: flex; gap: var(--space-2); align-items: center; }
+.mcp-field-row input { flex: 1; min-width: 0; font-family: monospace; }
+.mcp-meta { margin-top: var(--space-1); }
+.mcp-form .nc-fieldset { margin-bottom: var(--space-3); }
+.mcp-snippets { margin-top: var(--space-4); }
+.mcp-snippets summary { cursor: pointer; font-weight: 600; }
+.mcp-snippet { margin-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
+@media (max-width: 600px) {
+  .mcp-field-row { flex-wrap: wrap; }
+  .mcp-field-row input { flex-basis: 100%; }
+}
+
 .apidoc { display: flex; flex-direction: column; gap: var(--space-5); max-width: 60rem; }
 .apidoc-muted { color: var(--text-muted); font-size: 0.8125rem; }
 .apidoc-toc { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }

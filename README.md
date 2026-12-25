@@ -19,7 +19,8 @@
     <a href="#-a-quick-tour">Tour</a> ·
     <a href="#-everything-it-does">All features</a> ·
     <a href="#-configuration">Configuration</a> ·
-    <a href="#-api">API</a>
+    <a href="#-api">API</a> ·
+    <a href="#-mcp-server">MCP</a>
   </p>
 
   <br>
@@ -285,6 +286,7 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **Multi-User** — each user has their own decks, inventory, and price watches
 - **JWT Authentication** — secure token-based auth with refresh tokens
 - **API Keys** — generate named API keys for external integrations
+- **MCP Server** — let AI assistants (Claude, ChatGPT, IDE agents) search cards, read and edit decks, and check lists against your collection, with an MCP token from Settings (see [MCP server](#-mcp-server))
 - **Gravatar Support** — profile pictures via Gravatar with colorful initials fallback
 - **User Statistics** — deck count, card count, shared decks, and API keys at a glance
 
@@ -323,6 +325,11 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | No | Refresh token lifetime |
 | `MTGJSON_URL` | (auto) | No | Custom MTGJSON download URL |
 | `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
+| `MCP_PUBLIC_URL` | `http://<host>:3001/mcp` | No | (`deck-lotus-mcp` container) The URL assistants connect to, shown in Settings → MCP server. Set it when the MCP server is behind a reverse proxy. |
+| `MCP_PORT` | `3001` | No | (compose) Host port for the MCP server |
+| `IMAGE_PREFIX` | *(empty: build locally)* | No | (compose) Pull published images instead of building, e.g. `ghcr.io/<owner>/` (with the trailing `/`). Applies to `deck-lotus` and `deck-lotus-mcp`. |
+| `IMAGE_TAG` | `latest` | No | (compose) Image tag to run. Every build on `main` is also tagged `sha-<commit>`. |
+| `MCP_INTERNAL_SECRET` | (generated) | No | Secret the API and the MCP container share. Generated into the data volume on first start; set it on both only to manage it yourself. |
 
 ### Mana Pool setup
 
@@ -465,6 +472,25 @@ curl -H "X-API-Key: your-api-key" http://localhost:3000/api/cards/search?q=light
 ```
 
 </details>
+
+<br>
+
+## 🤖 MCP server
+
+> **Full guide: [`mcp/README.md`](mcp/README.md)**: setup, tools, safety, configuration, troubleshooting, and how to use it without burning tokens.
+
+Deck Lotus ships an optional [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI assistant can work with your own instance: "build me a Golgari aristocrats deck mostly from cards I own", "where is my spare Sol Ring?", "what am I missing across these three decks?". It talks only to your server, as you.
+
+- **Its own container.** `deck-lotus-mcp` (in `mcp/`) runs beside the API in `docker-compose.yml` and listens on port 3001 (`POST /mcp`, Streamable HTTP; clients that can't send headers, such as claude.ai custom connectors, use `POST /<token>/mcp`). It reaches the API over the compose network with a secret the two containers share, so nobody has to create an API key for it. Remove the service to leave MCP out.
+- **Turn it on per user.** In **Settings → MCP server** (below API Keys), press **Auto-generate**, pick Full access or Read-only, and **Save**. The MCP server accepts the new token on the very next request and the old one stops working. The saved token loads as dots; the eye shows it (it is kept encrypted with `JWT_SECRET`, and only a signed-in session can read it). The same panel shows whether the MCP server is running, its URL, and ready-to-paste config for Claude Code, JSON-configured clients, local-only clients (via `mcp-remote`) and a connector URL for clients that can't send headers (claude.ai custom connectors). A token you type yourself must be at least 24 characters of letters, numbers and `. _ ~ -`; Auto-generate makes a strong one.
+- **Tools.** `search_cards`, `get_card`, `list_decks`, `get_deck`, `deck_health`, `check_decklist`, `shopping_list`, `search_collection`, `find_card`, `list_locations`, `location_contents`, `pull_list`, `put_away_list`; with Full access also `create_deck`, `edit_deck`, `apply_mana_package`, `move_cards` and `add_price_watch`. `list_api_endpoints` and `call_api` reach every other endpoint the token is allowed.
+- **Safe by default.** Write tools default to `dry_run: true` and return exactly what would change (Settings → MCP server has a **Preview changes before saving** switch to let them act straight away). Deleting or replacing data through `call_api` also needs `confirm: true`. Every deck edit saves a deck version first, so you can restore it from the deck's History. Admin, account and API key routes are never exposed.
+- **Keep token use down.** The habits that save the most (one rule and bulk changes per chat, a new chat per job, a Read-only token for research) are in the MCP guide.
+- **New endpoints.** Every API route is listed in `mcp/src/routeManifest.js` as read, full or excluded; `mcp/test/routeManifest.test.js` fails until a new route is added there.
+
+```bash
+claude mcp add --transport http deck-lotus http://localhost:3001/mcp --header "Authorization: Bearer <your MCP token>"
+```
 
 <br>
 

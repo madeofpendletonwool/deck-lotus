@@ -1,0 +1,304 @@
+/**
+ * Which API routes the MCP server can reach, and which it can't.
+ *
+ * EVERY route the API registers must be classified here: mcp/test/routeManifest.test.js reads
+ * src/server.js and src/routes/*.js and fails when a route is missing (or listed but gone). So
+ * when you add an endpoint, decide here whether assistants should have it:
+ *
+ *   'read'             any MCP token. GETs, plus the POSTs that only look things up; those must
+ *                      also be in MCP_READ_ONLY_POSTS (shared/mcp.js).
+ *   'full'             only a Full access MCP token: anything that changes data.
+ *   { exclude: why }   never reachable through MCP.
+ *
+ * Whole areas that are never exposed are in EXCLUDED_PREFIXES; new routes under them are covered.
+ * The description is what the assistant reads in list_api_endpoints, so say what it does and
+ * which query or body fields matter.
+ */
+
+export const EXCLUDED_PREFIXES = [
+  { prefix: '/api/admin/', reason: 'Admin routes (users, settings, sync, backup and restore) are never exposed through MCP.' },
+  { prefix: '/api/auth/', reason: 'Accounts, sign-in and API keys stay in the app.' },
+  { prefix: '/api/mcp/', reason: 'The MCP token is managed in the app; the internal routes are for the sidecar itself.' },
+  { prefix: '/api/price-history/admin/', reason: 'Admin only.' },
+];
+
+const R = 'read';
+const F = 'full';
+const X = (reason) => ({ exclude: reason });
+
+/** [route, access, description] */
+export const ROUTES = [
+  // ── Cards ──
+  ['GET /api/cards/browse', R, 'Browse cards with filters. ?name, type, colors=W,U, subtypes, sets, rarities, cmcMin, cmcMax, onlyOwned=true, sort, page, limit (max 200).'],
+  ['GET /api/cards/search', R, 'Search cards by name (autocomplete). ?q= (2+ chars), limit (max 100), type.'],
+  ['GET /api/cards/random', R, 'Random cards. ?count='],
+  ['GET /api/cards/stats', R, 'How many cards, printings and sets the database holds.'],
+  ['GET /api/cards/subtypes', R, 'Every creature/land/etc. subtype, for searching.'],
+  ['GET /api/cards/:id', R, 'A card with oracle text, every printing and its prices.'],
+  ['GET /api/cards/:id/printings', R, 'Every printing of a card.'],
+  ['POST /api/cards/resolve', R, 'Card data and prices for names or a pasted list. { names: [] } or { text }.'],
+  ['GET /api/cards/name/:name', R, 'A card by exact name.'],
+  ['GET /api/cards/printing/:uuid', R, 'One printing by MTGJSON uuid.'],
+  ['POST /api/cards/:id/owned', F, 'Set owned quantities for a card.'],
+  ['GET /api/cards/owned/all', R, 'Every owned card id and quantity.'],
+  ['GET /api/cards/:id/owned', R, 'How many of a card you own, by printing.'],
+  ['GET /api/cards/:id/ownership-usage', R, 'Owned copies of a card and which decks use them.'],
+  ['POST /api/cards/printings/:printingId/quantity', F, 'Set owned quantity of one printing. { quantity, finish }'],
+
+  // ── Decks ──
+  ['GET /api/decks', R, 'Your decks and cubes with counts, prices and brackets.'],
+  ['GET /api/decks/collection-summary', R, 'Per deck: how much of it you own.'],
+  ['POST /api/decks', F, 'Create an empty deck. { name, format, description }'],
+  ['GET /api/decks/:id', R, 'A deck with every card row (row id, board, printing, ownership).'],
+  ['PUT /api/decks/:id', F, 'Change a deck\'s name, format, description or settings.'],
+  ['DELETE /api/decks/:id', F, 'Delete a deck.'],
+  ['GET /api/decks/:id/stats', R, 'Mana curve, colors and type counts.'],
+  ['GET /api/decks/:id/price', R, 'What the deck costs, total and per card.'],
+  ['POST /api/decks/:id/cards', F, 'Add a printing. { printingId, quantity, boardType: mainboard|sideboard|maybeboard, isCommander }'],
+  ['PUT /api/decks/:id/cards/:cardId', F, 'Change a deck row (cardId = row id): { quantity, boardType, printingId, isCommander, tags, notes }'],
+  ['DELETE /api/decks/:id/cards/:cardId', F, 'Remove a deck row (cardId = row id).'],
+  ['POST /api/decks/import', F, 'Create a deck from pasted text. { name, format, deckList }'],
+  ['POST /api/decks/:id/share', F, 'Create or get the deck\'s public share link.'],
+  ['DELETE /api/decks/:id/share', F, 'Turn the share link off.'],
+  ['GET /api/decks/share/:token', R, 'A shared deck by its share token.'],
+  ['GET /api/decks/share/:token/export/text', R, 'A shared deck as plain text.'],
+  ['POST /api/decks/share/:token/import', F, 'Copy a shared deck into your decks.'],
+  ['GET /api/decks/:id/versions', R, 'Saved versions of a deck, newest first.'],
+  ['POST /api/decks/:id/versions', F, 'Save the deck as a version. { name }'],
+  ['DELETE /api/decks/:id/versions/:versionId', F, 'Delete a saved version.'],
+  ['GET /api/decks/:id/events', R, 'Cube events with seats and matches.'],
+  ['POST /api/decks/:id/events', F, 'Create a cube event.'],
+  ['PUT /api/decks/:id/events/:eventId', F, 'Change a cube event.'],
+  ['DELETE /api/decks/:id/events/:eventId', F, 'Delete a cube event.'],
+  ['POST /api/decks/:id/events/:eventId/seats', F, 'Add a seat to an event.'],
+  ['PUT /api/decks/:id/events/:eventId/seats/:seatId', F, 'Change a seat.'],
+  ['DELETE /api/decks/:id/events/:eventId/seats/:seatId', F, 'Remove a seat.'],
+  ['POST /api/decks/:id/events/:eventId/rounds', F, 'Pair the next Swiss round.'],
+  ['DELETE /api/decks/:id/events/:eventId/rounds/:round', F, 'Remove a round.'],
+  ['POST /api/decks/:id/events/:eventId/matches', F, 'Add a match.'],
+  ['PUT /api/decks/:id/events/:eventId/matches/:matchId', F, 'Record a match result.'],
+  ['DELETE /api/decks/:id/events/:eventId/matches/:matchId', F, 'Delete a match.'],
+  ['POST /api/decks/:id/events/:eventId/photos', X('Takes a raw image upload.')],
+  ['GET /api/decks/:id/events/:eventId/photos/:photoId', X('Returns an image file, not JSON.')],
+  ['PUT /api/decks/:id/events/:eventId/photos/:photoId', F, 'Assign a photo to a seat. { seat_id }'],
+  ['DELETE /api/decks/:id/events/:eventId/photos/:photoId', F, 'Delete an event photo.'],
+  ['POST /api/decks/:id/cards/bulk', F, 'Change many rows: { ids, addTags, removeTags, colorCategory, boardType, remove }'],
+  ['GET /api/decks/share/:token/collection', R, 'A shared deck against your collection.'],
+  ['GET /api/decks/:id/cards/:deckCardId/owned', R, 'Which owned copies a deck row uses.'],
+  ['PUT /api/decks/:id/cards/:deckCardId/owned', F, 'Pick the owned copies a deck row uses.'],
+  ['PUT /api/decks/:id/cards/:deckCardId/proxy', F, 'Mark a deck row as proxied or not.'],
+  ['POST /api/decks/:id/proxies', F, 'Mark missing cards as proxies.'],
+  ['POST /api/decks/:id/claim-free', F, 'Give the deck any owned copies no other deck uses.'],
+  ['GET /api/decks/:id/collection', R, 'The deck against your collection: owned, free, in other decks, missing.'],
+  ['GET /api/decks/:id/collection/binder', R, 'Where each card of the deck is in your binders and boxes.'],
+  ['GET /api/decks/:id/history', R, 'Every change made to the deck.'],
+  ['GET /api/decks/:id/legality', R, 'Legality in every format.'],
+  ['GET /api/decks/:id/tokens', R, 'Tokens the deck makes.'],
+  ['GET /api/decks/:id/legality/:format', R, 'Legality in one format, with the reasons.'],
+  ['GET /api/decks/:id/optimize-printings', R, 'Cheaper or owned printings for the deck.'],
+  ['GET /api/decks/:id/optimize-printings/sets', R, 'Sets the deck could be rebuilt from.'],
+  ['POST /api/decks/:id/optimize-printings/analyze-set', R, 'How much of the deck one set covers. { setCode, onlyUnowned }'],
+  ['POST /api/decks/:id/optimize-printings/apply', F, 'Switch deck rows to the chosen printings.'],
+
+  // ── Deck versions and play log ──
+  ['GET /api/decks/:id/versions/compare', R, 'Compare two versions. ?from=&to='],
+  ['PUT /api/decks/:id/versions/:versionId', F, 'Rename a version.'],
+  ['POST /api/decks/:id/versions/:versionId/restore', F, 'Restore the deck to a version (the current list is saved first).'],
+  ['GET /api/decks/:id/games', R, 'Games logged with a deck.'],
+  ['POST /api/decks/:id/games', F, 'Log a game.'],
+  ['PUT /api/decks/:id/games/:gameId', F, 'Change a logged game.'],
+  ['DELETE /api/decks/:id/games/:gameId', F, 'Delete a logged game.'],
+  ['GET /api/play/games', R, 'Every logged game.'],
+  ['GET /api/play/suggest', R, 'Which deck to play next.'],
+
+  // ── Sets ──
+  ['GET /api/sets', R, 'Every set.'],
+  ['GET /api/sets/search', R, 'Search sets. ?q='],
+  ['GET /api/sets/:code', R, 'One set.'],
+  ['GET /api/sets/:code/cards', R, 'The cards of a set.'],
+
+  // ── Collection ──
+  ['GET /api/shopping', R, 'Cards your decks need that you don\'t own, with prices. ?deckIds=1,2 (all decks if left out).'],
+  ['GET /api/inventory', R, 'Collection, a page at a time. ?name, colors, type, sets, finish, availability, sort, page, limit.'],
+  ['GET /api/inventory/index', R, 'The whole collection in one compact response (large). ?cards=1,2 for some cards only.'],
+  ['GET /api/inventory/stats', R, 'Collection totals: cards, copies, value.'],
+  ['GET /api/inventory/contested', R, 'Cards more decks want than you own.'],
+  ['GET /api/inventory/search', R, 'Search the collection by name. ?q='],
+  ['GET /api/inventory/sets', R, 'Sets in your collection.'],
+  ['POST /api/inventory/bulk-add', F, 'Add copies. { items: [{ cardName, setCode?, quantity, finish } | { printingId, quantity }] }'],
+  ['POST /api/inventory/quick-add', F, 'Set how many of one printing and finish you own. { printingId, quantity, finish }'],
+  ['POST /api/inventory/scans', F, 'Add a batch of scanned cards. { batchId, items: [{ scryfallId, finish, quantity }], deckId?, locationId? }'],
+
+  // ── Copies and storage ──
+  ['GET /api/copies/settings', R, 'Which copy features are on (condition, purchase price, locations).'],
+  ['PUT /api/copies/settings', F, 'Turn copy features on or off.'],
+  ['GET /api/copies/locations', R, 'Storage locations (boxes, binders) with card counts.'],
+  ['POST /api/copies/locations', F, 'Create a location. { name, kind }'],
+  ['PUT /api/copies/locations/order', F, 'Reorder locations. { ids }'],
+  ['PUT /api/copies/locations/:id', F, 'Rename or change a location.'],
+  ['DELETE /api/copies/locations/:id', F, 'Delete a location. ?moveTo= another location id.'],
+  ['GET /api/copies/cards/:cardId/stacks', R, 'Every stack of a card you own: location, finish, condition, claiming deck.'],
+  ['PATCH /api/copies/stacks/:id', F, 'Change a stack (condition, language, price, location, quantity split).'],
+  ['POST /api/copies/stacks/merge', F, 'Merge stacks. { ids }'],
+  ['POST /api/copies/move', F, 'Move copies to a location. { cardIds?, stackIds?, locationId (null = unsorted) }'],
+  ['GET /api/copies/decks/:deckId/pull-list', R, 'Where to find each card to build a deck.'],
+  ['GET /api/copies/decks/:deckId/put-away', R, 'Where to put each card back when taking a deck apart.'],
+  ['GET /api/copies/report', R, 'Cost basis and gain per card.'],
+  ['GET /api/copies/bulk-sorting', R, 'Which copies are worth more than bulk. ?min='],
+
+  // ── Price watches and history ──
+  ['GET /api/price-monitoring/status', R, 'Whether price checks are set up.'],
+  ['GET /api/price-monitoring', R, 'Your price watches with latest prices.'],
+  ['POST /api/price-monitoring', F, 'Watch a card. { card_name, max_price?, condition?, rule_type?, pct_change?, window_days? }'],
+  ['PUT /api/price-monitoring/:id', F, 'Change a watch.'],
+  ['DELETE /api/price-monitoring/:id', F, 'Delete a watch.'],
+  ['GET /api/price-monitoring/:id/history', R, 'Price checks recorded for a watch.'],
+  ['POST /api/price-monitoring/check-now', X('Runs price checks for every user on the server.')],
+  ['GET /api/price-monitoring/schedule', R, 'The server\'s price check schedule.'],
+  ['POST /api/price-monitoring/schedule', X('Changes the schedule for the whole server.')],
+  ['GET /api/price-history/card/:cardId', R, 'Price history of a card.'],
+  ['GET /api/price-history/collection', R, 'Collection value over time.'],
+  ['GET /api/price-history/decks', R, 'Deck values over time.'],
+  ['GET /api/price-history/deck/:deckId/trend', R, 'One deck\'s value trend.'],
+  ['POST /api/price-history/signals', R, 'Buy signals for cards. { cardIds }'],
+  ['GET /api/price-history/movers', R, 'Biggest price movers. ?window=7&by=cents|pct&format=&mine=1'],
+
+  // ── Shopping helpers ──
+  ['GET /api/manapool/status', R, 'Whether the Mana Pool integration is set up.'],
+  ['POST /api/manapool/optimize', F, 'Ask Mana Pool for the cheapest cart. { items: [{ name, quantity }] }'],
+  ['POST /api/manapool/validate-deck', F, 'Check a decklist with Mana Pool. { decklist, format }'],
+  ['POST /api/manapool/card-info', F, 'Card info from Mana Pool. { names }'],
+  ['GET /api/cart-split/vendors', R, 'Your store settings for splitting a cart.'],
+  ['PUT /api/cart-split/vendors', F, 'Change store settings.'],
+  ['POST /api/cart-split/offers', R, 'Cheapest printing per card at each store. { cards: [{ card_id, qty }], finish }'],
+  ['GET /api/new-cards', R, 'New cards that fit your decks. ?days='],
+  ['GET /api/new-cards/summary', R, 'Count of new cards worth a look.'],
+  ['GET /api/new-cards/settings', R, 'New-card watch settings.'],
+  ['PUT /api/new-cards/settings', F, 'Change new-card watch settings.'],
+  ['POST /api/new-cards/viewed', F, 'Mark new cards as seen.'],
+  ['POST /api/new-cards/dismiss', F, 'Dismiss a suggested new card.'],
+  ['POST /api/new-cards/mute', F, 'Mute suggestions for a deck or card.'],
+  ['POST /api/new-cards/add', F, 'Add a suggested card to a deck.'],
+  ['POST /api/new-cards/detect', F, 'Look for new cards now.'],
+
+  // ── Formats, notifications ──
+  ['GET /api/formats/canlander-points', R, 'Canadian Highlander points list.'],
+  ['GET /api/notifications/events', R, 'Event types a notification channel can subscribe to.'],
+  ['GET /api/notifications/channels', R, 'Your notification channels.'],
+  ['POST /api/notifications/channels', F, 'Add a channel. { kind: ntfy|discord|webhook, name, config, event_types }'],
+  ['PUT /api/notifications/channels/:id', F, 'Change a channel.'],
+  ['DELETE /api/notifications/channels/:id', F, 'Delete a channel.'],
+  ['POST /api/notifications/channels/:id/test', F, 'Send a test message.'],
+  ['POST /api/notifications/channels/:id/rotate-secret', X('Returns a webhook signing secret; rotate it in the app.')],
+  ['GET /api/notifications/channels/:id/deliveries', R, 'Recent deliveries of a channel.'],
+
+  // ── Import ──
+  ['GET /api/import/formats', R, 'Collection CSV formats the importer reads.'],
+  ['POST /api/import/collection/preview', F, 'Start a collection CSV import. { text, fileName } → a job to poll.'],
+  ['GET /api/import/collection/jobs/:id', R, 'Import job progress and summary.'],
+  ['GET /api/import/collection/jobs/:id/rows', R, 'Rows of an import job.'],
+  ['POST /api/import/collection/jobs/:id/commit', F, 'Write a previewed import. { mode: merge|replace, picks, exclude }. replace swaps out the whole collection.'],
+  ['POST /api/import/deck/resolve', R, 'Read a deck from a URL (Archidekt, Moxfield, MTGGoldfish, TappedOut) or text without saving. { source }'],
+  ['POST /api/import/deck', F, 'Create a deck from a URL or text. { source, name?, format? }'],
+
+  // ── Deck intelligence, health and brackets ──
+  ['GET /api/intel/features', R, 'Which deck intelligence features are on.'],
+  ['PUT /api/intel/features/:feature', F, 'Turn a deck intelligence feature on or off.'],
+  ['GET /api/intel/combos/status', R, 'Combo data status.'],
+  ['POST /api/intel/combos/sync', F, 'Refresh combo data from Commander Spellbook.'],
+  ['GET /api/intel/combos/collection', R, 'Combos you can assemble from your collection.'],
+  ['GET /api/intel/decks/:id/combos', R, 'Combos in or near a deck. ?identity=&legal='],
+  ['GET /api/intel/decks/:id/upgrades', R, 'Upgrade suggestions for a deck.'],
+  ['POST /api/intel/build/analyze', R, 'A list against your collection: owned, free, in other decks, missing, cost. { text } | { commander }'],
+  ['POST /api/intel/build/create', F, 'Create a deck from an analyzed list. { name, format, entries, missing: shop|proxy }'],
+  ['GET /api/intel/buildable', R, 'Decks you could build mostly from cards you own.'],
+  ['POST /api/intel/buildable/refresh', F, 'Recompute buildable decks.'],
+  ['GET /api/health/decks', R, 'Health scores of every deck.'],
+  ['GET /api/health/decks/:id', R, 'Deck health report: power level, mana base, roles, card evaluations. ?refresh=1'],
+  ['GET /api/health/decks/:id/find', R, 'Cards that fill a role the deck is short on. ?role=&owned=all|owned|free&maxMv=&limit='],
+  ['GET /api/health/decks/:id/cards/:cardId/related', R, 'Cards related to one in the deck.'],
+  ['GET /api/health/decks/:id/mana-packages', R, 'Mana base packages for a deck.'],
+  ['POST /api/health/decks/:id/mana-packages/apply', F, 'Apply a mana package (the deck is saved as a version first).'],
+  ['GET /api/brackets/decks/:id', R, 'Commander bracket estimate with reasons.'],
+  ['PUT /api/brackets/decks/:id', F, 'Pick a bracket by hand. { bracket: 1-5 | null }'],
+  ['PUT /api/brackets/settings', F, 'Bracket settings. { spellbook }'],
+  ['GET /api/brackets/settings', R, 'Bracket settings.'],
+  ['GET /api/brackets/tags', R, 'Bracket card tag status.'],
+  ['POST /api/brackets/tags/sync', F, 'Refresh bracket card tags.'],
+
+  // ── Sealed ──
+  ['GET /api/sealed/status', R, 'Sealed product data status.'],
+  ['GET /api/sealed/sets', R, 'Sets with sealed products.'],
+  ['GET /api/sealed/products', R, 'Sealed products. ?set=&q='],
+  ['GET /api/sealed/products/:uuid', R, 'One sealed product and its contents.'],
+  ['GET /api/sealed/owned', R, 'Sealed product you own.'],
+  ['GET /api/sealed/summary', R, 'Value of your sealed product.'],
+  ['PUT /api/sealed/settings', F, 'Sealed settings.'],
+  ['POST /api/sealed/owned', F, 'Add sealed product you own.'],
+  ['PUT /api/sealed/owned/:id', F, 'Change owned sealed product.'],
+  ['DELETE /api/sealed/owned/:id', F, 'Remove owned sealed product.'],
+  ['POST /api/sealed/owned/:id/preview', R, 'What opening a product would add.'],
+  ['POST /api/sealed/owned/:id/open', F, 'Open a product into your collection.'],
+  ['GET /api/sealed/openings', R, 'Products you opened.'],
+  ['DELETE /api/sealed/openings/:id', F, 'Undo an opening.'],
+
+  // ── Trades, loans and sales ──
+  ['GET /api/exchange/settings', R, 'Trade and loan settings.'],
+  ['PUT /api/exchange/settings', F, 'Change trade and loan settings.'],
+  ['GET /api/exchange/loans', R, 'Cards lent and borrowed.'],
+  ['GET /api/exchange/loans/summary', R, 'Loan totals.'],
+  ['POST /api/exchange/loans', F, 'Record a loan.'],
+  ['POST /api/exchange/loans/deck/:deckId', F, 'Lend a whole deck.'],
+  ['POST /api/exchange/loans/deck/:deckId/return', F, 'Return a lent deck.'],
+  ['POST /api/exchange/loans/:id/return', F, 'Return a loan.'],
+  ['PATCH /api/exchange/loans/:id', F, 'Change a loan.'],
+  ['DELETE /api/exchange/loans/:id', F, 'Delete a loan.'],
+  ['GET /api/exchange/spares', R, 'Copies no deck needs (tradeable).'],
+  ['POST /api/exchange/sales', F, 'Record a sale.'],
+  ['GET /api/exchange/sales', R, 'Your sell list and sales.'],
+  ['PATCH /api/exchange/sales/:id', F, 'Change a sale.'],
+  ['DELETE /api/exchange/sales/:id', F, 'Delete a sale.'],
+  ['GET /api/exchange/matches', R, 'Trade matches.'],
+  ['POST /api/exchange/trades/evaluate', R, 'Value of trade items. { items, provider }'],
+  ['POST /api/exchange/trades/resolve', R, 'Read pasted trade lines. { text, side }'],
+  ['GET /api/exchange/owned', R, 'Search owned printings. ?q='],
+  ['GET /api/exchange/trades', R, 'Your trades.'],
+  ['POST /api/exchange/trades', F, 'Record a trade.'],
+  ['GET /api/exchange/trades/:id', R, 'One trade.'],
+  ['PATCH /api/exchange/trades/:id', F, 'Change a trade.'],
+  ['DELETE /api/exchange/trades/:id', F, 'Delete a trade.'],
+  ['POST /api/exchange/trades/:id/complete', F, 'Complete a trade (moves the cards).'],
+  ['GET /api/exchange/sets', R, 'Set completion for every set.'],
+  ['GET /api/exchange/sets/:code', R, 'Which cards of a set you own and miss.'],
+  ['POST /api/exchange/sets/:code/shopping', F, 'Add a set\'s missing cards to shopping.'],
+];
+
+/** Route key → { method, path, access, description } for the routes MCP can call. */
+export const EXPOSED = ROUTES
+  .filter(([, access]) => typeof access === 'string')
+  .map(([key, access, description]) => {
+    const [method, path] = key.split(' ');
+    return { method, path, access, description, pattern: new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`) };
+  });
+
+/** The exposed route a request would hit, or null. Literal segments win over :params. */
+export function matchRoute(method, path) {
+  const clean = String(path || '').split('?')[0].replace(/\/+$/, '') || '/';
+  const hits = EXPOSED.filter((r) => r.method === method && r.pattern.test(clean));
+  if (!hits.length) return null;
+  const literal = (r) => r.path.split('/').filter((s) => s && !s.startsWith(':')).length;
+  return hits.sort((a, b) => literal(b) - literal(a))[0];
+}
+
+/** Why a route can't be called, or null when it can. */
+export function exclusionReason(method, path) {
+  const clean = String(path || '').split('?')[0];
+  const prefixed = EXCLUDED_PREFIXES.find((p) => clean.startsWith(p.prefix));
+  if (prefixed) return prefixed.reason;
+  for (const [key, access] of ROUTES) {
+    if (typeof access === 'string') continue;
+    const [m, p] = key.split(' ');
+    if (m === method && new RegExp(`^${p.replace(/:\w+/g, '[^/]+')}$`).test(clean)) return access.exclude;
+  }
+  return null;
+}

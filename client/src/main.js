@@ -15,6 +15,7 @@ import { setupUserMenu } from './components/userMenu.js';
 import { setupNavDrawer } from './components/navDrawer.js';
 import { loadCopyFeatures } from './utils/copyFeatures.js';
 import { loadPhaseStatus } from './utils/phase.js';
+import { setupPhaseSettings } from './components/phaseSettings.js';
 import { setupNotifications } from './components/notifications.js';
 import { setupApiDocs } from './components/apiDocs.js';
 import { setupImporter } from './components/importer.js';
@@ -260,6 +261,7 @@ class App {
     setupLending();
     setupExchangeSettings();
     setupCopyDetails();
+    setupPhaseSettings();
   }
 }
 

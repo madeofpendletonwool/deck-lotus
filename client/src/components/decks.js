@@ -4,6 +4,7 @@ import { formatOptionsHtml, fillFormatSelect } from '../utils/formatUi.js';
 import { formatLabel, isCubeFormat, CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } from '../../../shared/formats.js';
 import { filterDecks, formatsInUse, DECK_SORTS } from '../utils/deckList.js';
 import { bracketTag } from './deckBracket.js';
+import { loadPhaseTags, phaseTag } from './phaseCoverage.js';
 import { BRACKETS } from '../../../shared/brackets.js';
 
 let decks = [];
@@ -208,6 +209,7 @@ async function loadDecks() {
     decks = result.decks;
     renderDecks();
     loadHealthScores();
+    loadPhaseTags().then((any) => any && renderDecks());
   } catch (error) {
     showToast('Failed to load decks: ' + error.message, 'error');
   } finally {
@@ -308,6 +310,7 @@ function renderDecks() {
               ${bracketTag(deck.bracket)}
               <span>${deck.mainboard_count || 0}${target ? ` / ${target}` : ''} cards${sideboard}</span>
               ${cube ? '' : healthBadge(deck.id)}
+              ${phaseTag(deck.id)}
               ${deck.total_price > 0 ? `<span class="deck-card-value" title="Estimated value">$${Number(deck.total_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
             </div>
           </div>

@@ -1,0 +1,79 @@
+/* Phase: the settings section, and the card support check on the deck page and deck list */
+
+.phase-block { margin-top: var(--space-5); }
+.settings-section .phase-block p { margin: 0 0 var(--space-3); }
+.settings-section .phase-hint { margin-top: var(--space-2) !important; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.45; }
+.phase-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+#phase-section a.btn { text-decoration: none; }
+#phase-section h4 { margin: 0 0 var(--space-2); }
+.phase-feed-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.phase-feed-row select, .phase-feed-row input {
+  min-width: 0;
+  height: 40px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.phase-feed-row select { flex: 0 1 11rem; }
+.phase-feed-row input { flex: 1 1 14rem; font-family: ui-monospace, monospace; font-size: var(--text-xs); }
+.phase-steps { margin: var(--space-3) 0; padding-left: 1.25rem; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
+.phase-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0 0 var(--space-3);
+  padding: 0.625rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.phase-warning i { flex: none; margin-top: 0.15em; color: var(--warning); }
+
+/* Deck page chip */
+.phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 30px;
+  padding: 0 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+.phase-chip:hover { border-color: var(--border-strong); background: var(--bg-hover); color: var(--text); }
+.phase-chip i { color: var(--success); font-size: 0.875rem; }
+.phase-chip.has-gaps i { color: var(--warning); }
+.phase-chip strong { color: var(--text); font-weight: 600; }
+@media (max-width: 720px) {
+  .phase-chip { padding: 0 0.5rem; }
+  .phase-chip strong span { display: none; }
+}
+
+/* Deck list marker */
+.phase-tag { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--warning); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.deck-card-stats:has(.phase-tag) { flex-wrap: wrap; row-gap: 2px; }
+
+/* The list of cards */
+.phase-dialog > p { max-width: 42rem; }
+.phase-dialog h2 { margin: 0 0 0.25rem; font-size: var(--text-xl); }
+.phase-dialog > p { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.phase-cards { display: grid; gap: var(--space-2); margin: var(--space-4) 0; padding: 0; list-style: none; }
+.phase-cards > li { padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-tertiary); }
+.phase-cards strong { color: var(--text); font-size: var(--text-sm); }
+.phase-cards ul { display: grid; gap: 0.25rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.phase-cards ul li { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; overflow-wrap: anywhere; }
+.phase-kind { color: var(--warning); font-weight: 600; }
+.phase-dialog .phase-foot { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }

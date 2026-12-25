@@ -4,15 +4,16 @@
  *
  * What Phase does with a feed (client/src/services/feedService.ts), and what that means here:
  *   - It stores each deck under its name, so names must be unique and stay put between refreshes.
- *   - A feed's `format` applies to every deck in it. With one set, Phase lists the decks under that
- *     format without checking them and hides them from the others. Without one it works the
- *     format out per deck. So a mixed feed says nothing, and only ?format= sets it.
+ *   - A feed's `format` applies to every deck in it. With one set, the play screen lists the decks
+ *     under that format. Without one, it hides them behind "Show all decks" until picked, because
+ *     it doesn't check a whole feed for legality. A mixed feed can't name a format, so
+ *     ?format=commander gives a feed of just those decks, and people can add one per format.
  *   - It refuses a feed with no decks, which is why that case is an error with a reason.
  */
 import crypto from 'crypto';
 import db from '../db/connection.js';
-import { FORMATS, isCubeFormat } from '../../shared/formats.js';
-import { phaseDeckNames, toPhaseDeck, toPhaseFeed } from '../../shared/phaseDeck.js';
+import { formatLabel, isCubeFormat } from '../../shared/formats.js';
+import { phaseDeckNames, phaseFormat, toPhaseDeck, toPhaseFeed } from '../../shared/phaseDeck.js';
 import { isDatabaseLocked } from './syncService.js';
 
 const newToken = () => crypto.randomBytes(32).toString('base64url');
@@ -53,14 +54,19 @@ const feedRow = (userId) => db.get(`SELECT * FROM phase_feeds WHERE user_id = ?`
 function describe(row) {
   if (!row) return { feed: null };
   const decks = loadDecks(row.user_id);
-  const ready = decks.filter(usable).length;
+  const ready = decks.filter(usable);
+  const perFormat = new Map();
+  for (const d of ready) if (phaseFormat(d.format)) perFormat.set(d.format, (perFormat.get(d.format) || 0) + 1);
   return {
     feed: {
       path: `/api/phase/feed/${row.token}`,
       created_at: isoTime(row.created_at),
       last_read_at: isoTime(row.last_read_at),
-      decks: ready,
-      empty_decks: decks.length - ready,
+      decks: ready.length,
+      empty_decks: decks.length - ready.length,
+      // Formats that can have a feed of their own (?format=id), most decks first
+      formats: [...perFormat].map(([id, count]) => ({ id, label: formatLabel(id), decks: count }))
+        .sort((a, b) => b.decks - a.decks || a.label.localeCompare(b.label)),
     },
   };
 }
@@ -105,9 +111,9 @@ function feedByToken(token) {
 export function readFeed(token, { format } = {}) {
   const row = feedByToken(token);
   const only = String(format ?? '').trim().toLowerCase();
-  if (only && (isCubeFormat(only) || !FORMATS.some((f) => f.id === only))) throw fail(400, 'Unknown format');
+  if (only && !phaseFormat(only)) throw fail(400, 'Phase has no such format');
   const decks = loadDecks(row.user_id).filter((d) => usable(d) && (!only || d.format === only));
-  if (!decks.length) throw fail(409, only ? `No ${only} decks with cards yet` : 'No decks with cards yet');
+  if (!decks.length) throw fail(409, only ? `No ${formatLabel(only)} decks with cards yet` : 'No decks with cards yet');
 
   // Phase shows the id as the feed's title. The suffix changes with the token, so a feed added
   // after regenerating is told apart from the dead one.
@@ -115,9 +121,9 @@ export function readFeed(token, { format } = {}) {
   const suffix = crypto.createHash('sha256').update(row.token).digest('hex').slice(0, 6);
   return toPhaseFeed({
     id: ['deck-lotus', owner, only, suffix].filter(Boolean).join('-'),
-    name: 'Deck Lotus',
+    name: only ? `Deck Lotus ${formatLabel(only)}` : 'Deck Lotus',
     description: `${row.username}'s decks`,
-    format: only || undefined,
+    format: phaseFormat(only) ?? undefined,
     updated: isoTime(decks.map((d) => d.updated_at).filter(Boolean).sort().at(-1)) ?? undefined,
     decks: decks.map((d) => d.phase),
   });

@@ -60,11 +60,15 @@ test('deck names are unique, and never one of the deck\'s own cards', () => {
   assert.deepEqual([...names.values()], ['Burn', 'Burn (3)', 'Burn (2)', 'Delver of Secrets deck', 'Sol Ring', 'Untitled deck']);
 });
 
+test('formats go by Phase\'s names, and ones it lacks have none', () => {
+  assert.equal(phaseFormat('commander'), 'commander');
+  assert.equal(phaseFormat('brawl'), 'historicbrawl');
+  assert.equal(phaseFormat('standardbrawl'), 'brawl');
+  for (const none of ['canlander', 'cube', 'constructor', '', null]) assert.equal(phaseFormat(none), null);
+});
+
 test('formats keep their meaning on the way to Phase and back', () => {
-  assert.equal(phaseFormat('brawl'), 'HistoricBrawl');
-  assert.equal(phaseFormat('modern'), 'modern');
-  assert.equal(phaseFormat(''), null);
-  for (const id of ['commander', 'duel', 'brawl', 'standardbrawl', 'predh', 'modern']) assert.equal(fromPhaseFormat(phaseFormat(id), id), id);
+  for (const id of ['commander', 'duel', 'brawl', 'standardbrawl', 'modern']) assert.equal(fromPhaseFormat(phaseFormat(id), id), id);
   assert.equal(fromPhaseFormat('Brawl', 'commander'), 'standardbrawl');
   assert.equal(fromPhaseFormat('Commander', 'modern'), 'commander');
   assert.equal(fromPhaseFormat('Horde', 'modern'), 'horde');

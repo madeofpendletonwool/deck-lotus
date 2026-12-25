@@ -29,6 +29,7 @@ import sealedRoutes from './routes/sealed.js';
 import exchangeRoutes from './routes/exchange.js';
 import phaseRoutes from './routes/phase.js';
 import { phaseConfig, phaseConfigProblems } from './utils/phaseConfig.js';
+import { setupPhaseCoverage } from './services/phaseCoverageService.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
 import { setupLoanReminders } from './services/loanService.js';
@@ -269,6 +270,7 @@ async function start() {
     setupPriceMonitoringSchedule();
     setupLoanReminders();
     setupPriceHistory();
+    setupPhaseCoverage();
 
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`\n🚀 Deck Lotus server running on port ${PORT}`);

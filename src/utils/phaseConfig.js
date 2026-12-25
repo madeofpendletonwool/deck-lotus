@@ -7,9 +7,13 @@
  *   PHASE_SERVER_URL  the phase-server Deck Lotus can reach, for its version and health. Optional.
  *   PHASE_SIM_URL     the simulation runner Deck Lotus can reach. Unset hides only simulations.
  *   PHASE_SIM_TOKEN   shared secret sent to the runner as a bearer token.
+ *   PHASE_COVERAGE_URL  Phase's card support report (coverage-data.json). Defaults to the published
+ *                     one; set it to use the report of a Phase you built yourself.
  *
  * Read on each call, so tests can pass their own env.
  */
+
+const COVERAGE_URL = 'https://data.phase-rs.dev/coverage-data.json';
 
 /** An http(s) address without its trailing slash, or null when unset or not an address. */
 export function cleanUrl(value) {
@@ -32,6 +36,7 @@ export function phaseConfig(env = process.env) {
     enabled,
     url,
     serverUrl: enabled ? cleanUrl(env.PHASE_SERVER_URL) : null,
+    coverageUrl: enabled ? cleanUrl(env.PHASE_COVERAGE_URL) || COVERAGE_URL : null,
     simUrl,
     simToken: simUrl ? String(env.PHASE_SIM_TOKEN ?? '').trim() || null : null,
   };
@@ -45,7 +50,7 @@ export function publicPhaseStatus(config = phaseConfig()) {
 
 /** Names of variables that are set but unusable, for a startup warning. */
 export function phaseConfigProblems(env = process.env) {
-  const problems = ['PHASE_URL', 'PHASE_SERVER_URL', 'PHASE_SIM_URL']
+  const problems = ['PHASE_URL', 'PHASE_SERVER_URL', 'PHASE_SIM_URL', 'PHASE_COVERAGE_URL']
     .filter((name) => String(env[name] ?? '').trim() && !cleanUrl(env[name]))
     .map((name) => `${name} is not an http(s) address, so it is ignored`);
   if (!cleanUrl(env.PHASE_URL) && (cleanUrl(env.PHASE_SIM_URL) || cleanUrl(env.PHASE_SERVER_URL))) {

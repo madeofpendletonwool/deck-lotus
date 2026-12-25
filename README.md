@@ -287,6 +287,16 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **No Account Required** — anyone with the link can view the deck
 - **Import Shared Decks** — viewers can save a copy to their own account
 
+### Phase
+
+[Phase](https://github.com/phase-rs/phase) is an open source Magic rules engine and client you can host yourself. Set `PHASE_URL` to connect it; without it, nothing here shows up.
+
+- Play your decks in Phase: Settings → Phase makes a private link to add there as a feed. It follows your edits, and you can replace it or turn it off at any time
+- One link for all your decks, or one per format (`?format=commander`), which Phase lists right away on its Play page
+- See on each deck page which cards Phase doesn't fully support, with the rules text it misses. The list is downloaded from Phase's project (about 6 MB, only when it changes) and checked daily
+
+Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lotus on https too. Oathbreaker decks are in the link but Phase can't tell which card is the signature spell.
+
 ### User Management
 - **Multi-User** — each user has their own decks, inventory, and price watches
 - **JWT Authentication** — secure token-based auth with refresh tokens
@@ -332,6 +342,7 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 | `PHASE_SERVER_URL` | — | No | Address Deck Lotus uses to reach your phase-server |
 | `PHASE_SIM_URL` | — | No | Address Deck Lotus uses to reach the simulation runner. Turns on deck simulations. |
 | `PHASE_SIM_TOKEN` | — | No | Shared secret for the simulation runner |
+| `PHASE_COVERAGE_URL` | (Phase's published data) | No | Phase's card support report, `coverage-data.json`. Set it only to use the report of a Phase you built yourself. |
 | `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
 
 ### One-click play and automatic logs
@@ -355,7 +366,7 @@ Phase's published web client can't open a deck from an address or report results
 
 If Phase is on https, open Deck Lotus on https too, or the browser won't let Phase read the deck. Results are sent from the browser you play in, so it needs to reach Deck Lotus; a result that can't be sent waits in that browser for up to 30 days. A game you leave without finishing or conceding isn't logged, and neither are drafts.
 
-Anyone who has a results address can log games on your decks and nothing else. **Settings → Games played in Phase** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
+Anyone who has a results address can log games on your decks and nothing else. **Settings → Phase → Disconnect opened decks** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
 
 To move to a newer Phase, see `phase-web/build.sh --help`.
 

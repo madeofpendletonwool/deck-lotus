@@ -45,6 +45,7 @@ services:
       - PHASE_SERVER_URL=${PHASE_SERVER_URL:-}
       - PHASE_SIM_URL=${PHASE_SIM_URL:-}
       - PHASE_SIM_TOKEN=${PHASE_SIM_TOKEN:-}
+      - PHASE_COVERAGE_URL=${PHASE_COVERAGE_URL:-}
 
       # ── Price check schedule (cron — default: every 6 hours) ───────────────
       - PRICE_CHECK_SCHEDULE=${PRICE_CHECK_SCHEDULE:-0 */6 * * *}

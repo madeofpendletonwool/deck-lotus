@@ -4,10 +4,15 @@
  *
  *   GET /status   { enabled: false } or { enabled: true, url, features: { simulations } }
  *
- *   GET /feed                  { feed: null } or { feed: { path, created_at, last_read_at, decks, empty_decks } }
+ *   GET /feed                  { feed: null } or { feed: { path, created_at, last_read_at, decks, empty_decks, formats } }
  *   POST /feed                 make the private feed URL (or return the one there is)
  *   POST /feed/regenerate      replace it; the old URL stops working
  *   DELETE /feed               turn it off
+ *
+ *   GET /coverage              { status } about Phase's card support data
+ *   POST /coverage/refresh     look for newer data now: { status }
+ *   GET /coverage/decks        { status, decks: { [id]: { total, unsupported } } }, counting different cards
+ *   GET /coverage/decks/:id    { status, check: { total, supported, cards: [{ name, unknown, gaps }] } | null }
  *
  * No sign-in, the token is the credential:
  *   GET /feed/:token[?format=commander]   a Phase Feed of the user's decks; 409 when there are none
@@ -33,6 +38,7 @@ import {
   createPlayLink, getPlaySettings, setPlaySettings, resetPlayToken, readLinkedDeck, phaseResultUser, logPhaseResult,
 } from '../services/phasePlayService.js';
 import { slidingLimit } from '../utils/slidingLimit.js';
+import { coverageStatus, refreshCoverage, coverageForDecks, coverageForDeck } from '../services/phaseCoverageService.js';
 import { publicPhaseStatus } from '../utils/phaseConfig.js';
 
 const router = express.Router();
@@ -64,6 +70,11 @@ router.get('/feed', authenticate, noStore, handle((req) => getFeed(req.user.id))
 router.post('/feed', authenticate, handle((req) => createFeed(req.user.id)));
 router.post('/feed/regenerate', authenticate, handle((req) => regenerateFeed(req.user.id)));
 router.delete('/feed', authenticate, handle((req) => revokeFeed(req.user.id)));
+
+router.get('/coverage', authenticate, handle(() => ({ status: coverageStatus() })));
+router.post('/coverage/refresh', authenticate, handle(async () => ({ status: await refreshCoverage() })));
+router.get('/coverage/decks', authenticate, handle((req) => coverageForDecks(req.user.id)));
+router.get('/coverage/decks/:id', authenticate, handle((req) => coverageForDeck(req.params.id, req.user.id)));
 
 router.get('/feed/:token', noStore, handle((req) => readFeed(req.params.token, { format: req.query.format })));
 router.get('/feed/:token/decks/:id', noStore, handle((req) => readFeedDeck(req.params.token, req.params.id)));

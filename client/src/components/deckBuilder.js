@@ -24,6 +24,7 @@ import { shuffle } from '../utils/cube.js';
 import { hypergeometricAtLeast } from '../utils/manaMath.js';
 import { showDeckTrend } from './deckTrend.js';
 import { DeckBracket } from './deckBracket.js';
+import { DeckPhaseCheck } from './phaseCoverage.js';
 
 let currentDeck = null;
 let currentDeckId = null;
@@ -43,6 +44,7 @@ let playLog = null; // Games played with the deck
 let deckCombos = null; // Combos in the deck or cube, and one card away
 let deckUpgrades = null; // Budget upgrades
 let deckHealth = null; // Power level, mana base and deck health scores
+let deckPhase = null; // "Can I play this in Phase?" chip, only with Phase configured
 let deckBracket = null; // Commander bracket chip, summary and details
 let activeTab = 'mainboard'; // Track which tab is currently active ('mainboard', 'sideboard', or 'maybeboard')
 let pricingMode = false; // Track if pricing mode is enabled
@@ -287,6 +289,7 @@ export function setupDeckBuilder() {
     btn.addEventListener('click', () => setDeckView(btn.dataset.deckView));
   });
   deckBracket = new DeckBracket({ getDeck: () => currentDeck, getDeckId: () => currentDeckId });
+  deckPhase = new DeckPhaseCheck({ getDeckId: () => currentDeckId });
   document.getElementById('playtest-hand-btn').addEventListener('click', () => setDeckView('playtest'));
 
   // Buy Deck Modal
@@ -624,6 +627,7 @@ async function loadDeck(deckId) {
     clearCubeSelection();
     applyFormatMode();
     deckBracket.load(currentDeck);
+    deckPhase.load();
 
     // Render deck cards
     renderDeckCards();
@@ -1954,6 +1958,7 @@ function switchTab(tab) {
 
 async function loadDeckStats() {
   deckBracket.changed(); // The list may have changed
+  deckPhase.changed();
   try {
     const stats = await api.getDeckStats(currentDeckId);
     renderStats(stats);

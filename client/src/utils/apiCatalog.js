@@ -75,6 +75,21 @@ export const API_GROUPS = [
       { method: 'GET', path: '/api/notifications/channels/:id/deliveries', example: { id: 3 }, summary: 'The last 50 deliveries with status codes.' },
     ],
   },
+  {
+    id: 'phase',
+    title: 'Phase',
+    needsPhase: true, // These answer 404, and the docs page leaves them out, without PHASE_URL
+    endpoints: [
+      { method: 'GET', path: '/api/phase/feed', summary: 'Your private deck feed for Phase: its path and how many decks it has.' },
+      { method: 'POST', path: '/api/phase/feed', summary: 'Create the feed, or return the one there is.' },
+      { method: 'POST', path: '/api/phase/feed/regenerate', summary: 'Replace the feed’s token. The old URL stops working.' },
+      { method: 'DELETE', path: '/api/phase/feed', summary: 'Turn the feed off.' },
+      { method: 'GET', path: '/api/phase/feed/:token', example: { token: 'FEED_TOKEN' }, query: 'format=commander', summary: 'Your decks as a Phase feed, for one format if you like. The token is the credential, no key needed. 409 when there are no decks with cards.' },
+      { method: 'GET', path: '/api/phase/feed/:token/decks/:id', example: { token: 'FEED_TOKEN', id: 12 }, summary: 'One deck in Phase’s feed deck format. No key needed.' },
+      { method: 'GET', path: '/api/phase/coverage/decks', summary: 'For each deck, how many of its different cards Phase doesn’t fully support.' },
+      { method: 'GET', path: '/api/phase/coverage/decks/:id', example: { id: 12 }, summary: 'The cards of a deck that Phase doesn’t fully support, and why.' },
+    ],
+  },
 ];
 
 export const ALL_ENDPOINTS = API_GROUPS.flatMap((g) => g.endpoints.map((e) => ({ ...e, group: g.id })));

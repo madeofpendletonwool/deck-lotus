@@ -15,7 +15,7 @@ import { setupUserMenu } from './components/userMenu.js';
 import { setupNavDrawer } from './components/navDrawer.js';
 import { loadCopyFeatures } from './utils/copyFeatures.js';
 import { loadPhaseStatus } from './utils/phase.js';
-import { setupPhasePlay } from './components/phasePlay.js';
+import { setupPhaseSettings } from './components/phaseSettings.js';
 import { setupNotifications } from './components/notifications.js';
 import { setupApiDocs } from './components/apiDocs.js';
 import { setupImporter } from './components/importer.js';
@@ -277,7 +277,6 @@ class App {
     setupPlayPage();
     setupBrew();
     setupIntelSettings();
-    setupPhasePlay();
     setupCartSplit();
     setupNewCards();
     setupExchange();
@@ -286,6 +285,7 @@ class App {
     setupExchangeSettings();
     setupCopyDetails();
     setupLifeCounter();
+    setupPhaseSettings();
   }
 }
 

@@ -6,6 +6,29 @@
 /** Phase indexes cards by face, so "Fire // Ice" and "Delver of Secrets // ..." go by the front. */
 export const phaseCardName = (name) => String(name ?? '').split(' // ')[0].trim();
 
+// Deck Lotus format ids and Phase's names for the same formats. Phase's Brawl is the 60-card
+// Standard one. Formats it doesn't have (Penny Dreadful, Canadian Highlander...) aren't here, nor
+// is Oathbreaker: a feed has no way to say which card is the signature spell.
+const PHASE_FORMATS = {
+  standard: 'standard',
+  pioneer: 'pioneer',
+  modern: 'modern',
+  premodern: 'premodern',
+  legacy: 'legacy',
+  vintage: 'vintage',
+  pauper: 'pauper',
+  timeless: 'timeless',
+  historic: 'historic',
+  commander: 'commander',
+  duel: 'duelcommander',
+  paupercommander: 'paupercommander',
+  brawl: 'historicbrawl',
+  standardbrawl: 'brawl',
+};
+
+/** What Phase calls a Deck Lotus format, or null when it has no such format. */
+export const phaseFormat = (format) => (Object.hasOwn(PHASE_FORMATS, format ?? '') ? PHASE_FORMATS[format] : null);
+
 const list = (value) => {
   if (Array.isArray(value)) return value;
   if (typeof value !== 'string' || !value.trim()) return [];
@@ -90,22 +113,12 @@ export function toPhaseFeed({ id, name, description, format, updated, decks }) {
   };
 }
 
-/** Our formats whose name in Phase is not just ours in another case. Phase's "Brawl" is the 60 card one. */
-const PHASE_FORMATS = { duel: 'DuelCommander', brawl: 'HistoricBrawl', standardbrawl: 'Brawl', predh: 'Commander' };
-
-/** What Phase calls one of our formats. It ignores case, and a name it doesn't know. */
-export const phaseFormat = (id) => PHASE_FORMATS[id] || id || null;
-
-/**
- * Our id for a format Phase played, preferring the deck's own when that is what it was sent as
- * (a Pre-EDH deck is played as Commander).
- */
+/** Our id for a format Phase played: the deck's own when it was sent as that, else the one of that name. */
 export function fromPhaseFormat(name, deckFormat) {
   const played = String(name || '').toLowerCase();
   if (!played) return deckFormat || null;
-  if (deckFormat && phaseFormat(deckFormat).toLowerCase() === played) return deckFormat;
-  const renamed = Object.entries(PHASE_FORMATS).find(([id, f]) => id !== 'predh' && f.toLowerCase() === played);
-  return renamed ? renamed[0] : played;
+  if (phaseFormat(deckFormat) === played) return deckFormat;
+  return Object.keys(PHASE_FORMATS).find((id) => PHASE_FORMATS[id] === played) || played;
 }
 
 /** A Phase deck as the text its import box reads. */

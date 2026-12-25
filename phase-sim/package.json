@@ -1,0 +1,9 @@
+{
+  "name": "deck-lotus-phase-sim",
+  "private": true,
+  "type": "module",
+  "description": "Plays decks against each other with Phase's AI, for Deck Lotus",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -13,6 +13,7 @@ import { setupPrintingOptimizer } from './printingOptimizer.js';
 import { DeckCollection } from './deckCollection.js';
 import { DeckHistory, promptSaveVersion } from './deckHistory.js';
 import { PlayLog } from './playLog.js';
+import { playInPhase } from './phasePlay.js';
 import { DeckCombos } from './combos.js';
 import { DeckUpgrades } from './deckUpgrades.js';
 import { DeckHealth } from './deckHealth.js';
@@ -241,6 +242,7 @@ export function setupDeckBuilder() {
     getDeckId: () => currentDeckId,
     onVersionsChanged: () => deckHistory.reset(),
   });
+  document.getElementById('play-phase-btn').addEventListener('click', () => playInPhase(currentDeckId));
   document.getElementById('save-version-btn-header').addEventListener('click', (e) => {
     if (currentDeckId) promptSaveVersion(e.currentTarget, currentDeckId, () => deckHistory.refresh());
   });
@@ -1019,6 +1021,7 @@ function applyFormatMode() {
   const play = document.getElementById('play-deck-btn');
   play.classList.toggle('hidden', cube || !currentDeck?.id);
   if (currentDeck?.id) play.setAttribute('href', `/table?deck=${currentDeck.id}`);
+  document.getElementById('play-phase-btn').classList.toggle('hidden', cube || !currentDeck?.id);
   const mainTab = document.querySelector('#deck-builder-page .tab-btn[data-tab="mainboard"]');
   if (mainTab?.firstChild) mainTab.firstChild.textContent = cube ? 'Cube ' : 'Main ';
   document.querySelector('#deck-builder-page .tab-btn[data-tab="sideboard"]')?.classList.toggle('hidden', cube && !(currentDeck?.cards || []).some(isSideboardCard));

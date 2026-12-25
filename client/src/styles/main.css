@@ -323,6 +323,10 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 .hidden { display: none !important; }
 /* Phase features stay invisible until the server has Phase configured (utils/phase.js) */
 body:not(.phase-on) .phase-only, body:not(.phase-sim-on) .phase-sim-only { display: none !important; }
+
+/* Paper and digital games (utils/gameKinds.js) */
+.game-kinds { margin-bottom: 0.75rem; }
+.pl-digital { font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap; }
 .flex { display: flex; }
 .flex-col { flex-direction: column; }
 .items-center { align-items: center; }

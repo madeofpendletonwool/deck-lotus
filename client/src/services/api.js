@@ -824,8 +824,9 @@ class ApiClient {
     return this.request(`/decks/${deckId}/versions/${versionId}/restore`, { method: 'POST' });
   }
 
-  async getDeckGames(deckId) {
-    return this.request(`/decks/${deckId}/games`);
+  /** Paper games; `digital` adds the ones Phase logged. */
+  async getDeckGames(deckId, { digital = false } = {}) {
+    return this.request(`/decks/${deckId}/games${digital ? '?games=all' : ''}`);
   }
 
   async createDeckGame(deckId, body) {
@@ -840,8 +841,8 @@ class ApiClient {
     return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'DELETE' });
   }
 
-  async getAllGames() {
-    return this.request('/play/games');
+  async getAllGames({ digital = false } = {}) {
+    return this.request(`/play/games${digital ? '?games=all' : ''}`);
   }
 
   async suggestOpponents(q, kind = 'deck', { signal } = {}) {

@@ -18,6 +18,8 @@ data class CardSearchHit(
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("set_code") val setCode: String? = null,
     @SerialName("set_name") val setName: String? = null,
+    /** "B, U"; search results only. */
+    val colors: String? = null,
 )
 
 @Serializable

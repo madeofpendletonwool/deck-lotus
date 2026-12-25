@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from shared/icons/table/commander-damage-filled.svg (the web's table icon set). Do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12 3l7 2.75v5.5c0 4.5-2.9 8-7 9.75-4.1-1.75-7-5.25-7-9.75v-5.5zM10.4 5.9h3.2v6.7h2.4v2.8h-2.4v2.2h-3.2v-2.2H8v-2.8h2.4z"
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

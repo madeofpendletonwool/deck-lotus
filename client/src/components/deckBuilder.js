@@ -13,6 +13,8 @@ import { setupPrintingOptimizer } from './printingOptimizer.js';
 import { DeckCollection } from './deckCollection.js';
 import { DeckHistory, promptSaveVersion } from './deckHistory.js';
 import { PlayLog } from './playLog.js';
+import { DeckSims } from './deckSims.js';
+import { phaseSimEnabled } from '../utils/phase.js';
 import { DeckCombos } from './combos.js';
 import { DeckUpgrades } from './deckUpgrades.js';
 import { DeckHealth } from './deckHealth.js';
@@ -39,6 +41,7 @@ let deckTools = null; // Analysis and playtest views
 let deckCollection = null; // The deck against your collection
 let deckHistory = null; // Versions, diffs and the change timeline
 let playLog = null; // Games played with the deck
+let deckSims = null; // Games Phase's AI plays with the deck
 let deckCombos = null; // Combos in the deck or cube, and one card away
 let deckUpgrades = null; // Budget upgrades
 let deckHealth = null; // Power level, mana base and deck health scores
@@ -241,6 +244,7 @@ export function setupDeckBuilder() {
     getDeckId: () => currentDeckId,
     onVersionsChanged: () => deckHistory.reset(),
   });
+  deckSims = new DeckSims({ container: document.getElementById('deck-sims-view'), getDeckId: () => currentDeckId });
   document.getElementById('save-version-btn-header').addEventListener('click', (e) => {
     if (currentDeckId) promptSaveVersion(e.currentTarget, currentDeckId, () => deckHistory.refresh());
   });
@@ -604,6 +608,7 @@ async function loadDeck(deckId) {
     deckCollection.reset();
     deckHistory.reset();
     playLog.reset();
+    deckSims.reset();
     deckCombos.reset();
     deckUpgrades.reset();
     deckHealth.reset();
@@ -986,6 +991,7 @@ function renderDeckCards() {
   } else if (deckView === 'collection') deckCollection.refresh();
   else if (deckView === 'history') deckHistory.refresh();
   else if (deckView === 'games') playLog.refresh();
+  else if (deckView === 'simulate') deckSims.refresh();
   else if (deckView === 'combos') deckCombos.refresh();
   else if (deckView === 'upgrades') deckUpgrades.refresh();
   else if (deckView === 'health') deckHealth.refresh();
@@ -1024,7 +1030,7 @@ function applyFormatMode() {
   applyDeckView();
 }
 
-const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'history', 'games', 'combos', 'upgrades', 'health'];
+const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'history', 'games', 'simulate', 'combos', 'upgrades', 'health'];
 
 /** Switch between Build, Analysis, Playtest and Collection, keeping the URL in step. */
 function setDeckView(view, { push = true } = {}) {
@@ -1040,6 +1046,7 @@ function applyDeckView() {
   const cube = isCubeFormat(currentDeck?.format);
   let view = cube ? 'build' : deckView; // Cubes have their own views
   if (!intelEnabled() && (view === 'combos' || view === 'upgrades')) view = 'build';
+  if (!phaseSimEnabled() && view === 'simulate') view = 'build';
   document.getElementById('deck-view-bar').classList.toggle('hidden', cube);
   document.querySelectorAll('.deck-view-btn').forEach((btn) => {
     const active = btn.dataset.deckView === view;
@@ -1052,6 +1059,7 @@ function applyDeckView() {
   document.getElementById('deck-collection-view').classList.toggle('hidden', view !== 'collection');
   document.getElementById('deck-history-view').classList.toggle('hidden', view !== 'history');
   document.getElementById('deck-games-view').classList.toggle('hidden', view !== 'games');
+  document.getElementById('deck-sims-view').classList.toggle('hidden', view !== 'simulate');
   if (!cube) document.querySelector('#deck-builder-page .deck-builder-content').classList.toggle('hidden', panel);
   document.querySelector('#deck-builder-page .example-hand-section').classList.toggle('hidden', panel);
   hideCardPreview();
@@ -1059,6 +1067,7 @@ function applyDeckView() {
   deckCollection.show(view === 'collection');
   deckHistory.show(view === 'history');
   playLog.show(view === 'games');
+  deckSims.show(view === 'simulate');
   if (!cube) {
     document.getElementById('deck-combos-view').classList.toggle('hidden', view !== 'combos');
     deckCombos.show(view === 'combos');

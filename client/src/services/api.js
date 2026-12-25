@@ -811,6 +811,26 @@ class ApiClient {
     return this.request(`/decks/${deckId}/versions/${versionId}/restore`, { method: 'POST' });
   }
 
+  async getSims(deckId) {
+    return this.request(`/phase/sims?deckId=${deckId}`);
+  }
+
+  async getSimOptions(deckId) {
+    return this.request(`/phase/sims/options?deckId=${deckId}`);
+  }
+
+  async createSim(body) {
+    return this.request('/phase/sims', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async cancelSim(id) {
+    return this.request(`/phase/sims/${id}/cancel`, { method: 'POST' });
+  }
+
+  async deleteSim(id) {
+    return this.request(`/phase/sims/${id}`, { method: 'DELETE' });
+  }
+
   async getDeckGames(deckId) {
     return this.request(`/decks/${deckId}/games`);
   }

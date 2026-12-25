@@ -85,6 +85,33 @@ services:
       # The phase-server address browsers use, such as wss://phase.example.com/ws
       - PHASE_MULTIPLAYER_SERVER_URL=${PHASE_MULTIPLAYER_SERVER_URL:-}
 
+  # Plays decks against each other for the Simulate view. When no games are being played it holds
+  # only a small web server. Building it compiles Phase, which needs more than 6 GB of memory: on a
+  # smaller server, load an image built elsewhere (see phase-sim/Dockerfile) and never pass --build.
+  phase-sim:
+    build:
+      context: ./phase-sim
+    image: deck-lotus-phase-sim:latest
+    profiles: [phase]
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${PHASE_SIM_PORT:-4100}:4100"
+    environment:
+      # Must match Deck Lotus's PHASE_SIM_TOKEN. Without it the runner refuses every request.
+      - PHASE_SIM_TOKEN=${PHASE_SIM_TOKEN:-}
+      - PHASE_SIM_THREADS=${PHASE_SIM_THREADS:-3}
+      - PHASE_SIM_MAX_GAMES=${PHASE_SIM_MAX_GAMES:-200}
+      - PHASE_SIM_GAME_TIMEOUT=${PHASE_SIM_GAME_TIMEOUT:-120}
+    cpus: ${PHASE_SIM_CPUS:-3}
+    cpu_shares: 256
+    mem_limit: ${PHASE_SIM_MEMORY:-3g}
+    memswap_limit: ${PHASE_SIM_MEMORY:-3g}
+    # If the machine runs out of memory, this goes before anything else
+    oom_score_adj: 500
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
 volumes:
   phase-server-data:
     driver: local

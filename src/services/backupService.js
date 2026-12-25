@@ -10,6 +10,7 @@ import { sealedForBackup, restoreSealed } from './sealedService.js';
 import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
 import { copiesForBackup, restoreLocations, linkRestoredLocations, restoreStack } from './copiesService.js';
 import { bracketsForBackup, restoreBrackets } from './bracketService.js';
+import { simsForBackup, restoreSims } from './simService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -166,6 +167,8 @@ export function createBackup(userId = null) {
   Object.assign(backup.data, eventsForBackup(deckIds));
   // Play logs (games point at versions by id; restore remaps them)
   Object.assign(backup.data, gamesForBackup(deckIds));
+  // Finished deck simulations
+  Object.assign(backup.data, simsForBackup(deckIds));
   // Per-user feature switches (deck intelligence)
   Object.assign(backup.data, featuresForBackup(userIds));
   // Commander brackets picked by hand (the estimates are a cache, worked out again)
@@ -643,6 +646,7 @@ export function restoreBackup(backupData, options = {}) {
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
     results.deck_games = restoreGames(backupData.data, deckIdMap, versionIdMap, results.errors);
+    results.deck_sims = restoreSims(backupData.data, deckIdMap, versionIdMap, results.errors);
 
     // Feature switches, for the users this restore brought back (upserts, never deletes)
     results.user_features = restoreFeatures(backupData.data, restoredUserIds, results.errors);

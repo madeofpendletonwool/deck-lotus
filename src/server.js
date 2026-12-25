@@ -32,6 +32,7 @@ import { phaseConfig, phaseConfigProblems } from './utils/phaseConfig.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
 import { setupLoanReminders } from './services/loanService.js';
+import { setupSimulations } from './services/simService.js';
 import priceHistoryRoutes from './routes/priceHistory.js';
 import copiesRoutes from './routes/copies.js';
 import healthRoutes from './routes/health.js';
@@ -267,6 +268,7 @@ async function start() {
     setupDailySync();
     setupPriceMonitoringSchedule();
     setupLoanReminders();
+    setupSimulations();
     setupPriceHistory();
 
     app.listen(PORT, '0.0.0.0', () => {

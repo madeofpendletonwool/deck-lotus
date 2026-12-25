@@ -5,6 +5,7 @@
 import api from '../services/api.js';
 import { showToast, openModal, closeModal, copyText } from '../utils/ui.js';
 import { API_GROUPS, curlFor, examplePath, WEBHOOK_HEADERS, VERIFY_NODE, VERIFY_PYTHON } from '../utils/apiCatalog.js';
+import { phaseSimEnabled } from '../utils/phase.js';
 import { EVENT_TYPES } from '../../../shared/notificationEvents.js';
 
 function escapeHtml(text) {
@@ -39,8 +40,9 @@ const codeBlock = (text, label = 'Copy') => `
 function renderDocs() {
   const root = document.getElementById('api-docs-content');
   const base = window.location.origin;
-  const toc = API_GROUPS.map((g) => `<a href="#api-${g.id}">${escapeHtml(g.title)}</a>`).join('') + '<a href="#api-webhooks">Webhooks</a>';
-  const groups = API_GROUPS.map((g) => `
+  const shown = API_GROUPS.filter((g) => g.needs !== 'phase-sim' || phaseSimEnabled());
+  const toc = shown.map((g) => `<a href="#api-${g.id}">${escapeHtml(g.title)}</a>`).join('') + '<a href="#api-webhooks">Webhooks</a>';
+  const groups = shown.map((g) => `
     <section class="apidoc-group" id="api-${g.id}">
       <h3>${escapeHtml(g.title)}</h3>
       ${g.endpoints.map((e) => `

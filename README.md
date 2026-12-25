@@ -206,6 +206,12 @@ Every deck (and every shared deck link) has **Analysis** and **Playtest** views 
 - **Draw Odds** — "at least 3 lands and a 2-drop by turn 3": combine lands, mana values, creatures, color sources, specific cards or any search (`t:creature mv<=2`), on the play or draw, with or without a London mulligan rule, and see the chance for every turn
 - **Goldfish Playtester** — London mulligans (choose what to bottom; first one free in Commander), turns that untap and draw, a battlefield you tap by clicking, counters, tokens, graveyard, exile, command zone with commander tax, scry/surveil, library search, mill, life total, a game log, undo, and keyboard shortcuts
 
+### Simulations (optional, with Phase)
+Needs your own [Phase](https://github.com/phase-rs/phase) and the [simulation runner](#simulation-runner). Without them it doesn't show.
+- **Simulate tab** — Phase's AI plays your deck against your other decks or against metagame decks, in a four-player pod or one on one, while you do something else
+- **Honest results** — win rate with a 95% interval, turn order, game length and who you lost to; draws, cut-off and crashed games are counted apart, and cards Phase can't play fully are listed
+- **Did this change help?** — two saved versions of a deck play the same games (same opponents, seats and shuffles), and it says plainly when they can't be told apart
+
 ### Building From Your Collection
 Every deck has a **Collection** view at `/decks/:id/collection` that checks it against the cards you own (any printing counts; maybeboards and basic lands don't).
 - **What you own and what the rest costs** — cards and copies owned, the cost to finish at the deck's printings or the cheapest ones, and a list you can paste into TCGplayer or Mana Pool mass entry. "Alongside my other decks" counts copies your other decks use as taken, to show what to buy to have every deck built at once
@@ -327,6 +333,32 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 | `PHASE_SIM_URL` | — | No | Address Deck Lotus uses to reach the simulation runner. Turns on deck simulations. |
 | `PHASE_SIM_TOKEN` | — | No | Shared secret for the simulation runner |
 | `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
+
+### Simulation runner
+
+`phase-sim` is a separate small service that plays decks against each other with Phase's engine and AI. It's in `docker-compose.yml` under the `phase` profile, and can run on another machine than Deck Lotus.
+
+1. **Build the image on a machine with at least 8 GB of free memory.** It compiles Phase, which takes more than 6 GB and pushes a small server into swap. For an x86 server, build it elsewhere and send it over:
+   ```bash
+   docker buildx build --platform linux/amd64 -t deck-lotus-phase-sim:latest --load phase-sim
+   docker save deck-lotus-phase-sim:latest | gzip | ssh SERVER 'gunzip | docker load'
+   ```
+   It runs on x86-64-v2 processors (no AVX needed). `--build-arg AMD64_CPU=x86-64-v3` builds for newer ones only, and `--build-arg CARGO_JOBS=4` limits how much of the build machine it uses.
+2. **Start it** with a token of your own: `PHASE_SIM_TOKEN=$(openssl rand -hex 32)` in `.env`, then `docker compose --profile phase up -d phase-sim`.
+3. **Point Deck Lotus at it**: `PHASE_URL`, `PHASE_SIM_URL=http://SERVER:4100` and the same `PHASE_SIM_TOKEN`. The token crosses the network in the clear over plain http, so keep the runner on your own network.
+
+It plays one run at a time at the lowest CPU priority, and holds no card data in memory between runs. These go in the runner's environment:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PHASE_SIM_TOKEN` | — | Shared secret. Without it the runner refuses every request. |
+| `PHASE_SIM_THREADS` | `3` | Games played at once, one core each |
+| `PHASE_SIM_CPUS` | `3` | CPU limit for the container |
+| `PHASE_SIM_MEMORY` | `3g` | Memory limit for the container |
+| `PHASE_SIM_MAX_GAMES` | `200` | Most games in one run; a comparison counts both versions |
+| `PHASE_SIM_GAME_TIMEOUT` | `120` | Seconds before a game is cut off and counted as not finished |
+
+The runner is pinned to one Phase release, with card data to match. To move it, change the three pins at the top of `phase-sim/Dockerfile`.
 
 ### Mana Pool setup
 

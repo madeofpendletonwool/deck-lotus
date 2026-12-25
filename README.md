@@ -364,7 +364,7 @@ Phase's published web client can't open a deck from an address or report results
    ```
 3. **Press Play in Phase** on a deck. Phase asks once whether to take decks from your Deck Lotus.
 
-If Phase is on https, open Deck Lotus on https too, or the browser won't let Phase read the deck. Results are sent from the browser you play in, so it needs to reach Deck Lotus; a result that can't be sent waits in that browser for up to 30 days. A game you leave without finishing or conceding isn't logged, and neither are drafts.
+Phase treats each address of Deck Lotus as its own site: it asks again and keeps a second copy of the deck. Use the same address each time. If Phase is on https, open Deck Lotus on https too, or the browser won't let Phase read the deck. Results are sent from the browser you play in, so it needs to reach Deck Lotus; a result that can't be sent waits in that browser for up to 30 days. A game you leave without finishing or conceding isn't logged, and neither are drafts.
 
 Anyone who has a results address can log games on your decks and nothing else. **Settings → Phase → Disconnect opened decks** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
 

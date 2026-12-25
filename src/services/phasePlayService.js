@@ -92,7 +92,7 @@ export function readLinkedDeck(link, now = Date.now()) {
   if (!autoLog(row.user_id)) return deck;
   // Saved now, because a result can arrive after the deck has changed again. Card data syncs hold
   // the write lock; then the version is worked out when the result comes in.
-  const versionId = isDatabaseLocked() ? null : currentVersionId(Number(deckId), row.user_id, { label: 'Sent to Phase' });
+  const versionId = isDatabaseLocked() ? null : currentVersionId(Number(deckId), row.user_id);
   // Relative to the deck's own address: behind a proxy, only the browser knows the public one
   return { ...deck, resultsUrl: `/api/phase/results/${row.token}/${deckId}${versionId ? `?version=${versionId}` : ''}` };
 }

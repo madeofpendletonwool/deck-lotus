@@ -325,7 +325,7 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 body:not(.phase-on) .phase-only, body:not(.phase-sim-on) .phase-sim-only { display: none !important; }
 
 /* Paper and digital games (utils/gameKinds.js) */
-.game-kinds { margin-bottom: 0.75rem; }
+.game-kinds { align-self: flex-start; width: fit-content; margin-bottom: 0.75rem; }
 .pl-digital { font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap; }
 .flex { display: flex; }
 .flex-col { flex-direction: column; }

@@ -147,15 +147,14 @@ const clientId = (value) => {
 /**
  * The saved version that holds the list as it is now: the newest one that matches exactly. If
  * none does and `autoVersion` is on, save one ("Played 3 Dec 2026") so the game ties to the list.
- * `label` replaces "Played".
  */
-export function currentVersionId(deckId, userId, { autoVersion = true, when = null, label = 'Played' } = {}) {
+export function currentVersionId(deckId, userId, { autoVersion = true, when = null } = {}) {
   const snap = deckSnapshot(deckId);
   const match = getDeckVersions(deckId, userId).find((v) => sameList(v, snap));
   if (match) return match.id;
   if (!autoVersion || !snap.count) return null;
   const date = (when ? new Date(`${String(when).replace(' ', 'T')}Z`) : new Date()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  return createDeckVersion(deckId, userId, `${label} ${date}`, 'auto').id;
+  return createDeckVersion(deckId, userId, `Played ${date}`, 'auto').id;
 }
 
 /** Fields from a request body, cleaned. Only keys present in the body are returned. */

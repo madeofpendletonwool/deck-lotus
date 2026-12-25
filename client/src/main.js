@@ -27,6 +27,7 @@ import { setupLending } from './components/lendDialog.js';
 import { setupExchangeSettings } from './components/exchangeSettings.js';
 import { setupValuePage } from './components/valuePage.js';
 import { setupCopyDetails } from './components/copyDetails.js';
+import { setupLifeCounter } from './components/lifeCounter.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -48,6 +49,7 @@ const PAGE_TITLES = {
   value: 'Collection value',
   'inventory-locations': 'Storage locations',
   'pull-list': 'Pull list',
+  table: 'Life counter',
 };
 
 // Pages that live under another nav entry light up their parent's
@@ -97,14 +99,30 @@ class App {
         await api.getProfile();
         await this.showApp();
       } catch (error) {
-        api.logout();
-        this.showAuthPage();
+        // No connection at the table: a stored session still opens the life counter (the page
+        // is cached by public/table-sw.js); games it logs wait until the connection is back
+        if (error instanceof TypeError && /^\/table\/?$/.test(path)) {
+          this.showOfflineTable();
+        } else {
+          api.logout();
+          this.showAuthPage();
+        }
       } finally {
         hideLoading();
       }
     } else {
       this.showAuthPage();
     }
+  }
+
+  showOfflineTable() {
+    document.getElementById('auth-page').classList.add('hidden');
+    this.showPage('table');
+    const retry = () => {
+      window.removeEventListener('online', retry);
+      api.getProfile().then(() => this.showApp()).catch(() => window.addEventListener('online', retry));
+    };
+    window.addEventListener('online', retry);
   }
 
   showAuthPage() {
@@ -226,6 +244,11 @@ class App {
     });
 
     window.addEventListener('auth:expired', () => {
+      // Don't pull a game in progress out from under the table
+      if (this.currentPage === 'table') {
+        showToast('Signed out: sign in again to log games', 'warning', 5000);
+        return;
+      }
       this.showAuthPage();
       showToast('Your session expired. Please log in again.', 'warning', 5000);
     });
@@ -259,6 +282,7 @@ class App {
     setupLending();
     setupExchangeSettings();
     setupCopyDetails();
+    setupLifeCounter();
   }
 }
 

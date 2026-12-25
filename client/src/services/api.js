@@ -137,6 +137,19 @@ class ApiClient {
   }
 
   // Card methods
+  /** Planechase planes or Archenemy schemes: kind 'planes' | 'schemes'. */
+  async getCommanderArt(names) {
+    return this.request('/cards/commander-art', { method: 'POST', body: JSON.stringify({ names }) });
+  }
+
+  async getPopularCommanders(limit = 18) {
+    return this.request(`/cards/commanders/popular?limit=${limit}`);
+  }
+
+  async getVariantCards(kind) {
+    return this.request(`/cards/variant/${kind}`);
+  }
+
   async searchCards(query, limit = 20, type = null, { signal } = {}) {
     const params = new URLSearchParams({ q: query, limit });
     if (type) params.append('type', type);

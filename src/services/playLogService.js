@@ -12,6 +12,8 @@ import { emit } from './eventBus.js';
 const MAX_GAMES_PER_DECK = 5000;
 const MAX_PLAYERS = 10;
 const MAX_NAMES = 20; // MVP or underperforming cards on one game
+const MAX_LIFE_LOG = 256 * 1024; // characters of a counter game's timeline
+const SOURCES = ['manual', 'counter'];
 
 const bad = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 /** Colors as WUBRG letters in WUBRG order (C for colorless), from "bw", "W,B" or ["B","W"]. */
@@ -87,6 +89,9 @@ function cleanTags(list) {
 function gameRow(g) {
   return {
     ...g,
+    source: g.source || 'manual',
+    has_life_log: !!g.has_life_log,
+    ...(g.life_log !== undefined ? { life_log: parseJson(g.life_log, null) } : {}),
     opponents: parseJson(g.opponents, []),
     tags: parseJson(g.tags, []),
     mvp_cards: parseJson(g.mvp_cards, []),
@@ -95,12 +100,45 @@ function gameRow(g) {
 }
 
 const GAME_COLUMNS = `g.id, g.deck_id, g.version_id, g.played_at, g.format, g.result, g.players, g.seat, g.opponents,
-  g.mulligans, g.turns, g.how, g.tags, g.mvp_cards, g.weak_cards, g.notes, g.created_at, g.updated_at, v.name as version_name`;
+  g.mulligans, g.turns, g.how, g.tags, g.mvp_cards, g.weak_cards, g.notes, g.created_at, g.updated_at, v.name as version_name,
+  g.source, g.duration_seconds, g.match_id, g.game_number, g.life_log IS NOT NULL as has_life_log`;
 
+/** One game, with its life counter timeline. */
 function getGame(gameId) {
-  const g = db.get(`SELECT ${GAME_COLUMNS} FROM deck_games g LEFT JOIN deck_versions v ON v.id = g.version_id WHERE g.id = ?`, [gameId]);
+  const g = db.get(`SELECT ${GAME_COLUMNS}, g.life_log FROM deck_games g LEFT JOIN deck_versions v ON v.id = g.version_id WHERE g.id = ?`, [gameId]);
   return g ? gameRow(g) : null;
 }
+
+export function getDeckGame(deckId, userId, gameId) {
+  ownedDeck(deckId, userId);
+  const g = getGame(gameId);
+  if (!g || g.deck_id !== Number(deckId)) throw bad('Game not found', 404);
+  return g;
+}
+
+/** A life counter timeline as stored: JSON text of an object or array, or null. */
+function cleanLifeLog(value) {
+  if (value == null || value === '') return null;
+  let parsed = value;
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw bad('life_log must be JSON');
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null) throw bad('life_log must be a JSON object or array');
+  const json = JSON.stringify(parsed);
+  if (json.length > MAX_LIFE_LOG) throw bad('life_log is too long');
+  return json;
+}
+
+/** An id a client made up (match id, client_ref): letters, digits, - and _. */
+const clientId = (value) => {
+  const s = text(value, 64);
+  if (s && !/^[A-Za-z0-9_-]+$/.test(s)) throw bad('Ids may only use letters, digits, - and _');
+  return s;
+};
 
 /**
  * The saved version that holds the list as it is now: the newest one that matches exactly. If
@@ -135,6 +173,16 @@ function fieldsFrom(body, deck, existing = null) {
   if (body.mvp_cards !== undefined) f.mvp_cards = cleanNames(body.mvp_cards);
   if (body.weak_cards !== undefined) f.weak_cards = cleanNames(body.weak_cards);
   if (body.notes !== undefined) f.notes = text(body.notes, 4000);
+  // Life counter fields: set when the game is logged (source can't be changed afterwards)
+  if (!existing) {
+    if (body.source !== undefined && body.source !== null && !SOURCES.includes(body.source)) throw bad(`source must be ${SOURCES.join(' or ')}`);
+    f.source = body.source || 'manual';
+    if (body.life_log !== undefined) f.life_log = cleanLifeLog(body.life_log);
+    if (body.client_ref !== undefined) f.client_ref = clientId(body.client_ref);
+  }
+  if (body.duration_seconds !== undefined) f.duration_seconds = int(body.duration_seconds, 0, 7 * 86400);
+  if (body.match_id !== undefined) f.match_id = clientId(body.match_id);
+  if (body.game_number !== undefined) f.game_number = int(body.game_number, 1, 99);
   return f;
 }
 
@@ -166,9 +214,14 @@ export function listGames(deckId, userId) {
  */
 export function createGame(deckId, userId, body = {}) {
   const deck = ownedDeck(deckId, userId);
+  const f = fieldsFrom(body, deck);
+  // Sent before (a retry after a lost response, or the offline queue): the first copy stands
+  if (f.client_ref) {
+    const seen = db.get(`SELECT id FROM deck_games WHERE user_id = ? AND client_ref = ?`, [userId, f.client_ref]);
+    if (seen) return getGame(seen.id);
+  }
   const { n } = db.get(`SELECT COUNT(*) as n FROM deck_games WHERE deck_id = ?`, [deckId]);
   if (n >= MAX_GAMES_PER_DECK) throw bad(`A deck keeps at most ${MAX_GAMES_PER_DECK} games`);
-  const f = fieldsFrom(body, deck);
   const game = db.transaction(() => {
     let versionId = null;
     if (body.version_id != null && body.version_id !== '' && body.version_id !== 'current') {
@@ -193,6 +246,7 @@ export function createGame(deckId, userId, body = {}) {
     players: game.players ?? null,
     opponent: opponents.map((o) => o.deck || o.name).filter(Boolean).join(', ') || null,
     played_at: game.played_at,
+    source: game.source,
   });
   return game;
 }
@@ -263,7 +317,9 @@ export function opponentSuggestions(userId, query = '', kind = 'deck') {
       const key = value.toLowerCase();
       const prev = seen.get(key);
       if (prev) prev.count++;
-      else seen.set(key, { value, colors: kind === 'name' ? '' : o.colors || '', count: 1, logged: true });
+      // A player comes with the deck they played most recently, so the counter can seat them with it
+      else if (kind === 'name') seen.set(key, { value, colors: o.colors || '', deck: o.deck || '', count: 1, logged: true });
+      else seen.set(key, { value, colors: o.colors || '', count: 1, logged: true });
     }
   }
   const out = [...seen.values()].sort((a, b) => b.count - a.count).slice(0, 8);
@@ -278,8 +334,13 @@ export function opponentSuggestions(userId, query = '', kind = 'deck') {
       [like, `${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`]
     );
     for (const r of rows) {
+      // A deck met before under a commander's name takes the card's colors if it has none
+      const met = out.find((o) => o.value.toLowerCase() === r.name.toLowerCase());
+      if (met) {
+        if (!met.colors) met.colors = wubrg(r.color_identity);
+        continue;
+      }
       if (out.length >= 12) break;
-      if (out.some((o) => o.value.toLowerCase() === r.name.toLowerCase())) continue;
       out.push({ value: r.name, colors: wubrg(r.color_identity), count: 0, logged: false });
     }
   }
@@ -305,9 +366,18 @@ export function restoreGames(data, deckIdMap, versionIdMap = new Map(), errors =
   const skip = new Set([...deckIdMap.keys()].filter((id) => hasGames.get(deckIdMap.get(id))));
   const owner = db.prepare('SELECT user_id FROM decks WHERE id = ?');
   const insert = db.prepare(
-    `INSERT INTO deck_games (user_id, deck_id, version_id, played_at, format, result, players, seat, opponents, mulligans, turns, how, tags, mvp_cards, weak_cards, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
+    `INSERT INTO deck_games (user_id, deck_id, version_id, played_at, format, result, players, seat, opponents, mulligans, turns, how, tags, mvp_cards, weak_cards, notes,
+       source, duration_seconds, life_log, match_id, game_number, client_ref, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`
   );
+  const refTaken = db.prepare('SELECT 1 FROM deck_games WHERE user_id = ? AND client_ref = ?');
+  const safeId = (v) => {
+    try {
+      return clientId(v);
+    } catch {
+      return null;
+    }
+  };
   const asJson = (v, clean) => {
     try {
       return clean(typeof v === 'string' ? JSON.parse(v) : v);
@@ -322,11 +392,22 @@ export function restoreGames(data, deckIdMap, versionIdMap = new Map(), errors =
       if (!RESULTS.includes(g.result)) throw new Error(`bad result ${g.result}`);
       const deckId = deckIdMap.get(g.deck_id);
       const players = int(g.players, 2, MAX_PLAYERS) ?? 2;
+      const userId = owner.get(deckId).user_id;
+      // The same game already here (a deck restored as a copy): keep its result, drop the ref
+      let ref = safeId(g.client_ref);
+      if (ref && refTaken.get(userId, ref)) ref = null;
+      let lifeLog = null;
+      try {
+        lifeLog = cleanLifeLog(g.life_log);
+      } catch {
+        lifeLog = null;
+      }
       insert.run(
-        owner.get(deckId).user_id, deckId, g.version_id != null ? versionIdMap.get(g.version_id) ?? null : null,
+        userId, deckId, g.version_id != null ? versionIdMap.get(g.version_id) ?? null : null,
         playedAt(g.played_at), text(g.format, 40), g.result, players, int(g.seat, 1, players),
         asJson(g.opponents, (v) => cleanOpponents(v, players)), int(g.mulligans, 0, 7), int(g.turns, 1, 99), text(g.how, 500),
         asJson(g.tags, cleanTags), asJson(g.mvp_cards, cleanNames), asJson(g.weak_cards, cleanNames), text(g.notes, 4000),
+        SOURCES.includes(g.source) ? g.source : 'manual', int(g.duration_seconds, 0, 7 * 86400), lifeLog, safeId(g.match_id), int(g.game_number, 1, 99), ref,
         g.created_at ?? null, g.updated_at ?? null
       );
       restored++;

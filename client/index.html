@@ -228,6 +228,10 @@
                         <i class="ph ph-printer nav-icon"></i>
                         <span class="nav-text">Print proxies</span>
                     </a>
+                    <a href="/table" data-page="table" class="nav-link drawer-link">
+                        <i class="ph ph-heartbeat nav-icon"></i>
+                        <span class="nav-text">Life counter</span>
+                    </a>
                     <p class="drawer-group">Collection</p>
                     <a href="/inventory" data-page="inventory" class="nav-link drawer-link">
                         <i class="ph ph-archive nav-icon"></i>
@@ -434,9 +438,19 @@
             <div id="play-page" class="page hidden">
                 <div class="page-header">
                     <h2>Play stats</h2>
+                    <a href="/table" class="btn btn-secondary" data-nav-link><i class="ph ph-heartbeat btn-icon"></i><span class="btn-text">Life counter</span></a>
                     <a href="/decks" class="btn btn-ghost" data-nav-link><i class="ph ph-arrow-left btn-icon"></i><span class="btn-text">My Decks</span></a>
                 </div>
                 <div id="play-content" class="play-content"></div>
+            </div>
+
+            <!-- Life counter: setup, then a full-screen table (client/src/components/lifeCounter.js) -->
+            <div id="table-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Life counter</h2>
+                    <a href="/play" class="btn btn-ghost" data-nav-link><i class="ph ph-trophy btn-icon"></i><span class="btn-text">Play stats</span></a>
+                </div>
+                <div id="table-root"></div>
             </div>
 
             <!-- Deck Builder Page -->
@@ -455,6 +469,10 @@
                         <span id="deck-save-status" class="deck-save-status" aria-live="polite"></span>
                         <div id="deck-total-price" class="deck-price-display"></div>
                         <div class="deck-actions">
+                            <a id="play-deck-btn" class="btn btn-primary hidden" href="/table" data-nav-link title="Open the life counter with this deck; the game logs itself">
+                                <i class="ph-fill ph-play btn-icon"></i>
+                                <span class="btn-text">Play</span>
+                            </a>
                             <button id="optimize-printings-btn" class="btn btn-ghost" title="Find cheaper or matching printings">
                                 <i class="ph ph-magic-wand btn-icon"></i>
                                 <span class="btn-text">Optimize</span>

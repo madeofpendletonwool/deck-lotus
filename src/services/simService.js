@@ -21,8 +21,8 @@ const POLL_MS = 2000;
 const MAX_SENDS = 4;
 /** How long the runner may be unreachable before its runs are given up. */
 const GIVE_UP_MS = 10 * 60_000;
-/** Seconds a game takes, measured on two cores of a laptop; used until there are real runs to go by. */
-const GUESS_SECONDS = { pod: { Easy: 20, Medium: 40 }, commander: { Easy: 8, Medium: 15 }, constructed: { Easy: 4, Medium: 8 } };
+/** Seconds a game takes on one core of a laptop, from a few games of each; used until there are real runs to go by. */
+const GUESS_SECONDS = { pod: { Easy: 75, Medium: 330 }, commander: { Easy: 10, Medium: 26 }, constructed: { Easy: 3, Medium: 8 } };
 
 const ACTIVE = `state IN ('queued', 'running')`;
 const bad = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });

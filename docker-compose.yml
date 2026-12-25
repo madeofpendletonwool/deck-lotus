@@ -86,7 +86,7 @@ services:
       - PHASE_MULTIPLAYER_SERVER_URL=${PHASE_MULTIPLAYER_SERVER_URL:-}
 
   # Plays decks against each other for the Simulate view. When no games are being played it holds
-  # only a small web server. Building it compiles Phase, which needs more than 6 GB of memory: on a
+  # only a small web server. Building it compiles Phase, which can take 14 GB of memory: on a
   # smaller server, load an image built elsewhere (see phase-sim/Dockerfile) and never pass --build.
   phase-sim:
     build:
@@ -102,7 +102,7 @@ services:
       - PHASE_SIM_TOKEN=${PHASE_SIM_TOKEN:-}
       - PHASE_SIM_THREADS=${PHASE_SIM_THREADS:-3}
       - PHASE_SIM_MAX_GAMES=${PHASE_SIM_MAX_GAMES:-200}
-      - PHASE_SIM_GAME_TIMEOUT=${PHASE_SIM_GAME_TIMEOUT:-120}
+      - PHASE_SIM_GAME_TIMEOUT=${PHASE_SIM_GAME_TIMEOUT:-900}
     cpus: ${PHASE_SIM_CPUS:-3}
     cpu_shares: 256
     mem_limit: ${PHASE_SIM_MEMORY:-3g}

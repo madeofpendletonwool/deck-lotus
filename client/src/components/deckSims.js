@@ -250,7 +250,7 @@ export class DeckSims {
     const row = (label, r) => `<tr><th scope="row">${label}</th>${cell(r)}</tr>`;
     const table = (title, note, rows) => `<div class="an-sub"><h4>${title}</h4>${note ? `<p class="an-note">${note}</p>` : ''}<div class="table-scroll"><table class="an-table pl-table"><tbody>${rows}</tbody></table></div></div>`;
     const arms = s.arms.map((a, i) => {
-      const dir = a.low > par ? 'pl-up' : a.high < par ? 'pl-down' : '';
+      const dir = ACTIVE.includes(s.state) ? '' : a.low > par ? 'pl-up' : a.high < par ? 'pl-down' : '';
       const odd = [a.draws && plural(a.draws, 'draw'), a.unfinished && `${a.unfinished} not finished`, a.crashed && `${a.crashed} crashed`].filter(Boolean);
       return `${s.arms.length === 2 ? `<h4 class="sim-arm">${escapeHtml(a.label)}</h4>` : ''}
         <div class="an-tiles">
@@ -264,21 +264,20 @@ export class DeckSims {
           ${table(s.pod ? 'Who else won' : 'Against', '', s.opponents.map((o, j) => row(`${escapeHtml(o.label)} <span class="muted">${escapeHtml(o.source)}</span>`, a.against[j])).join(''))}
         </div>${i < s.arms.length - 1 ? '<hr class="sim-rule">' : ''}`;
     }).join('');
-    return `${s.compare ? this.renderCompare(s) : this.renderCaution(s)}${arms}${this.renderCards(s)}`;
+    return `${ACTIVE.includes(s.state) ? '<p class="pl-verdict">Still playing. Quick games finish first, so these numbers will move.</p>' : s.compare ? this.renderCompare(s) : this.renderCaution(s)}${arms}${this.renderCards(s)}`;
   }
 
   renderCompare(s) {
     const c = s.compare;
     const [a, b] = s.arms.map((x) => `<strong>${escapeHtml(x.label)}</strong>`);
-    const over = ACTIVE.includes(s.state) ? ' so far' : '';
-    if (c.verdict === 'none') return `<p class="pl-verdict">No game has been finished by both versions${over || ''}, so there is nothing to compare.</p>`;
+    if (c.verdict === 'none') return `<p class="pl-verdict">No game has been finished by both versions, so there is nothing to compare.</p>`;
     const range = `For ${b} the real difference is likely between ${c.low < 0 ? `${points(c.low)} worse` : `${points(c.low)} better`} and ${c.high > 0 ? `${points(c.high)} better` : `${points(c.high)} worse`}.`;
     const same = c.pairs - c.onlyA - c.onlyB;
     const detail = `Over ${plural(c.pairs, 'game')} both finished, ${same} came out the same, ${b} won ${c.onlyB} that ${a} lost, and ${a} won ${c.onlyA} that ${b} lost.`;
     if (c.verdict === 'unclear') {
-      return `<p class="pl-verdict"><strong>No clear difference${over}.</strong> ${detail} That could be luck. ${range} More games narrow it down.</p>`;
+      return `<p class="pl-verdict"><strong>No clear difference.</strong> ${detail} That could be luck. ${range} More games narrow it down.</p>`;
     }
-    return `<p class="pl-verdict" data-dir="${c.verdict}">${b} did ${c.verdict} than ${a}${over}, by ${points(c.diff)}. ${detail} ${range} This is how the computer plays them, which may not be how you do.</p>`;
+    return `<p class="pl-verdict" data-dir="${c.verdict}">${b} did ${c.verdict} than ${a}, by ${points(c.diff)}. ${detail} ${range} This is how the computer plays them, which may not be how you do.</p>`;
   }
 
   renderCaution(s) {

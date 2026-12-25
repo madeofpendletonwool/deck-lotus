@@ -31,3 +31,4 @@
 @media (max-width: 720px) {
   .sim-run > summary > .sim-small { width: 100%; margin-left: 0; }
 }
+.sim .pl-table th { white-space: normal; overflow-wrap: anywhere; }

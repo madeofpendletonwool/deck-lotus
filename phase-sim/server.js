@@ -33,7 +33,7 @@ const MAX_BODY = 1024 * 1024;
 const limits = {
   threads: number('PHASE_SIM_THREADS', 3, 1, 16),
   max_games: number('PHASE_SIM_MAX_GAMES', 200, 1, 5000),
-  game_timeout: number('PHASE_SIM_GAME_TIMEOUT', 120, 5, 3600),
+  game_timeout: number('PHASE_SIM_GAME_TIMEOUT', 900, 5, 3600),
   max_queue: number('PHASE_SIM_MAX_QUEUE', 20, 1, 200),
 };
 

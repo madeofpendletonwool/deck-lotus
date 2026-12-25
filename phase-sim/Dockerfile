@@ -4,8 +4,8 @@
 # behind a small queue. Builds for linux/amd64 and linux/arm64; the compile runs natively on the
 # build machine and cross-compiles, so building for the other kind of machine needs no emulation.
 #
-# Compiling Phase's engine takes more than 6 GB of memory. Build on a machine that has it, never on
-# a small server, and send the image over:
+# Compiling Phase's engine and AI peaks at about 14 GB of memory, even with 4 jobs. Build on a machine
+# that has it, never on a small server, and send the image over:
 #   docker buildx build --platform linux/amd64 -t deck-lotus-phase-sim:latest --load phase-sim
 #   docker save deck-lotus-phase-sim:latest | gzip | ssh SERVER 'gunzip | docker load'
 #

@@ -338,7 +338,7 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 
 `phase-sim` is a separate small service that plays decks against each other with Phase's engine and AI. It's in `docker-compose.yml` under the `phase` profile, and can run on another machine than Deck Lotus.
 
-1. **Build the image on a machine with at least 8 GB of free memory.** It compiles Phase, which takes more than 6 GB and pushes a small server into swap. For an x86 server, build it elsewhere and send it over:
+1. **Build the image on a workstation, never on the server.** It compiles Phase, which took 13 minutes with 4 jobs on a quiet M-series Mac (over two hours with the Mac busy) and about 14 GB of memory at its peak. Doing that on a small server pushes it into swap. Building for an x86 server from an ARM Mac cross-compiles, with no emulation. Then send the image over:
    ```bash
    docker buildx build --platform linux/amd64 -t deck-lotus-phase-sim:latest --load phase-sim
    docker save deck-lotus-phase-sim:latest | gzip | ssh SERVER 'gunzip | docker load'
@@ -347,7 +347,7 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 2. **Start it** with a token of your own: `PHASE_SIM_TOKEN=$(openssl rand -hex 32)` in `.env`, then `docker compose --profile phase up -d phase-sim`.
 3. **Point Deck Lotus at it**: `PHASE_URL`, `PHASE_SIM_URL=http://SERVER:4100` and the same `PHASE_SIM_TOKEN`. The token crosses the network in the clear over plain http, so keep the runner on your own network.
 
-It plays one run at a time at the lowest CPU priority, and holds no card data in memory between runs. These go in the runner's environment:
+It plays one run at a time at the lowest CPU priority. It uses about 20 MB when idle and about 1 GB while playing. Expect a 60-card game to take seconds, a one-on-one Commander game 10 to 30 seconds, and a four-player game one to two minutes at Easy and up to ten or more at Medium, on a laptop core, and two or three times that on an older server. These go in the runner's environment:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -356,7 +356,7 @@ It plays one run at a time at the lowest CPU priority, and holds no card data in
 | `PHASE_SIM_CPUS` | `3` | CPU limit for the container |
 | `PHASE_SIM_MEMORY` | `3g` | Memory limit for the container |
 | `PHASE_SIM_MAX_GAMES` | `200` | Most games in one run; a comparison counts both versions |
-| `PHASE_SIM_GAME_TIMEOUT` | `120` | Seconds before a game is cut off and counted as not finished |
+| `PHASE_SIM_GAME_TIMEOUT` | `900` | Seconds before a game is cut off and counted as not finished. Some four-player games take over ten minutes at Medium, and a low limit throws those out. |
 
 The runner is pinned to one Phase release, with card data to match. To move it, change the three pins at the top of `phase-sim/Dockerfile`.
 

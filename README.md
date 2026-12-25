@@ -212,6 +212,12 @@ Needs your own [Phase](https://github.com/phase-rs/phase) and `PHASE_URL`. Witho
 - **Games log themselves** — with the patched client, a finished game is added to the deck's Games tab once, tied to the version you played: result, seat, turns, mulligans, how it ended and what you played against. Conceding counts as a loss. Turn it off in Settings
 - **Kept apart from paper** — your record counts paper games. A Paper / Digital / All switch shows the rest, and games against the AI are marked with its difficulty
 
+### Simulations (optional, with Phase)
+Needs your own [Phase](https://github.com/phase-rs/phase) and the [simulation runner](#simulation-runner). Without them it doesn't show.
+- **Simulate tab** — Phase's AI plays your deck against your other decks or against metagame decks, in a four-player pod or one on one, while you do something else
+- **Honest results** — win rate with a 95% interval, turn order, game length and who you lost to; draws, cut-off and crashed games are counted apart, and cards Phase can't play fully are listed
+- **Did this change help?** — two saved versions of a deck play the same games (same opponents, seats and shuffles), and it says plainly when they can't be told apart
+
 ### Building From Your Collection
 Every deck has a **Collection** view at `/decks/:id/collection` that checks it against the cards you own (any printing counts; maybeboards and basic lands don't).
 - **What you own and what the rest costs** — cards and copies owned, the cost to finish at the deck's printings or the cheapest ones, and a list you can paste into TCGplayer or Mana Pool mass entry. "Alongside my other decks" counts copies your other decks use as taken, to show what to buy to have every deck built at once
@@ -369,6 +375,32 @@ Phase treats each address of Deck Lotus as its own site: it asks again and keeps
 Anyone who has a results address can log games on your decks and nothing else. **Settings → Phase → Disconnect opened decks** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
 
 To move to a newer Phase, see `phase-web/build.sh --help`.
+
+### Simulation runner
+
+`phase-sim` is a separate small service that plays decks against each other with Phase's engine and AI. It's in `docker-compose.yml` under the `phase` profile, and can run on another machine than Deck Lotus.
+
+1. **Build the image on a workstation, never on the server.** It compiles Phase, which took 13 minutes with 4 jobs on a quiet M-series Mac (over two hours with the Mac busy) and about 14 GB of memory at its peak. Doing that on a small server pushes it into swap. Building for an x86 server from an ARM Mac cross-compiles, with no emulation. Then send the image over:
+   ```bash
+   docker buildx build --platform linux/amd64 -t deck-lotus-phase-sim:latest --load phase-sim
+   docker save deck-lotus-phase-sim:latest | gzip | ssh SERVER 'gunzip | docker load'
+   ```
+   It runs on x86-64-v2 processors (no AVX needed). `--build-arg AMD64_CPU=x86-64-v3` builds for newer ones only, and `--build-arg CARGO_JOBS=4` limits how much of the build machine it uses.
+2. **Start it** with a token of your own: `PHASE_SIM_TOKEN=$(openssl rand -hex 32)` in `.env`, then `docker compose --profile phase up -d phase-sim`.
+3. **Point Deck Lotus at it**: `PHASE_URL`, `PHASE_SIM_URL=http://SERVER:4100` and the same `PHASE_SIM_TOKEN`. The token crosses the network in the clear over plain http, so keep the runner on your own network.
+
+It plays one run at a time at the lowest CPU priority. It uses about 20 MB when idle and about 1 GB while playing. Expect a 60-card game to take seconds, a one-on-one Commander game 10 to 30 seconds, and a four-player game one to two minutes at Easy and up to ten or more at Medium, on a laptop core, and two or three times that on an older server. These go in the runner's environment:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PHASE_SIM_TOKEN` | — | Shared secret. Without it the runner refuses every request. |
+| `PHASE_SIM_THREADS` | `3` | Games played at once, one core each |
+| `PHASE_SIM_CPUS` | `3` | CPU limit for the container |
+| `PHASE_SIM_MEMORY` | `3g` | Memory limit for the container |
+| `PHASE_SIM_MAX_GAMES` | `200` | Most games in one run; a comparison counts both versions |
+| `PHASE_SIM_GAME_TIMEOUT` | `900` | Seconds before a game is cut off and counted as not finished. Some four-player games take over ten minutes at Medium, and a low limit throws those out. |
+
+The runner is pinned to one Phase release, with card data to match. To move it, change the three pins at the top of `phase-sim/Dockerfile`.
 
 ### Mana Pool setup
 

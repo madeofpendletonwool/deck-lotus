@@ -27,10 +27,18 @@
  * No sign-in, the link or token is the credential:
  *   GET /play/:link                                the deck, with its resultsUrl when auto-logging is on
  *   POST /results/:token/:deckId[?version=<id>]    log a finished game on that deck, once per game id
+ *
+ * Simulations, which also need PHASE_SIM_URL (404 otherwise):
+ *   GET    /sims?deckId=          a deck's runs, newest first, with their statistics
+ *   GET    /sims/options?deckId=  versions, opponents and limits for a new run
+ *   POST   /sims                  start one (see createSim in services/simService.js)
+ *   GET    /sims/:id              one run; poll it for progress
+ *   POST   /sims/:id/cancel       stop it and keep the games played so far
+ *   DELETE /sims/:id
  */
 import express from 'express';
 import { authenticate } from '../middleware/auth.js';
-import { requirePhase } from '../middleware/requirePhase.js';
+import { requirePhase, requirePhaseSim } from '../middleware/requirePhase.js';
 import {
   getFeed, createFeed, regenerateFeed, revokeFeed, readFeed, readFeedDeck,
 } from '../services/phaseFeedService.js';
@@ -40,6 +48,7 @@ import {
 import { slidingLimit } from '../utils/slidingLimit.js';
 import { coverageStatus, refreshCoverage, coverageForDecks, coverageForDeck } from '../services/phaseCoverageService.js';
 import { publicPhaseStatus } from '../utils/phaseConfig.js';
+import { cancelSim, createSim, deleteSim, getSim, listSims, simOptions } from '../services/simService.js';
 
 const router = express.Router();
 
@@ -103,5 +112,23 @@ router.post('/results/:token/:deckId', noStore, handle((req) => {
   if (!resultLimit(userId)) throw tooMany();
   return logPhaseResult(userId, Number(req.params.deckId), req.body, Number(req.query.version) || null);
 }));
+
+const simHandle = (fn, status = 200) => async (req, res, next) => {
+  try {
+    res.status(status).json((await fn(req, req.user.id)) ?? { ok: true });
+  } catch (error) {
+    next(error);
+  }
+};
+const simUser = [requirePhaseSim, authenticate];
+const deckId = (req) => parseInt(req.query.deckId, 10);
+const id = (req) => parseInt(req.params.id, 10);
+
+router.get('/sims', simUser, simHandle((req, userId) => ({ sims: listSims(deckId(req), userId) })));
+router.get('/sims/options', simUser, simHandle((req, userId) => simOptions(deckId(req), userId)));
+router.post('/sims', simUser, simHandle(async (req, userId) => ({ sim: await createSim(userId, req.body || {}) }), 201));
+router.get('/sims/:id', simUser, simHandle((req, userId) => ({ sim: getSim(id(req), userId) })));
+router.post('/sims/:id/cancel', simUser, simHandle((req, userId) => ({ sim: cancelSim(id(req), userId) })));
+router.delete('/sims/:id', simUser, simHandle((req, userId) => deleteSim(id(req), userId)));
 
 export default router;

@@ -90,6 +90,21 @@ export const API_GROUPS = [
       { method: 'GET', path: '/api/phase/coverage/decks/:id', example: { id: 12 }, summary: 'The cards of a deck that Phase doesn’t fully support, and why.' },
     ],
   },
+  {
+    id: 'simulations',
+    title: 'Simulations',
+    needs: 'phase-sim', // Left out of the docs unless the server has a simulation runner
+    endpoints: [
+      { method: 'GET', path: '/api/phase/sims', query: 'deckId=12', summary: 'A deck’s simulations, newest first, with win rates, 95% intervals and, for two versions, whether they differ.' },
+      { method: 'GET', path: '/api/phase/sims/options', query: 'deckId=12', summary: 'What a simulation of this deck can use: saved versions, opponents and limits.' },
+      {
+        method: 'POST', path: '/api/phase/sims', summary: 'Have Phase’s AI play a deck. versions takes "now" or version ids; give two to compare them over the same games. You can have three going at once.',
+        body: { deckId: 12, versions: ['now'], opponents: [{ type: 'deck', id: 15 }, { type: 'feed', feed: 'mtggoldfish-commander', name: 'Sauron, the Dark Lord' }], pod: true, rounds: 20, difficulty: 'Easy' },
+      },
+      { method: 'GET', path: '/api/phase/sims/:id', example: { id: 7 }, summary: 'One simulation. Poll it until state is done, failed or cancelled.' },
+      { method: 'POST', path: '/api/phase/sims/:id/cancel', example: { id: 7 }, summary: 'Stop a simulation. The games already played are kept.' },
+    ],
+  },
 ];
 
 export const ALL_ENDPOINTS = API_GROUPS.flatMap((g) => g.endpoints.map((e) => ({ ...e, group: g.id })));

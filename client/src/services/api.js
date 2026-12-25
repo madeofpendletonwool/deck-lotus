@@ -824,6 +824,26 @@ class ApiClient {
     return this.request(`/decks/${deckId}/versions/${versionId}/restore`, { method: 'POST' });
   }
 
+  async getSims(deckId) {
+    return this.request(`/phase/sims?deckId=${deckId}`);
+  }
+
+  async getSimOptions(deckId) {
+    return this.request(`/phase/sims/options?deckId=${deckId}`);
+  }
+
+  async createSim(body) {
+    return this.request('/phase/sims', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async cancelSim(id) {
+    return this.request(`/phase/sims/${id}/cancel`, { method: 'POST' });
+  }
+
+  async deleteSim(id) {
+    return this.request(`/phase/sims/${id}`, { method: 'DELETE' });
+  }
+
   /** Paper games; `digital` adds the ones Phase logged. */
   async getDeckGames(deckId, { digital = false } = {}) {
     return this.request(`/decks/${deckId}/games${digital ? '?games=all' : ''}`);

@@ -27,6 +27,8 @@ import intelRoutes from './routes/intel.js';
 import { cartSplitRouter, newCardsRouter } from './routes/smartShopping.js';
 import sealedRoutes from './routes/sealed.js';
 import exchangeRoutes from './routes/exchange.js';
+import phaseRoutes from './routes/phase.js';
+import { phaseConfig, phaseConfigProblems } from './utils/phaseConfig.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
 import { setupLoanReminders } from './services/loanService.js';
@@ -115,6 +117,7 @@ app.use('/api/price-history', priceHistoryRoutes);
 app.use('/api/copies', copiesRoutes);
 app.use('/api/health', healthRoutes);
 app.use('/api/brackets', bracketRoutes);
+app.use('/api/phase', phaseRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', playLogRoutes);
 
@@ -137,6 +140,9 @@ async function start() {
     console.log('Initializing database...');
     await runMigrations();
     console.log('✓ Database initialized');
+
+    for (const problem of phaseConfigProblems()) console.warn(`⚠️  Phase: ${problem}`);
+    if (phaseConfig().enabled) console.log(`✓ Phase integration on (${phaseConfig().url})`);
 
     // Deck photos whose event, cube or account is gone
     try {

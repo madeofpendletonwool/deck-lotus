@@ -322,6 +322,10 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 | `JWT_EXPIRES_IN` | `7d` | No | Access token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | No | Refresh token lifetime |
 | `MTGJSON_URL` | (auto) | No | Custom MTGJSON download URL |
+| `PHASE_URL` | — | No | Where your browser opens your own [Phase](https://github.com/phase-rs/phase) client. Turns on the Phase features; unset, none of them show. |
+| `PHASE_SERVER_URL` | — | No | Address Deck Lotus uses to reach your phase-server |
+| `PHASE_SIM_URL` | — | No | Address Deck Lotus uses to reach the simulation runner. Turns on deck simulations. |
+| `PHASE_SIM_TOKEN` | — | No | Shared secret for the simulation runner |
 | `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
 
 ### Mana Pool setup

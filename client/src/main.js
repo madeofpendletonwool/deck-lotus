@@ -14,6 +14,7 @@ import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { setupNavDrawer } from './components/navDrawer.js';
 import { loadCopyFeatures } from './utils/copyFeatures.js';
+import { loadPhaseStatus } from './utils/phase.js';
 import { setupNotifications } from './components/notifications.js';
 import { setupApiDocs } from './components/apiDocs.js';
 import { setupImporter } from './components/importer.js';
@@ -126,7 +127,7 @@ class App {
     document.getElementById('auth-page').classList.add('hidden');
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
-    await loadIntelFeatures();
+    await Promise.all([loadIntelFeatures(), loadPhaseStatus()]);
     loadCopyFeatures(); // Shows the drawer's Locations entry when storage locations are on
     refreshNewCardsBadge();
     this.route();

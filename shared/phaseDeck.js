@@ -1,0 +1,68 @@
+/**
+ * Decks in the shape Phase reads (its FeedDeck / Feed types, client/src/types/feed.ts). Used by
+ * the deck feed and by the simulation runner, whose command line tools read the same files.
+ */
+
+/** Phase indexes cards by face, so "Fire // Ice" and "Delver of Secrets // ..." go by the front. */
+export const phaseCardName = (name) => String(name ?? '').split(' // ')[0].trim();
+
+const list = (value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed;
+  } catch { /* not JSON: "W,U" or "WU" */ }
+  return value.split('');
+};
+
+/** The WUBRG letters found in a color list, JSON array or string, in WUBRG order. */
+const wubrg = (values) => {
+  const seen = new Set(values.flatMap(list).map((c) => String(c).trim().toUpperCase()));
+  return [...'WUBRG'].filter((c) => seen.has(c));
+};
+
+function entries(cards) {
+  const counts = new Map();
+  for (const card of cards) {
+    const name = phaseCardName(card.name);
+    const count = Number(card.quantity) || 0;
+    if (name && count > 0) counts.set(name, (counts.get(name) || 0) + count);
+  }
+  return [...counts].map(([name, count]) => ({ count, name }));
+}
+
+/**
+ * One deck with its cards (deckService.getDeckById) as a Phase feed deck. The maybeboard is left
+ * out. Commanders are listed only under `commander`, as plain names, which every Phase reader takes.
+ */
+export function toPhaseDeck(deck) {
+  const cards = deck.cards || [];
+  const board = (c) => c.board_type || (c.is_sideboard ? 'sideboard' : 'mainboard');
+  const main = cards.filter((c) => board(c) === 'mainboard');
+  const commanders = main.filter((c) => c.is_commander);
+  const commander = [...new Set(commanders.map((c) => phaseCardName(c.name)))];
+  const out = {
+    name: String(deck.name || 'Untitled deck'),
+    colors: wubrg((commanders.length ? commanders : main).map((c) => c.color_identity)),
+    main: entries(main.filter((c) => !c.is_commander)),
+    sideboard: entries(cards.filter((c) => board(c) === 'sideboard')),
+  };
+  if (commander.length) out.commander = commander;
+  return out;
+}
+
+/** A whole feed. `updated` is an ISO time; `version` must be a number and rises with it. */
+export function toPhaseFeed({ id, name, description, format, updated, decks }) {
+  const when = new Date(updated ?? Date.now());
+  return {
+    id,
+    name,
+    ...(description ? { description } : {}),
+    icon: 'D',
+    ...(format ? { format } : {}),
+    version: Math.floor(when.getTime() / 1000),
+    updated: when.toISOString(),
+    decks,
+  };
+}

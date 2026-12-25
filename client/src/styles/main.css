@@ -321,6 +321,8 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 
 /* Utility Classes */
 .hidden { display: none !important; }
+/* Phase features stay invisible until the server has Phase configured (utils/phase.js) */
+body:not(.phase-on) .phase-only, body:not(.phase-sim-on) .phase-sim-only { display: none !important; }
 .flex { display: flex; }
 .flex-col { flex-direction: column; }
 .items-center { align-items: center; }

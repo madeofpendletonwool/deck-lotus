@@ -250,10 +250,10 @@ index 1f6e7c7..dd3c1ea 100644
      };
  
 diff --git a/client/src/services/__tests__/deckLink.test.ts b/client/src/services/__tests__/deckLink.test.ts
-index 76d9501..e469022 100644
+index b4142f7..a5afc1c 100644
 --- a/client/src/services/__tests__/deckLink.test.ts
 +++ b/client/src/services/__tests__/deckLink.test.ts
-@@ -159,6 +159,14 @@ describe("importLinkedDeck", () => {
+@@ -162,6 +162,14 @@ describe("importLinkedDeck", () => {
      expect(getDeckMeta("Burn")?.link?.source).toBe("https://decks.example#7");
    });
  
@@ -487,7 +487,7 @@ index 0000000..9908fa6
 +  });
 +});
 diff --git a/client/src/services/deckLink.ts b/client/src/services/deckLink.ts
-index a6d4997..0d03397 100644
+index 2c31362..c83744c 100644
 --- a/client/src/services/deckLink.ts
 +++ b/client/src/services/deckLink.ts
 @@ -16,12 +16,14 @@ import {
@@ -521,8 +521,8 @@ index a6d4997..0d03397 100644
 +  const resultsUrl = acceptedResultsUrl(deck.resultsUrl, link.url);
    return withSavedDeckLibrary((txn): DeckLinkImport => {
      const existing = findLinkedDeck(link, deck, checksum);
-     if (existing && !replaceEdits) {
-@@ -214,6 +217,7 @@ export function importLinkedDeck(
+     // A deck this site's feed keeps in step changes here without the player touching it.
+@@ -215,6 +218,7 @@ export function importLinkedDeck(
      writeLinkedDeck(txn, name, JSON.stringify({ ...parsed, ...(format && { format }) }), {
        source: linkSource(link, deck),
        checksum,

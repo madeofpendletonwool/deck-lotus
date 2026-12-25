@@ -486,10 +486,10 @@ index 470eb87..8265788 100644
  }
 diff --git a/client/src/services/__tests__/deckLink.test.ts b/client/src/services/__tests__/deckLink.test.ts
 new file mode 100644
-index 0000000..76d9501
+index 0000000..b4142f7
 --- /dev/null
 +++ b/client/src/services/__tests__/deckLink.test.ts
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,171 @@
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 +
 +import {
@@ -639,6 +639,9 @@ index 0000000..76d9501
 +    await resetSavedDeckLibraryForTests();
 +    feed(LINK.origin);
 +    await expect(importLinkedDeck(LINK, DECK)).resolves.toMatchObject({ name: "Burn" });
++    // The feed refreshed it since: not an edit the player made.
++    writeSavedDeckData(txn, "Burn", JSON.stringify({ main: [{ count: 9, name: "Lightning Bolt" }], sideboard: [] }));
++    await expect(importLinkedDeck(LINK, DECK)).resolves.toMatchObject({ type: "Imported", name: "Burn" });
 +  });
 +
 +  it("asks before replacing edits made here", async () => {
@@ -660,10 +663,10 @@ index 0000000..76d9501
 +});
 diff --git a/client/src/services/deckLink.ts b/client/src/services/deckLink.ts
 new file mode 100644
-index 0000000..a6d4997
+index 0000000..2c31362
 --- /dev/null
 +++ b/client/src/services/deckLink.ts
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,227 @@
 +import type { GameFormat } from "../adapter/types";
 +import {
 +  ACTIVE_DECK_KEY,
@@ -868,7 +871,8 @@ index 0000000..a6d4997
 +  const checksum = listChecksum(parsed);
 +  return withSavedDeckLibrary((txn): DeckLinkImport => {
 +    const existing = findLinkedDeck(link, deck, checksum);
-+    if (existing && !replaceEdits) {
++    // A deck this site's feed keeps in step changes here without the player touching it.
++    if (existing && !replaceEdits && !isFeedDeckFrom(link.origin, existing)) {
 +      const imported = getDeckMeta(existing)?.link?.checksum;
 +      const saved = loadSavedDeck(existing);
 +      const current = saved && listChecksum(saved);

@@ -5,7 +5,7 @@
 import { phaseConfig } from '../utils/phaseConfig.js';
 
 const TIMEOUT_MS = 10_000;
-const INFO_MS = 15_000;
+const INFO_MS = 5000;
 const FEEDS_MS = 10 * 60_000;
 
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });

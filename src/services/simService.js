@@ -183,7 +183,7 @@ export async function createSim(userId, body) {
 
   // Line version B's cards up with version A's, so both draw alike from one seed
   if (arms.length === 2) arms[1].deck.main = alignMain(arms[0].deck.main, arms[1].deck.main);
-  const decks = [...arms, ...opponents].map(({ deck: d }) => ({ main: d.main, commander: d.commander || [] }));
+  const decks = [...arms, ...opponents].map(({ deck: d }) => ({ main: d.main.map(({ name, count }) => ({ name, count })), commander: d.commander || [] }));
   if (arms.length === 2 && JSON.stringify(decks[0]) === JSON.stringify(decks[1])) throw bad('Those two versions are the same list');
 
   // Nothing awaits between counting and inserting, so two requests can't both take the last place

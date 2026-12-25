@@ -38,6 +38,14 @@ services:
       - NTFY_URL=${NTFY_URL:-https://ntfy.sh}
       - NTFY_TOPIC=${NTFY_TOPIC:-}
 
+      # ── Phase (optional: play your decks in your own Phase server) ──────────
+      # Leave PHASE_URL empty and no Phase feature shows anywhere.
+      # PHASE_URL is opened by your browser; the others are reached by Deck Lotus.
+      - PHASE_URL=${PHASE_URL:-}
+      - PHASE_SERVER_URL=${PHASE_SERVER_URL:-}
+      - PHASE_SIM_URL=${PHASE_SIM_URL:-}
+      - PHASE_SIM_TOKEN=${PHASE_SIM_TOKEN:-}
+
       # ── Price check schedule (cron — default: every 6 hours) ───────────────
       - PRICE_CHECK_SCHEDULE=${PRICE_CHECK_SCHEDULE:-0 */6 * * *}
 
@@ -55,6 +63,30 @@ services:
       retries: 3
       start_period: 60s
 
+  # Phase itself, off by default. Start it with: docker compose --profile phase up -d
+  phase-server:
+    image: ghcr.io/phase-rs/phase-server:latest
+    profiles: [phase]
+    restart: unless-stopped
+    ports:
+      - "9374:9374"
+    environment:
+      - PHASE_CORS_ORIGIN=${PHASE_CORS_ORIGIN:-*}
+    volumes:
+      - phase-server-data:/var/lib/phase-server
+
+  phase-web:
+    image: ghcr.io/phase-rs/phase-web:latest
+    profiles: [phase]
+    restart: unless-stopped
+    ports:
+      - "${PHASE_WEB_PORT:-8088}:8080"
+    environment:
+      # The phase-server address browsers use, such as wss://phase.example.com/ws
+      - PHASE_MULTIPLAYER_SERVER_URL=${PHASE_MULTIPLAYER_SERVER_URL:-}
+
 volumes:
+  phase-server-data:
+    driver: local
   deck-lotus-data:
     driver: local

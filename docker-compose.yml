@@ -65,7 +65,7 @@ services:
 
   # Phase itself, off by default. Start it with: docker compose --profile phase up -d
   phase-server:
-    image: ghcr.io/phase-rs/phase-server:latest
+    image: ${PHASE_SERVER_IMAGE:-ghcr.io/phase-rs/phase-server:latest}
     profiles: [phase]
     restart: unless-stopped
     ports:
@@ -76,7 +76,8 @@ services:
       - phase-server-data:/var/lib/phase-server
 
   phase-web:
-    image: ghcr.io/phase-rs/phase-web:latest
+    # phase-web/build.sh makes a client that opens decks in one click and logs your games
+    image: ${PHASE_WEB_IMAGE:-ghcr.io/phase-rs/phase-web:latest}
     profiles: [phase]
     restart: unless-stopped
     ports:

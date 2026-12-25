@@ -206,6 +206,12 @@ Every deck (and every shared deck link) has **Analysis** and **Playtest** views 
 - **Draw Odds** — "at least 3 lands and a 2-drop by turn 3": combine lands, mana values, creatures, color sources, specific cards or any search (`t:creature mv<=2`), on the play or draw, with or without a London mulligan rule, and see the chance for every turn
 - **Goldfish Playtester** — London mulligans (choose what to bottom; first one free in Commander), turns that untap and draw, a battlefield you tap by clicking, counters, tokens, graveyard, exile, command zone with commander tax, scry/surveil, library search, mill, life total, a game log, undo, and keyboard shortcuts
 
+### Play in Phase (optional)
+Needs your own [Phase](https://github.com/phase-rs/phase) and `PHASE_URL`. Without them it doesn't show.
+- **Play in Phase button** — opens the deck in Phase from its page. With the [patched client](#one-click-play-and-automatic-logs) it lands on game setup with the deck selected; the client Phase publishes opens its import box with the list filled in
+- **Games log themselves** — with the patched client, a finished game is added to the deck's Games tab once, tied to the version you played: result, seat, turns, mulligans, how it ended and what you played against. Conceding counts as a loss. Turn it off in Settings
+- **Kept apart from paper** — your record counts paper games. A Paper / Digital / All switch shows the rest, and games against the AI are marked with its difficulty
+
 ### Building From Your Collection
 Every deck has a **Collection** view at `/decks/:id/collection` that checks it against the cards you own (any printing counts; maybeboards and basic lands don't).
 - **What you own and what the rest costs** — cards and copies owned, the cost to finish at the deck's printings or the cheapest ones, and a list you can paste into TCGplayer or Mana Pool mass entry. "Alongside my other decks" counts copies your other decks use as taken, to show what to buy to have every deck built at once
@@ -327,6 +333,31 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 | `PHASE_SIM_URL` | — | No | Address Deck Lotus uses to reach the simulation runner. Turns on deck simulations. |
 | `PHASE_SIM_TOKEN` | — | No | Shared secret for the simulation runner |
 | `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
+
+### One-click play and automatic logs
+
+Phase's published web client can't open a deck from an address or report results. `phase-web/` builds it with two small patches that add both, from the same release Phase published, so it works with that phase-server.
+
+1. **Build it on a machine with 6 GB of free memory**, not on a small server. No Rust needed; the engine is taken from Phase's own image.
+   ```bash
+   ./phase-web/build.sh                                  # for this machine
+   ./phase-web/build.sh --platform linux/amd64           # for an x86 server
+   docker save deck-lotus-phase-web:latest | gzip | ssh SERVER 'gunzip | docker load'
+   ```
+2. **Use it** by setting these in `.env`, then `docker compose --profile phase up -d`:
+   ```bash
+   PHASE_WEB_IMAGE=deck-lotus-phase-web:latest
+   PHASE_SERVER_IMAGE=ghcr.io/phase-rs/phase-server:v0.149.0
+   PHASE_URL=https://phase.example.com
+   PHASE_MULTIPLAYER_SERVER_URL=wss://phase.example.com/ws
+   ```
+3. **Press Play in Phase** on a deck. Phase asks once whether to take decks from your Deck Lotus.
+
+If Phase is on https, open Deck Lotus on https too, or the browser won't let Phase read the deck. Results are sent from the browser you play in, so it needs to reach Deck Lotus; a result that can't be sent waits in that browser for up to 30 days. A game you leave without finishing or conceding isn't logged, and neither are drafts.
+
+Anyone who has a results address can log games on your decks and nothing else. **Settings → Games played in Phase** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
+
+To move to a newer Phase, see `phase-web/build.sh --help`.
 
 ### Mana Pool setup
 

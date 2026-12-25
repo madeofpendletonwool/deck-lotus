@@ -6,6 +6,29 @@
 /** Phase indexes cards by face, so "Fire // Ice" and "Delver of Secrets // ..." go by the front. */
 export const phaseCardName = (name) => String(name ?? '').split(' // ')[0].trim();
 
+// Deck Lotus format ids and Phase's names for the same formats. Phase's Brawl is the 60-card
+// Standard one. Formats it doesn't have (Penny Dreadful, Canadian Highlander...) aren't here, nor
+// is Oathbreaker: a feed has no way to say which card is the signature spell.
+const PHASE_FORMATS = {
+  standard: 'standard',
+  pioneer: 'pioneer',
+  modern: 'modern',
+  premodern: 'premodern',
+  legacy: 'legacy',
+  vintage: 'vintage',
+  pauper: 'pauper',
+  timeless: 'timeless',
+  historic: 'historic',
+  commander: 'commander',
+  duel: 'duelcommander',
+  paupercommander: 'paupercommander',
+  brawl: 'historicbrawl',
+  standardbrawl: 'brawl',
+};
+
+/** What Phase calls a Deck Lotus format, or null when it has no such format. */
+export const phaseFormat = (format) => (Object.hasOwn(PHASE_FORMATS, format ?? '') ? PHASE_FORMATS[format] : null);
+
 const list = (value) => {
   if (Array.isArray(value)) return value;
   if (typeof value !== 'string' || !value.trim()) return [];

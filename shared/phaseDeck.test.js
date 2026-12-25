@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { phaseCardName, phaseDeckNames, toPhaseDeck, toPhaseFeed } from './phaseDeck.js';
+import { phaseCardName, phaseDeckNames, phaseFormat, toPhaseDeck, toPhaseFeed } from './phaseDeck.js';
 
 const card = (name, quantity, extra = {}) => ({ name, quantity, board_type: 'mainboard', is_commander: 0, color_identity: '[]', ...extra });
 
@@ -58,4 +58,11 @@ test('deck names are unique, and never one of the deck\'s own cards', () => {
     { id: 6, name: '', cards: [] },
   ]);
   assert.deepEqual([...names.values()], ['Burn', 'Burn (3)', 'Burn (2)', 'Delver of Secrets deck', 'Sol Ring', 'Untitled deck']);
+});
+
+test('formats go by Phase\'s names, and ones it lacks have none', () => {
+  assert.equal(phaseFormat('commander'), 'commander');
+  assert.equal(phaseFormat('brawl'), 'historicbrawl');
+  assert.equal(phaseFormat('standardbrawl'), 'brawl');
+  for (const none of ['canlander', 'cube', 'constructor', '', null]) assert.equal(phaseFormat(none), null);
 });

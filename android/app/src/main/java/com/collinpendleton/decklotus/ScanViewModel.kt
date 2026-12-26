@@ -23,6 +23,8 @@ import com.collinpendleton.decklotus.data.DeckListItem
 import com.collinpendleton.decklotus.data.DeckTarget
 import com.collinpendleton.decklotus.data.ScannedCard
 import com.collinpendleton.decklotus.data.SessionStore
+import com.collinpendleton.decklotus.data.asCopies
+import com.collinpendleton.decklotus.data.asRows
 import com.collinpendleton.decklotus.scan.CardOcr
 import com.collinpendleton.decklotus.scan.FrameState
 import com.collinpendleton.decklotus.scan.Phase
@@ -172,8 +174,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         // Cards that only go in a deck aren't new copies, so they don't go anywhere
         val location = _scanLocation.value.takeIf { target == null || target.collection }
         viewModelScope.launch(Dispatchers.IO) {
-            uploads.enqueue(cards.reversed(), target, location) // oldest scan first
+            uploads.enqueue(cards.reversed().asCopies(), target, location) // oldest scan first
             mutate { list -> list.filterNot { c -> cards.any { it.key == c.key } } }
+            cards.forEach { forgetScan(it.key) } // its row is gone, so another copy has to scan as a new one
             send()
         }
     }
@@ -239,7 +242,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 if (r.returned.isNotEmpty()) {
                     // Cards the server doesn't know yet go back on the list rather than vanish.
                     mutate { list -> val base = System.nanoTime()
-                        r.returned.mapIndexed { i, c -> c.copy(key = base + i) } + list }
+                        r.returned.asRows().mapIndexed { i, c -> c.copy(key = base + i) } + list }
                 }
                 UploadState.Sent(sentMessage(r))
             }
@@ -347,11 +350,19 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFoil(key: Long) = mutate { list -> list.map { if (it.key == key) it.copy(foil = !it.foil) else it } }
 
-    fun remove(key: Long) = mutate { list -> list.filterNot { it.key == key } }
+    /** Lets the card scanned as [key] (null: any card) be scanned again. The pipeline can't be touched before OpenCV loads. */
+    private fun forgetScan(key: Long?) { if (ready.isCompleted) pipeline.forgetLast(key) }
 
-    fun undo() = mutate { it.drop(1) }
+    fun remove(key: Long) { forgetScan(key); mutate { list -> list.filterNot { it.key == key } } }
 
-    fun clear() = mutate { emptyList() }
+    fun undo() { _session.value.firstOrNull()?.let { forgetScan(it.key) }; mutate { it.drop(1) } }
+
+    fun clear() { forgetScan(null); mutate { emptyList() } }
+
+    /** How many copies of a scanned card are in hand; the scanner never counts the same card twice on its own. */
+    fun setCount(key: Long, count: Int) = mutate { list ->
+        list.map { if (it.key == key) it.copy(count = count.coerceIn(1, MAX_COPIES)) else it }
+    }
 
     /** Other printings of the same card, closest picture match first. */
     fun printingsFor(card: ScannedCard): List<IndexEntry> {
@@ -448,5 +459,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_LAST_BOARD = "last_board"
         const val KEY_ALSO_COLLECTION = "also_collection"
         const val KEY_LOCATION = "location"
+        const val MAX_COPIES = 99
     }
 }

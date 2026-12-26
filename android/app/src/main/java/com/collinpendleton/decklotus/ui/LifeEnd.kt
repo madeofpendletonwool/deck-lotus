@@ -127,7 +127,7 @@ fun GameOverCard(table: Table, status: LogStatus?, history: List<LoggedGame>, re
                     Text(title, color = Lotus.text, fontSize = 32.sp, lineHeight = 34.sp, style = TableName.copy(shadow = null), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(
-                            g.round.takeIf { it > 0 }?.let { "Round $it" },
+                            g.round.takeIf { it > 0 }?.let { "Turn $it" },
                             durationText(g.playedMs(g.endedAt ?: g.startedAt) / 1000),
                             // The match line below says which game
                             g.format.label,

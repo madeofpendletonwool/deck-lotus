@@ -123,7 +123,7 @@ class TableStore(
     }
 
     private fun read(): TableState = try {
-        if (file.exists()) json.decodeFromString<TableState>(file.readText()) else TableState()
+        if (file.exists()) json.decodeFromString<TableState>(file.readText()).let { s -> s.copy(table = s.table?.withoutTurns()) } else TableState()
     } catch (_: Exception) {
         TableState()
     }
@@ -190,7 +190,7 @@ class TableStore(
                 }
             }
             val t = s.table
-            val fresh = t == null || t.game.over || (t.game.log.isEmpty() && t.game.round == 0)
+            val fresh = t == null || t.game.over || t.game.untouched
             val table = if (fresh) Table(newGame(setup, now(), myName)) else t!!.edit { g ->
                 val me = g.me ?: return@edit g
                 g.editPlayer(me) { it.copy(deck = deck.name, deckId = deck.id, art = deck.art, deckColors = deck.colors) }
@@ -262,9 +262,6 @@ class TableStore(
         table { t -> t.edit { it.editPlayer(i, f) } }
         syncSetup()
     }
-
-    /** Turns the clock on or off; not something to undo. */
-    fun setClock(on: Boolean) = table { t -> t.edit { it.copy(clock = on) } }
 
     private fun table(f: (Table) -> Table) = _state.update { s -> s.table?.let { s.copy(table = f(it)) } ?: s }
 

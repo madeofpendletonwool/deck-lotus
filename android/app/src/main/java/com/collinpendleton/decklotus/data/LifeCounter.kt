@@ -22,15 +22,15 @@ import kotlin.random.Random
  *    changes until it's undone.
  *  - Archenemy: one seat ([GameState.archenemy]) starts on 40 and plays against everyone else
  *    as a team; the team wins together when the archenemy is out ([Ending.team]).
- *  - Turns: [GameState.round] counts rounds (every player taking a turn), starting at 1 when a
- *    first player is chosen; it goes up when play passes the first player's seat. Players who
- *    are out are skipped. The logged "turns" is the round the game ended in.
+ *  - Turns are only followed with the chess clock on ([GameState.tracksTurns]): its players tap it
+ *    anyway, and nobody ends a turn on a phone otherwise. Then [GameState.round] counts rounds from
+ *    the first player, skipping players who are out, and is logged as "turns".
  *  - The Monarch and the Initiative belong to at most one player. Leaving the game drops them.
  *  - Chess clock: each player has [GameState.chessMs] for the whole game; the time on their own
  *    turns counts down. At zero the screen shows it in red, and with [GameState.timeout] on the
- *    player is out on time (the web counter only shows it).
+ *    player is out on time.
  *  - Planechase: the current plane (or phenomenon) and how many times the planar die was rolled
- *    this turn (each roll after the first costs one more mana). The deck itself lives outside the
+ *    this turn (each roll after the first costs one more mana, until [CounterAction.ResetPlanar]). The deck itself lives outside the
  *    game, with the table store, so undo doesn't copy it.
  */
 
@@ -58,6 +58,8 @@ enum class CounterKind(val label: String, val short: String) {
     TAX("Commander tax", "Tax"),
     /** The same for a second (partner) commander; the web's tax2. */
     TAX2("Partner tax", "Tax 2"),
+    /** Spells cast this turn. */
+    STORM("Storm", "Storm"),
 }
 
 @Serializable
@@ -66,7 +68,9 @@ enum class OutReason(val label: String, val tag: String?) {
     POISON("poison", "poison"),
     COMMANDER("commander damage", "commander-damage"),
     CONCEDED("conceded", "concede"),
-    TIME("time", "time"),
+    TIME("the clock", "time"),
+    /** Knocked out by hand. */
+    MANUAL("out", null),
 }
 
 @Serializable
@@ -83,6 +87,7 @@ enum class TableFormat(val key: String, val label: String, val life: Int, val po
     BRAWL("brawl", "Brawl", 25, 10, false, 1, "brawl"),
     OATHBREAKER("oathbreaker", "Oathbreaker", 20, 10, false, 1, "oathbreaker"),
     TWO_HEADED("2hg", "Two-Headed Giant", 30, 15, false, 2, "twoheadedgiant"),
+    CUSTOM("custom", "Custom", 20, 10, false, 1, null),
 }
 
 /** A card shown on the table: a plane, phenomenon or scheme. */
@@ -126,6 +131,8 @@ data class Player(
     val conceded: Boolean = false,
     /** Their chess clock ran out (and the table plays with timeouts). */
     val timedOut: Boolean = false,
+    /** Knocked out by hand. */
+    val knockedOut: Boolean = false,
     val out: OutReason? = null,
     /** The round they went out in. */
     val outRound: Int? = null,
@@ -181,14 +188,19 @@ data class LifeEvent(
     /** For commander damage: whose commander, and which of a partner pair (0 or 1). */
     val from: Int? = null,
     val which: Int? = null,
+    /** For events that aren't a number changing ("out", "monarch"…): what happened, as the web logs it. */
+    val note: String? = null,
 )
+
+/** How a game ended by hand: the web's keys and the tags they log. */
+val END_HOWS = listOf("alt-win" to "Alternate win", "concede" to "Everyone else conceded", "time" to "Time", "other" to "Other")
 
 /**
  * How a game ended. [winner] is a player index; null with [draw], or when a team won together
  * ([team], Archenemy). [manual] when ended by hand.
  */
 @Serializable
-data class Ending(val winner: Int? = null, val draw: Boolean = false, val manual: Boolean = false, val team: List<Int> = emptyList()) {
+data class Ending(val winner: Int? = null, val draw: Boolean = false, val manual: Boolean = false, val team: List<Int> = emptyList(), val how: String? = null) {
     fun won(i: Int) = winner == i || i in team
     /** Everyone who won. */
     val winners get() = listOfNotNull(winner) + team
@@ -218,18 +230,14 @@ data class GameState(
     val pausedMs: Long = 0,
     /** When the game last changed, for spotting a table left idle. */
     val activeAt: Long? = null,
-    /** 0 until a first player is chosen. */
+    /** 0 without the chess clock, or until a first player is chosen. */
     val round: Int = 0,
     val active: Int? = null,
     val first: Int? = null,
     val turnStartedAt: Long? = null,
-    /** Turns are timed (shown on the active panel). */
-    val clock: Boolean = false,
     val monarch: Int? = null,
     val initiative: Int? = null,
     val dayNight: DayNight? = null,
-    /** Spells cast this turn. */
-    val storm: Int = 0,
     val ending: Ending? = null,
     val log: List<LifeEvent> = emptyList(),
     val match: Match? = null,
@@ -255,6 +263,10 @@ data class GameState(
     val ongoing: List<TableCard> = emptyList(),
 ) {
     val over get() = ending != null
+    /** Whose turn it is only matters to the chess clock. */
+    val tracksTurns get() = chessMs != null
+    /** Nothing has happened yet but who goes first, dice and seats. */
+    val untouched get() = !over && log.all { it.kind in setOf("first", "turn", "swap") }
     val alive get() = players.indices.filter { players[it].alive }
     val myDeckId get() = me?.let { players.getOrNull(it)?.deckId }
 
@@ -285,19 +297,24 @@ sealed interface CounterAction {
     data class Blessing(val player: Int, val on: Boolean) : CounterAction
     data class Concede(val player: Int, val conceded: Boolean = true) : CounterAction
     data class SetDayNight(val value: DayNight?) : CounterAction
-    data class Storm(val delta: Int) : CounterAction
-    /** Starts turn tracking with [first] going first. */
+    /** Knocked out by hand (not a concession). */
+    data class KnockOut(val player: Int) : CounterAction
+    /** Back in the game, with any numbers that had them out put back in range. */
+    data class Revive(val player: Int) : CounterAction
+    /** [first] goes first (and has the clock, with a chess clock). */
     data class FirstPlayer(val first: Int) : CounterAction
     data object PassTurn : CounterAction
-    /** Ends the game by hand: [winner] wins, or a draw when null. */
-    data class End(val winner: Int?) : CounterAction
+    /** Ends the game by hand: [winner] wins ([how], from [END_HOWS]), or a draw when null. */
+    data class End(val winner: Int?, val how: String = "other") : CounterAction
     data class Rename(val player: Int, val name: String) : CounterAction
     /** [player]'s chess clock ran out. */
     data class TimeOut(val player: Int) : CounterAction
-    /** Planeswalk to [card] (null leaves the planes). The planar die count resets. */
+    /** Planeswalk to [card] (null leaves the planes). */
     data class Planeswalk(val card: TableCard?) : CounterAction
     /** The planar die was rolled (showing [face]); the next roll this turn costs one more. */
     data class PlanarRoll(val face: PlanarFace) : CounterAction
+    /** A new turn: the next planar die roll is free again. */
+    data object ResetPlanar : CounterAction
     /** The archenemy sets [card] in motion; an ongoing scheme stays out until abandoned. */
     data class SetScheme(val card: TableCard) : CounterAction
     data class Abandon(val cardId: Int) : CounterAction
@@ -358,42 +375,64 @@ private fun step(g: GameState, action: CounterAction, now: Long): GameState {
         is CounterAction.Monarch -> {
             if (action.player != null && (!ok(action.player) || !g.players[action.player].alive)) return g
             if (g.monarch == action.player) return g
-            g.copy(monarch = action.player)
+            g.copy(monarch = action.player).noted(now, action.player, "monarch")
         }
         is CounterAction.Initiative -> {
             if (action.player != null && (!ok(action.player) || !g.players[action.player].alive)) return g
             if (g.initiative == action.player) return g
-            g.copy(initiative = action.player)
+            g.copy(initiative = action.player).noted(now, action.player, "initiative")
         }
         is CounterAction.Ring -> {
             if (!ok(action.player)) return g
             val p = g.players[action.player]
-            g.withPlayer(action.player, p.copy(ring = (p.ring + action.delta).coerceAtLeast(0)))
+            val ring = (p.ring + action.delta).coerceAtLeast(0)
+            if (ring == p.ring) return g
+            g.withPlayer(action.player, p.copy(ring = ring)).logged(now, action.player, "ring", ring - p.ring, ring)
         }
-        is CounterAction.Blessing -> if (ok(action.player)) g.withPlayer(action.player, g.players[action.player].copy(blessing = action.on)) else return g
+        is CounterAction.Blessing -> if (ok(action.player)) g.withPlayer(action.player, g.players[action.player].copy(blessing = action.on)).noted(now, action.player, "blessing", value = if (action.on) 1 else 0) else return g
         is CounterAction.Concede -> if (ok(action.player)) g.withPlayer(action.player, g.players[action.player].copy(conceded = action.conceded)) else return g
-        is CounterAction.SetDayNight -> g.copy(dayNight = action.value)
-        is CounterAction.Storm -> g.copy(storm = (g.storm + action.delta).coerceAtLeast(0))
+        is CounterAction.SetDayNight -> if (g.dayNight == action.value) return g else g.copy(dayNight = action.value).noted(now, null, "daynight", action.value?.name?.lowercase())
+        is CounterAction.KnockOut -> if (ok(action.player) && g.players[action.player].alive) g.withPlayer(action.player, g.players[action.player].copy(knockedOut = true)) else return g
+        is CounterAction.Revive -> {
+            if (!ok(action.player) || g.players[action.player].alive) return g
+            val p = g.players[action.player]
+            g.withPlayer(action.player, p.copy(
+                conceded = false, knockedOut = false, timedOut = false,
+                life = p.life.coerceAtLeast(1),
+                counters = if (p.poison >= g.poisonOut) p.counters + (CounterKind.POISON to g.poisonOut - 1) else p.counters,
+                commanderDamage = if (g.commander) p.commanderDamage.mapValues { it.value.coerceAtMost(COMMANDER_OUT - 1) } else p.commanderDamage,
+                // Out on time: a minute to play on with
+                clockMs = if (p.timedOut && g.chessMs != null) minOf(p.clockMs, g.chessMs - 60_000) else p.clockMs,
+            ))
+        }
         is CounterAction.FirstPlayer -> {
             if (!ok(action.first)) return g
-            g.copy(first = action.first, active = action.first, round = 1, turnStartedAt = now, storm = 0, planarRolls = 0)
+            if (!g.tracksTurns) {
+                if (g.first == action.first) return g
+                g.copy(first = action.first).noted(now, action.first, "first")
+            } else {
+                g.copy(first = action.first, active = action.first, round = 1, turnStartedAt = now).noted(now, action.first, "first")
+            }
         }
         CounterAction.PassTurn -> {
+            if (!g.tracksTurns) return g
             val active = g.active ?: return g
             val (to, wrapped) = nextSeat(g, active)
             if (to == null) return g
             g.copy(
-                players = g.players.mapIndexed { i, p -> if (i == active) p.copy(clockMs = p.clockMs + turnTime(g, now) - (if (g.chessMs != null) g.chessIncrementMs else 0)) else p },
+                players = g.players.mapIndexed { i, p -> 
+                    (if (i == active) p.copy(clockMs = p.clockMs + turnTime(g, now) - g.chessIncrementMs) else p).let { it.copy(counters = it.counters - CounterKind.STORM) }
+                },
                 active = to,
                 round = if (wrapped) g.round + 1 else g.round,
                 turnStartedAt = now,
-                storm = 0,
                 planarRolls = 0,
             )
         }
         is CounterAction.End -> {
             if (action.winner != null && !ok(action.winner)) return g
-            return g.copy(ending = Ending(action.winner, draw = action.winner == null, manual = true), endedAt = now, players = stopClock(g, now))
+            return g.copy(ending = Ending(action.winner, draw = action.winner == null, manual = true, how = action.how.takeIf { action.winner != null }), endedAt = now, players = stopClock(g, now))
+                .noted(now, action.winner, "end", if (action.winner == null) "draw" else action.how)
         }
         is CounterAction.Rename -> {
             if (!ok(action.player)) return g
@@ -402,10 +441,11 @@ private fun step(g: GameState, action: CounterAction, now: Long): GameState {
             g.withPlayer(action.player, g.players[action.player].copy(name = name))
         }
         is CounterAction.TimeOut -> {
-            if (!ok(action.player) || !g.timeout || g.players[action.player].timedOut) return g
+            if (!ok(action.player) || !g.timeout || !g.tracksTurns || g.players[action.player].timedOut) return g
             g.withPlayer(action.player, g.players[action.player].copy(timedOut = true))
         }
-        is CounterAction.Planeswalk -> g.copy(plane = action.card, planarRolls = 0)
+        is CounterAction.Planeswalk -> g.copy(plane = action.card)
+        CounterAction.ResetPlanar -> if (g.planarRolls == 0) return g else g.copy(planarRolls = 0)
         is CounterAction.PlanarRoll -> g.copy(planarRolls = g.planarRolls + 1)
         is CounterAction.SetScheme -> g.copy(
             scheme = action.card,
@@ -417,7 +457,7 @@ private fun step(g: GameState, action: CounterAction, now: Long): GameState {
         }
         is CounterAction.Swap -> {
             if (!ok(action.a) || !ok(action.b) || action.a == action.b) return g
-            return swapSeats(g, action.a, action.b)
+            return swapSeats(g, action.a, action.b).noted(now, action.a, "swap", from = action.b)
         }
     }
     return settle(next, now)
@@ -466,10 +506,25 @@ private fun GameState.logged(now: Long, player: Int, kind: String, delta: Int, v
     return copy(log = log + LifeEvent(at, player, kind, delta, value, from, which))
 }
 
+/** Adds something that happened, other than a number changing, to the history. */
+private fun GameState.noted(now: Long, player: Int?, kind: String, note: String? = null, value: Int = 0, from: Int? = null): GameState =
+    copy(log = log + LifeEvent((now - startedAt - pausedMs).coerceAtLeast(0), player ?: -1, kind, 0, value, from, note = note))
+
+/** The web's word for why someone is out. */
+val OutReason.key get() = when (this) {
+    OutReason.LIFE -> "life"
+    OutReason.COMMANDER -> "commander"
+    OutReason.POISON -> "poison"
+    OutReason.CONCEDED -> "concede"
+    OutReason.TIME -> "time"
+    OutReason.MANUAL -> "manual"
+}
+
 /** Why [p] is out of the game, or null if they're still in; with the commander that did it. */
 fun outReason(p: Player, poisonOut: Int = POISON_OUT, commander: Boolean = true): Pair<OutReason, Int?>? {
     if (p.conceded) return OutReason.CONCEDED to null
     if (p.timedOut) return OutReason.TIME to null
+    if (p.knockedOut) return OutReason.MANUAL to null
     if (commander) p.commanderDamage.entries.firstOrNull { it.value >= COMMANDER_OUT }?.let { e ->
         return OutReason.COMMANDER to e.key.trimEnd('b').toIntOrNull()
     }
@@ -489,6 +544,11 @@ fun settle(g: GameState, now: Long): GameState {
         }
     }
     var s = g.copy(players = players)
+    players.forEachIndexed { i, p ->
+        val was = g.players[i].out
+        if (was == null && p.out != null) s = s.noted(now, i, "out", p.out.key)
+        else if (was != null && p.out == null) s = s.noted(now, i, "back")
+    }
     if (s.monarch != null && !players[s.monarch!!].alive) s = s.copy(monarch = null)
     if (s.initiative != null && !players[s.initiative!!].alive) s = s.copy(initiative = null)
     // The player whose turn it was went out: play moves on
@@ -527,7 +587,7 @@ fun swapSeats(g: GameState, a: Int, b: Int): GameState {
     }
     return g.copy(
         players = players,
-        log = g.log.map { it.copy(player = m(it.player), from = mn(it.from)) },
+        log = g.log.map { it.copy(player = if (it.player < 0) -1 else m(it.player), from = mn(it.from)) },
         me = mn(g.me), active = mn(g.active), first = mn(g.first),
         monarch = mn(g.monarch), initiative = mn(g.initiative), archenemy = mn(g.archenemy),
         ending = g.ending?.let { e -> e.copy(winner = mn(e.winner), team = e.team.map(::m)) },
@@ -609,6 +669,12 @@ data class Table(
     }
 }
 
+/** A table saved when every game had turns and a turn timer, as it is now. Undo steps too. */
+fun Table.withoutTurns(): Table {
+    fun fix(g: GameState) = if (g.tracksTurns) g else g.copy(active = null, round = 0, turnStartedAt = null)
+    return copy(game = fix(game), undo = undo.map { it.copy(game = fix(it.game)) })
+}
+
 /** Changes one player's details (not a move: see [Table.edit]). */
 fun GameState.editPlayer(i: Int, f: (Player) -> Player): GameState =
     if (i !in players.indices) this else copy(players = players.toMutableList().also { it[i] = f(it[i]) })
@@ -650,8 +716,8 @@ data class Setup(
     val deckArt: String? = null,
     val deckColors: String = "",
     val bestOfThree: Boolean = false,
-    /** Time each turn. */
-    val clock: Boolean = false,
+    /** A new table picks who goes first by itself. */
+    val randomFirst: Boolean = true,
     val format: TableFormat = TableFormat.COMMANDER,
     /** Chess clock minutes per player; null for none. */
     val chessMinutes: Int? = null,
@@ -681,7 +747,7 @@ data class Setup(
 
     /** [format]'s starting points applied: life, commander damage, and a fitting table size. */
     fun withFormat(f: TableFormat): Setup = copy(
-        format = f, life = f.life, commander = f.commander,
+        format = f, life = if (f == TableFormat.CUSTOM) life else f.life, commander = f.commander,
         count = if (f == TableFormat.TWO_HEADED) 2 else count,
         archenemy = if (f == TableFormat.TWO_HEADED) null else archenemy,
     )
@@ -727,7 +793,6 @@ fun newGame(setup: Setup, now: Long, myName: String? = null, matchId: String? = 
         commander = s.commander,
         me = s.me,
         startedAt = now,
-        clock = s.clock || s.chessMinutes != null,
         match = if (s.bestOfThree) Match(matchId ?: "m$now") else null,
         format = s.format,
         poisonOut = s.format.poison,
@@ -765,7 +830,6 @@ fun setupFrom(g: GameState, base: Setup): Setup {
         deckColors = mine?.deckColors ?: base.deckColors,
         format = g.format, archenemy = g.archenemy, planechase = g.planechase,
         chessMinutes = g.chessMs?.let { (it / 60_000L).toInt() }, chessIncrementSec = (g.chessIncrementMs / 1000).toInt(), timeout = g.timeout,
-        clock = g.clock && g.chessMs == null,
     )
 }
 
@@ -790,7 +854,7 @@ fun nextGame(g: GameState, now: Long): GameState {
             )
         },
         startedAt = now, endedAt = null, pausedMs = 0, activeAt = null, round = 0, active = null, first = null, turnStartedAt = null,
-        monarch = null, initiative = null, dayNight = null, storm = 0, ending = null, log = emptyList(),
+        monarch = null, initiative = null, dayNight = null, ending = null, log = emptyList(),
         match = match, plane = null, planarRolls = 0, scheme = null, ongoing = emptyList(),
     )
     val loser = if (match != null && g.players.size == 2 && lastWinner != null) 1 - lastWinner else null
@@ -815,27 +879,21 @@ fun randomFirst(g: GameState, random: Random): Int = g.alive.ifEmpty { g.players
 data class SeatRect(val x: Float, val y: Float, val w: Float, val h: Float, val rotation: Int)
 
 /**
- * The panels for [n] players, in turn order (clockwise around the table). Players sit along the
- * phone's long sides; odd counts put one at the top, six put one at each end, and two sit at
- * the two ends.
+ * The panels for [n] players, clockwise around the table from the bottom left, where the phone's
+ * owner sits (the web's seatLayout). Players sit along the phone's long sides; odd counts put one
+ * at the top, and two sit at the two ends.
  */
 fun tableLayout(n: Int): List<SeatRect> {
     require(n in MIN_SEATS..MAX_SEATS)
-    if (n == 2) return listOf(SeatRect(0f, 0f, 1f, 0.5f, 180), SeatRect(0f, 0.5f, 1f, 0.5f, 0))
-    val top = n % 2 == 1 || n == 6
-    val bottom = n == 6
-    val perSide = (n - (if (top) 1 else 0) - (if (bottom) 1 else 0)) / 2
-    val topH = if (top) (if (n == 3) 0.34f else 0.22f) else 0f
-    val bottomH = if (bottom) 0.22f else 0f
-    val rowH = (1f - topH - bottomH) / perSide
-    val out = mutableListOf<SeatRect>()
-    if (top) out += SeatRect(0f, 0f, 1f, topH, 180)
-    // Down the right side, across the bottom, then back up the left: clockwise
-    for (r in 0 until perSide) out += SeatRect(0.5f, topH + r * rowH, 0.5f, rowH, 270)
-    if (bottom) out += SeatRect(0f, 1f - bottomH, 1f, bottomH, 0)
-    for (r in perSide - 1 downTo 0) out += SeatRect(0f, topH + r * rowH, 0.5f, rowH, 90)
-    // With nobody at the top, the turn order starts at the top left
-    return if (top) out else out.takeLast(1) + out.dropLast(1)
+    if (n == 2) return listOf(SeatRect(0f, 0.5f, 1f, 0.5f, 0), SeatRect(0f, 0f, 1f, 0.5f, 180))
+    val side = n / 2
+    val topH = if (n % 2 == 0) 0f else if (n == 3) 0.34f else 0.22f
+    val rowH = (1f - topH) / side
+    return buildList {
+        for (r in side - 1 downTo 0) add(SeatRect(0f, topH + r * rowH, 0.5f, rowH, 90))
+        if (topH > 0f) add(SeatRect(0f, 0f, 1f, topH, 180))
+        for (r in 0 until side) add(SeatRect(0.5f, topH + r * rowH, 0.5f, rowH, 270))
+    }
 }
 
 /**
@@ -863,7 +921,7 @@ data class GameSummary(
     val seat: Int?,
     /** The other players in turn order, from the first player (or from the user when nobody was picked). */
     val opponents: List<OpponentSummary>,
-    /** The table's round when the game ended; null before anyone was picked to go first. */
+    /** The table's round when the game ended; null without the chess clock. */
     val turns: Int?,
     val how: String,
     val tags: List<String>,
@@ -882,7 +940,7 @@ fun gameRef(g: GameState): String = "and-${g.startedAt}"
 
 /**
  * [g] summed up for the user's seat, or null when nobody is the user or it isn't over. The text
- * and tags follow the web's: "Won on turn 7. Bob: commander damage (Alice, Edgar); Cy: poison."
+ * and tags follow the web's: "Won. Bob: commander damage (Alice, Edgar); Cy: poison."
  */
 fun summarize(g: GameState): GameSummary? {
     val me = g.me ?: return null
@@ -907,17 +965,20 @@ fun summarize(g: GameState): GameSummary? {
     }
     val parts = mutableListOf<String>()
     val tags = linkedSetOf<String>()
-    val outs = g.players.withIndex().filter { it.value.out != null }.sortedBy { it.value.outRound ?: Int.MAX_VALUE }
+    val outs = g.players.withIndex().filter { it.value.out != null }.sortedBy { (i, _) -> g.log.indexOfLast { it.player == i && it.kind == "out" } }
+    if (g.archenemy != null) parts += if (g.archenemy == me) "Archenemy." else "Archenemy: ${g.players[g.archenemy].name}."
+    if (g.planechase) parts += "Planechase."
     when (result) {
         "win" -> {
-            parts += "Won$when_."
+            parts += "Won$when_${if (ending.how == "alt-win") " with an alternate win" else ""}."
             outs.forEach { it.value.out?.tag?.let(tags::add) }
         }
         "loss" -> {
             val out = mine.out
             parts += when (out) {
                 OutReason.CONCEDED -> "Conceded$when_."
-                null -> "Lost$when_."
+                null -> "Lost$when_${if (ending.how == "alt-win") " to an alternate win" else ""}."
+                OutReason.MANUAL -> "Lost$when_."
                 else -> "Lost$when_ to ${out.label}."
             }
             out?.tag?.let(tags::add)
@@ -925,9 +986,9 @@ fun summarize(g: GameState): GameSummary? {
         }
         else -> parts += "Draw$when_."
     }
+    ending.how?.takeIf { it in setOf("alt-win", "concede", "time") }?.let(tags::add)
     val others = outs.filter { it.index != me }.map { whoOut(it.value) }
     if (others.isNotEmpty()) parts += others.joinToString("; ") + "."
-    if (g.archenemy != null) parts += if (g.archenemy == me) "Played the archenemy." else "Archenemy: ${g.players[g.archenemy].name}."
     return GameSummary(
         result = result,
         players = n * g.teamSize,
@@ -1001,15 +1062,9 @@ val KO_LINES = mapOf(
 /** The line [i]'s panel shows while they're out: picked by player and moment, so it stays put. */
 fun koLine(g: GameState, i: Int): String {
     val p = g.players.getOrNull(i) ?: return ""
-    val reason = when (p.out ?: return "") {
-        OutReason.LIFE -> "life"
-        OutReason.COMMANDER -> "commander"
-        OutReason.POISON -> "poison"
-        OutReason.CONCEDED -> "concede"
-        OutReason.TIME -> "time"
-    }
-    val lines = KO_LINES.getValue(reason)
-    val key = "p${i + 1}:${g.startedAt}:${p.outRound ?: 0}:${g.log.size}"
+    val lines = KO_LINES.getValue((p.out ?: return "").key)
+    val at = g.log.lastOrNull { it.player == i && it.kind == "out" }?.at ?: 0
+    val key = "p${i + 1}:${g.startedAt}:$at"
     var h = 0L
     key.forEach { h = (h * 31 + it.code) and 0xFFFFFFFFL }
     return lines[(h % lines.size).toInt()]

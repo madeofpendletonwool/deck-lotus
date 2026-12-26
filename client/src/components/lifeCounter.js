@@ -4,7 +4,7 @@
  * (same people, seats, commanders and format) with fresh life totals, you in your own seat with
  * the deck you came from. Everything is changed in place: tap a name for that player's sheet
  * (rename, commander, counters), tap the shield for commander damage, the hub in the middle for
- * dice, turns, the clock and the table's settings. No setup screen.
+ * dice, the clock and the table's settings. No setup screen.
  *
  * Tap a half of a panel for ±1, hold it for ±10. Changes coalesce: the floating "−3" settles into
  * the history column beside the total once the taps stop.
@@ -88,7 +88,7 @@ let swapMode = null; // { first: playerId | null }
 let spin = null; // the first-player spin while it runs
 let chosen = null; // { p, until } who was just picked to go first
 const rollFx = new Map(); // playerId → { kind, value, at }
-let hubRoll = null; // { kind, value, at } a roll with nobody's turn going
+let hubRoll = null; // { kind, value, at } a roll that's nobody's in particular
 const pend = new Map(); // playerId → timer: a life change still coalescing
 let undoChipTimer = null;
 let record = null; // { deckId, text } the end screen's record against these opponents
@@ -148,7 +148,7 @@ const vibrate = (ms) => {
 
 function loadPrefs() {
   const saved = readJson(PREFS_KEY, null);
-  if (saved) return { ...DEFAULT_PREFS, ...saved };
+  if (saved) return { ...DEFAULT_PREFS, ...saved, clock: saved.clock === 'chess' ? 'chess' : 'off' };
   // The first version kept its settings with the setup screen
   const old = readJson(OLD_SETUP_KEY, null);
   if (!old) return { ...DEFAULT_PREFS };
@@ -158,7 +158,7 @@ function loadPrefs() {
     life: Number(old.life) || 40,
     count: Number(old.count) || 4,
     bestOf: old.bestOf === 3 ? 3 : 1,
-    clock: ['off', 'turn', 'chess'].includes(old.clock) ? old.clock : 'off',
+    clock: old.clock === 'chess' ? 'chess' : 'off',
     clockMinutes: Number(old.clockMinutes) || 25,
     rotate: old.rotate !== false,
     randomFirst: old.randomFirst !== false,
@@ -246,9 +246,9 @@ function startTable(game, { spinFirst = prefs.randomFirst } = {}) {
   fillVariantDecks();
 }
 
-/** Nothing has happened yet but turns and dice: settings can change without losing anything. */
+/** Nothing has happened yet but who goes first and dice: settings can change without losing anything. */
 function pristine(g = table?.game) {
-  return !!g && !g.result && !g.log.some((e) => !['turn', 'roll', 'swap', 'planar', 'plane'].includes(e.k));
+  return !!g && !g.result && !g.log.some((e) => !['first', 'turn', 'roll', 'swap', 'planar', 'plane'].includes(e.k));
 }
 
 /** A table of the same people with the settings as they are now (fresh life). */
@@ -324,7 +324,7 @@ async function loadPickerSuggestions() {
 
 /** The commanders each opponent last sat down with, by name, so they come back with them. */
 const opponentMemory = () => readJson(OPPONENTS_KEY, {});
-const placeholderName = (name) => /^(Player|Team) \d+$/.test(name);
+const { placeholderName } = LC;
 
 function rememberOpponent(pid) {
   const p = table && LC.playerById(table.game, pid);
@@ -727,13 +727,10 @@ function rightPills(p, g) {
 function clockPill(p, g) {
   const now = Date.now();
   const active = g.active === p.id && !g.result;
-  if (g.clock.mode === 'chess') {
+  if (LC.tracksTurns(g)) {
     const t = LC.clockTimes(g, now)[p.id];
     const low = t.remaining < 60000;
     return `<span class="lc-clock${low ? ' is-danger' : ''}${active && g.clock.since != null ? ' is-running' : ''}" data-clock="${p.id}">${icon(g.clock.incrementMs ? 'blitz' : 'chess-clock')}<b>${clockLabel(t.remaining)}</b></span>`;
-  }
-  if (g.clock.mode === 'turn' && active && g.players.length > 2) {
-    return `<span class="lc-clock is-running" data-clock="${p.id}">${icon('timer')}<b>${clockLabel(LC.turnElapsed(g, now))}</b></span>`;
   }
   return '';
 }
@@ -760,7 +757,7 @@ function nameBar(p, g) {
   const cmdr = names.length > 1 ? names.map(shortName).join(' & ') : names[0] || '';
   return `<button type="button" class="lc-name" data-lc-player="${p.id}" aria-label="${escapeHtml(p.name)}${cmdr ? ` (${escapeHtml(cmdr)})` : ''}: name, deck and counters">
       ${p.me ? '<span class="lc-me-dot" aria-hidden="true"></span>' : ''}<span class="lc-name-text"><span>${escapeHtml(p.name)}</span>${cmdr ? `<small class="lc-name-cmdr">${escapeHtml(cmdr)}</small>` : ''}</span></button>${chooseHtml(p, g)}
-    ${active ? `<button type="button" class="lc-pass" data-lc-pass aria-label="End ${escapeHtml(p.name)}'s turn">End turn</button>` : ''}`;
+    ${active ? `<button type="button" class="lc-pass" data-lc-pass aria-label="Stop ${escapeHtml(p.name)}'s clock and start the next player's">Pass</button>` : ''}`;
 }
 
 /** A seat nobody has chosen a commander (or, for me, a deck) for says so, facing that player. */
@@ -878,12 +875,9 @@ function seatHtml(p, cell, g) {
 
 function hubHtml() {
   const g = table.game;
-  const two = g.players.length === 2;
   const now = Date.now();
   const bits = [];
-  if (two && g.clock.mode === 'turn' && g.active && !g.result) bits.push(`<span class="lc-hub-pill" data-clock="turn">${icon('timer')}<b>${clockLabel(LC.turnElapsed(g, now))}</b></span>`);
-  bits.push(`<button type="button" class="lc-hub" data-lc-menu aria-label="Table menu: dice, turns, players and settings">
-    ${g.turn ? `<span class="lc-hub-turn"><small>Turn</small>${g.turn}</span>` : icon('menu')}</button>`);
+  bits.push(`<button type="button" class="lc-hub" data-lc-menu aria-label="Table menu: dice, players and settings">${icon('menu')}</button>`);
   if (g.matchId) {
     const score = LC.matchScore(g);
     bits.push(`<span class="lc-hub-pill lc-hub-score" title="Match score">${g.players.map((p) => score.wins[p.id]).join('–')}<small>G${g.gameNumber}</small></span>`);
@@ -1161,10 +1155,9 @@ function tick() {
   }
   for (const el of root.querySelectorAll('[data-clock] b')) {
     const id = el.parentElement.dataset.clock;
-    if (g.clock.mode === 'chess' && times[id]) {
-      el.textContent = clockLabel(times[id].remaining);
-      el.parentElement.classList.toggle('is-danger', times[id].remaining < 60000);
-    } else el.textContent = clockLabel(LC.turnElapsed(g, now));
+    if (!times[id]) continue;
+    el.textContent = clockLabel(times[id].remaining);
+    el.parentElement.classList.toggle('is-danger', times[id].remaining < 60000);
   }
 }
 
@@ -1334,7 +1327,8 @@ function playerSheet(pid) {
   const pNames = LC.commanderNames(p);
   const counters = COUNTERS.filter((c) => (!c.commander || cfg.commanderDamageToLose) && (!c.partner || p.partner)).map((c) => {
     const v = p.counters[c.key];
-    const sub = c.key === 'tax' || c.key === 'tax2' ? `tax +${v * 2}` : c.key === 'poison' ? `of ${cfg.poisonToLose}` : '';
+    const sub = c.key === 'tax' || c.key === 'tax2' ? `tax +${v * 2}` : c.key === 'poison' ? `of ${cfg.poisonToLose}`
+      : c.key === 'storm' && v ? `<button type="button" class="lc-step-reset" data-lc-counter="storm" data-p="${p.id}" data-d="${-v}">Reset</button>` : '';
     const label = p.partner && (c.key === 'tax' || c.key === 'tax2') && pNames[c.key === 'tax' ? 0 : 1] ? `${escapeHtml(shortName(pNames[c.key === 'tax' ? 0 : 1]))} casts` : c.label;
     return stepper(label, v, `data-lc-counter="${c.key}" data-p="${p.id}"`, { ico: c.icon, sub });
   }).join('');
@@ -1367,7 +1361,8 @@ function playerSheet(pid) {
       ${toggle(g.monarch === p.id, `data-lc-flag="monarch" data-p="${p.id}"`, 'monarch', 'Monarch')}
       ${toggle(g.initiative === p.id, `data-lc-flag="initiative" data-p="${p.id}"`, 'initiative', 'Initiative')}
       ${toggle(p.blessing, `data-lc-blessing="${p.id}"`, 'city-blessing', "City's blessing")}
-      ${g.active !== p.id && !p.out && !g.result ? `<button type="button" class="lc-toggle" data-lc-active="${p.id}">${icon('play')}<span>Their turn</span></button>` : ''}
+      ${p.out || g.result ? '' : LC.tracksTurns(g) ? (g.active === p.id ? '' : `<button type="button" class="lc-toggle" data-lc-active="${p.id}">${icon('play')}<span>Run their clock</span></button>`)
+        : `<button type="button" class="lc-toggle${g.firstPlayer === p.id ? ' is-on' : ''}" data-lc-first="${p.id}" aria-pressed="${g.firstPlayer === p.id}">${icon('first-player')}<span>Went first</span></button>`}
       <span class="lc-dice">${dice}</span>
     </div>
     <div class="lc-sheet-actions">
@@ -1394,7 +1389,7 @@ function menuSheet() {
     body = `
       <div class="lc-menu-grid">
         ${toolButton('data-lc-undo', 'undo', 'Undo', !LC.canUndo(table))}
-        ${toolButton('data-lc-tool="pass"', 'play', 'Pass turn', !!g.result)}
+        ${LC.tracksTurns(g) ? toolButton('data-lc-tool="pass"', 'play', 'Pass the clock', !!g.result) : ''}
         ${toolButton('data-lc-tool="first"', 'first-player', 'Who goes first', !!g.result)}
         ${toolButton('data-lc-roll="d6"', 'd6', 'Roll d6')}
         ${toolButton('data-lc-roll="d20"', 'd20', 'Roll d20')}
@@ -1432,7 +1427,7 @@ function menuSheet() {
       <div class="lc-chips">${LIFE_CHOICES.map((n) => chip(prefs.life === n, `data-lc-set="life" data-value="${n}"`, n)).join('')}
         <input type="number" class="lc-input lc-input-num" min="1" max="999" inputmode="numeric" data-lc-life-input value="${prefs.life}" aria-label="Starting life"></div>
       ${teams ? '' : `<h4 class="lc-sub">Match</h4>${seg('bestOf', [[1, 'Single game'], [3, 'Best of three']], prefs.bestOf)}`}
-      <h4 class="lc-sub">${icon('chess-clock')} Clock</h4>${seg('clock', [['off', 'Off'], ['turn', 'Turn timer'], ['chess', 'Chess clock']], prefs.clock)}
+      <h4 class="lc-sub">${icon('chess-clock')} Clock</h4>${seg('clock', [['off', 'Off'], ['chess', 'Chess clock']], prefs.clock)}
       ${prefs.clock === 'chess' ? `<div class="lc-chips lc-row">${Object.entries(LC.CLOCK_PRESETS).map(([id, c]) => chip(prefs.clockPreset === id, `data-lc-set="clockPreset" data-value="${id}"`, c.label)).join('')}</div>
         <div class="lc-chips lc-row">${chip(prefs.timeout, 'data-lc-check="timeout"', `${icon('ko')} Out of time knocks you out`)}</div>` : ''}
       <h4 class="lc-sub">Variants</h4>
@@ -1469,6 +1464,7 @@ function logLine(e, g) {
     case 'cmd': return `<b>${name(e.p)}</b> ${signed(e.d)} commander damage from ${name(e.s)}${e.i ? ' (2nd)' : ''} <span class="muted">→ ${e.v}</span>`;
     case 'out': return `<b>${name(e.p)}</b> is out: ${OUT_LABEL[e.d] || e.d}`;
     case 'back': return `<b>${name(e.p)}</b> is back in`;
+    case 'first': return `<b>${name(e.p)}</b> goes first`;
     case 'turn': return `Turn ${e.v}: <b>${name(e.p)}</b>`;
     case 'monarch': return e.p ? `<b>${name(e.p)}</b> became the Monarch` : 'Nobody is the Monarch';
     case 'initiative': return e.p ? `<b>${name(e.p)}</b> took the Initiative` : 'Nobody has the Initiative';
@@ -1518,6 +1514,7 @@ function planeSheet() {
     <div class="lc-menu-row">
       <button type="button" class="btn btn-primary lc-big" data-lc-planar>${icon('planar-die')} Roll the planar die <small>${cost ? `${cost} mana` : 'free'}</small></button>
       <button type="button" class="btn btn-secondary" data-lc-planeswalk>${icon('planeswalk')} Planeswalk</button>
+      ${cost ? `<button type="button" class="btn btn-ghost" data-lc-planar-reset>${icon('redo')} New turn: free roll</button>` : ''}
     </div>
     <p class="lc-note">Plane ${pc.pos + 1} of ${pc.deck.length}. Each roll after the first in a turn costs one more mana.</p>`}`, { cls: 'lc-menu-sheet lc-plane-sheet', rot: g.active ? rotationOf(g.active) : 0 });
 }
@@ -1642,7 +1639,7 @@ async function loadRecord() {
   try {
     const res = await api.getDeckGames(mine.deck.id);
     const games = Array.isArray(res) ? res : res.games || [];
-    const rows = g.players.filter((p) => !LC.sameSide(g, p.id, mine.id)).map((p) => {
+    const rows = g.players.filter((p) => !LC.sameSide(g, p.id, mine.id) && !placeholderName(p.name)).map((p) => {
       const key = p.name.toLowerCase();
       let w = 0;
       let l = 0;
@@ -1906,6 +1903,7 @@ function onTableClick(e) {
   if (ds.lcCounter) return act({ type: 'counter', p: ds.p, key: ds.lcCounter, d });
   if (ds.lcFlag) return act({ type: ds.lcFlag, p: g[ds.lcFlag] === ds.p ? null : ds.p });
   if (ds.lcBlessing) return act({ type: 'blessing', p: ds.lcBlessing, on: !LC.playerById(g, ds.lcBlessing).blessing });
+  if (ds.lcFirst) return act({ type: 'first', p: ds.lcFirst });
   if (ds.lcActive) {
     act({ type: 'active', p: ds.lcActive });
     return closeOverlay();
@@ -2010,6 +2008,10 @@ function onTableClick(e) {
     if (anim) anim.onfinish = done;
     else done();
     return;
+  }
+  if (t.matches('[data-lc-planar-reset]')) {
+    overlay.result = null;
+    return act({ type: 'planar-reset' });
   }
   if (t.matches('[data-lc-planeswalk]')) {
     overlay.result = null;
@@ -2180,7 +2182,7 @@ function show() {
   }
   if (!table) {
     const saved = readJson(TABLE_KEY, null);
-    if (saved?.game?.v === 1) table = saved;
+    if (saved?.game?.v === 1) table = { ...saved, game: LC.withoutTurns(saved.game), past: (saved.past || []).map(LC.withoutTurns) };
   }
   if (!table) {
     me = readJson(ME_KEY, null);

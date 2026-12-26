@@ -172,7 +172,8 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
         entry<Route.Card> { CardScreen(it) }
         entry<Route.Deck> { DeckScreen(it) }
         entry<Route.CardSearch> { CardSearchScreen() }
-        entry<Route.DeckForm> { DeckFormScreen(it) }
+        entry<Route.DeckForm> { if (it.deckId == 0) NewDeckScreen(it.cube) else DeckFormScreen(it) }
+        entry<Route.AddList> { AddListScreen(it) }
         entry<Route.AddCards> { AddCardsScreen(it) }
         entry<Route.PullList> { PullListScreen(it) }
         entry<Route.Sets> { SetsScreen() }

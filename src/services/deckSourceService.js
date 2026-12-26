@@ -103,7 +103,9 @@ export async function resolveDeckSource(textOrUrl) {
     deck = await fetchDeck(source);
     if (deck.skippedBoards?.length) warnings.push(`Left out boards Deck Lotus doesn't have: ${deck.skippedBoards.join(', ')}`);
   } else {
-    deck = { name: null, format: null, cards: parseDeckList(input) };
+    // A CubeCobra export is a cube, whoever pastes it
+    const cube = /color category/i.test(input.split('\n')[0]);
+    deck = { name: null, format: cube ? 'cube' : null, cards: parseDeckList(input) };
   }
   if (!deck.cards.length) throw fail('No cards found in that deck');
   return {

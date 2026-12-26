@@ -42,7 +42,8 @@ import {
   assignPhoto,
   deletePhoto,
 } from '../services/cubeEventService.js';
-import { parseDeckList, importDeck } from '../services/importService.js';
+import { parseDeckList, importDeck, addListToDeck } from '../services/importService.js';
+import { resolveDeckSource } from '../services/deckSourceService.js';
 import { parseOwnershipMode } from '../utils/precons.js';
 import {
   analyzeDeckPrintings,
@@ -306,6 +307,28 @@ router.post('/import', authenticate, (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+});
+
+/**
+ * POST /api/decks/:id/import  { source, boardType?, ownershipMode? }
+ * Add a pasted list (or the deck at a link) to a deck you already have:
+ * { deck, imported, notFound, missing, addedToInventory, proxied, warnings }.
+ * boardType puts every card on that board; ownershipMode is as for new decks, for the added copies.
+ */
+router.post('/:id/import', authenticate, async (req, res, next) => {
+  try {
+    const { source, boardType } = req.body || {};
+    if (boardType && !['mainboard', 'sideboard', 'maybeboard'].includes(boardType)) {
+      return res.status(400).json({ error: "boardType must be 'mainboard', 'sideboard' or 'maybeboard'" });
+    }
+    const ownershipMode = parseOwnershipMode(req.body?.ownershipMode);
+    const deckId = parseInt(req.params.id);
+    const list = await resolveDeckSource(source);
+    const result = addListToDeck(req.user.id, deckId, list.cards, { ownershipMode, boardType: boardType || undefined });
+    return res.json({ deck: getDeckById(deckId, req.user.id), ...result, warnings: list.warnings });
+  } catch (error) {
+    return next(error);
   }
 });
 

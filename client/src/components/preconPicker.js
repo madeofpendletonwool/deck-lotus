@@ -1,6 +1,6 @@
 /**
  * Reusable Commander Precon picker backed by MTGJSON (https://mtgjson.com/downloads/all-decks/).
- * Used in both the Import Deck modal (/decks) and the Import page (/import#deck).
+ * Used in the New Deck dialog.
  */
 import api from '../services/api.js';
 

@@ -287,7 +287,8 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **Hover Previews** — full card image on hover throughout the app
 
 ### Deck Import & Export
-- **Import from** Moxfield, MTG Arena, MTGO, plain text, and CSV (including CubeCobra)
+- **One New Deck dialog** — start empty, from a list, file or link (Moxfield, MTG Arena, MTGO, plain text, CSV including CubeCobra), or from an official Commander precon
+- **Add a List** — paste many cards into a deck that's already open
 - **Export to** Moxfield (with set codes), Arena, MTGO, plain text, CSV, and CubeCobra
 - **Smart Parser** — auto-detects set codes in brackets or parentheses
 - **Shared Deck Import** — one-click import of any publicly shared deck
@@ -500,7 +501,7 @@ Canadian Highlander's points list changes a few times a year, so it isn't built 
 
 ### Building a Cube
 
-1. **My Decks** → **New Cube**, then choose a target size and card pool (or **Import Deck** with a CubeCobra CSV)
+1. **My Decks** → **New Cube**, then choose a target size and card pool (or **New Deck** → **List or link** with a CubeCobra CSV)
 2. Add cards with the search box. **Table** lays the cube out in color columns; **Visual** shows the images
 3. Click a card to tag it, change its color category or add notes. Ctrl/⌘-click or Shift-click to select several and edit them together
 4. **Analysis** shows balance, color-pair support, curves and the tokens you'll need
@@ -531,14 +532,16 @@ Click the chart icon on any watch to see the full price history graph with your 
 
 ### Importing Decks
 
-1. Go to **My Decks** → **Import Deck**
-2. Enter a deck name and format
-3. Paste your deck list — any of these formats work:
+1. Go to **My Decks** → **New Deck** (or **New deck** in the Android app) and pick **List or link**
+2. Paste a link to a public deck, or your deck list — any of these formats work:
    - `4 Lightning Bolt` (Arena / MTGO)
    - `4 Counterspell [DMR]` (Moxfield with set code)
    - `1 Black Lotus (LEA)` (set code in parentheses)
    - A CSV with a `name` column, such as a CubeCobra export
-4. Click **Import Deck**
+3. Pick a name, a format, and whether the cards are from your collection, all yours, or proxies
+4. Click **Create deck**
+
+**Commander precon** in the same dialog loads any official precon. To add many cards to a deck you already have, open it and click **Add a list**.
 
 ### API Keys
 

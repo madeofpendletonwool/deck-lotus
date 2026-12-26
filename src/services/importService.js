@@ -1,7 +1,7 @@
 import db from '../db/connection.js';
 import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { isCubeFormat, DEFAULT_CUBE_SETTINGS } from '../../shared/formats.js';
-import { claimFreeCopiesForDeck } from './ownershipService.js';
+import { claimFreeCopies } from './ownershipService.js';
 import { addToStack } from '../db/stacks.js';
 import { BOARD_SQL } from '../db/ownership.js';
 
@@ -310,8 +310,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
 const VALID_FINISHES = new Set(['nonfoil', 'foil', 'etched']);
 
 /**
- * Import deck from parsed card list. Lines that resolve to the same printing and board are
- * summed, since a deck holds each printing once per board.
+ * Import deck from parsed card list, as a new deck.
  *
  * `options.ownershipMode`:
  *   - 'default': claim any free copies already in the user's collection (default)
@@ -320,18 +319,45 @@ const VALID_FINISHES = new Set(['nonfoil', 'foil', 'etched']);
  * `options.exactPrintings`: the deck only counts copies of the exact printing and finish as owned
  */
 export function importDeck(userId, deckName, format, cardList, { ownershipMode = 'default', exactPrintings = false } = {}) {
-  const mode = ownershipMode === 'owned' || ownershipMode === 'proxy' ? ownershipMode : 'default';
   const options = { ...(isCubeFormat(format) ? DEFAULT_CUBE_SETTINGS : {}), ...(exactPrintings ? { exactPrintings: true } : {}) };
   const settings = Object.keys(options).length ? JSON.stringify(options) : null;
-  const result = db.prepare(
-    `INSERT INTO decks (user_id, name, format, settings, created_at, updated_at)
-     VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))`
-  ).run(userId, deckName, format || '', settings);
+  return db.transaction(() => {
+    const deckId = db.prepare(
+      `INSERT INTO decks (user_id, name, format, settings, created_at, updated_at)
+       VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))`
+    ).run(userId, deckName, format || '', settings).lastInsertRowid;
+    return { deckId, ...insertCards(userId, deckId, cardList, ownershipMode) };
+  });
+}
 
-  const deckId = result.lastInsertRowid;
-  // Every deck keeps its history, starting with the import
+/**
+ * Add a parsed card list to a deck the user already has. Cards listed without a set join the
+ * printing the deck already uses. `ownershipMode` is as in importDeck, for the copies added only.
+ * `boardType` puts every card on that board, whatever the list says.
+ */
+export function addListToDeck(userId, deckId, cardList, { ownershipMode = 'default', boardType } = {}) {
+  if (!db.prepare(`SELECT id FROM decks WHERE id = ? AND user_id = ?`).get(deckId, userId)) {
+    throw Object.assign(new Error('Deck not found'), { statusCode: 404 });
+  }
+  const list = boardType ? cardList.map((c) => ({ ...c, boardType, isSideboard: boardType === 'sideboard', isCommander: false })) : cardList;
+  return db.transaction(() => {
+    const result = insertCards(userId, deckId, list, ownershipMode, { joinCards: true });
+    if (result.imported) db.prepare(`UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(deckId);
+    return result;
+  });
+}
 
+/**
+ * Put a parsed list's cards in a deck. Lines that resolve to the same printing and board are
+ * summed, since a deck holds each printing once per board. Run inside a transaction.
+ */
+function insertCards(userId, deckId, cardList, ownershipMode, { joinCards = false } = {}) {
+  const mode = ownershipMode === 'owned' || ownershipMode === 'proxy' ? ownershipMode : 'default';
   const findRow = db.prepare(`SELECT id, board_type FROM deck_cards WHERE deck_id = ? AND printing_id = ? AND is_sideboard = ?`);
+  const findCardRow = db.prepare(
+    `SELECT dc.id, dc.board_type, dc.printing_id FROM deck_cards dc JOIN printings p ON p.id = dc.printing_id
+     WHERE dc.deck_id = ? AND p.card_id = ? AND ${BOARD_SQL} = ? ORDER BY dc.id LIMIT 1`
+  );
   const insertCard = db.prepare(
     `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes, foil_quantity)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -345,6 +371,7 @@ export function importDeck(userId, deckName, format, cardList, { ownershipMode =
      LIMIT 1`
   );
   const addCopies = db.prepare(`UPDATE deck_cards SET quantity = quantity + ?, foil_quantity = foil_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`);
+  const addProxies = db.prepare(`UPDATE deck_cards SET proxy_quantity = proxy_quantity + ? WHERE id = ?`);
   const logChange = db.prepare(`INSERT INTO deck_changes (deck_id, action, card_name, quantity, board_type) VALUES (?, 'add', ?, ?, ?)`);
   const markOwnedCard = db.prepare(
     `INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
@@ -356,59 +383,59 @@ export function importDeck(userId, deckName, format, cardList, { ownershipMode =
   let addedToInventory = 0;
   let proxied = 0;
   const missing = [];
+  const added = new Map(); // deck row → copies added, to claim for
 
-  db.transaction(() => {
-    for (const cardData of cardList) {
-      const card = findCard(cardData.name, cardData.setCode, cardData.collectorNumber);
-      if (!card) {
-        notFound++;
-        if (missing.length < 50) missing.push(cardData.name);
-        continue;
-      }
+  for (const cardData of cardList) {
+    const card = findCard(cardData.name, cardData.setCode, cardData.collectorNumber);
+    if (!card) {
+      notFound++;
+      if (missing.length < 50) missing.push(cardData.name);
+      continue;
+    }
 
-      const boardType = cardData.boardType || (cardData.isSideboard ? 'sideboard' : 'mainboard');
-      const isSideboard = boardType === 'sideboard' ? 1 : 0;
-      const tags = cardData.tags?.length ? JSON.stringify([...new Set(cardData.tags)].slice(0, 30)) : null;
-      const finish = VALID_FINISHES.has(cardData.finish) ? cardData.finish : (cardData.isFoil ? 'foil' : 'nonfoil');
-      const foil = finish === 'nonfoil' ? 0 : cardData.quantity;
-      let printingId = card.printing_id;
-      let existing = findRow.get(deckId, printingId, isSideboard);
-      if (existing && existing.board_type !== boardType) {
-        // Mainboard and maybeboard can't share a printing, so use another one of the same card
-        const alt = otherPrinting.get(printingId, deckId, isSideboard);
-        if (alt) {
-          printingId = alt.id;
-          existing = null;
-        }
+    const boardType = cardData.boardType || (cardData.isSideboard ? 'sideboard' : 'mainboard');
+    const isSideboard = boardType === 'sideboard' ? 1 : 0;
+    const tags = cardData.tags?.length ? JSON.stringify([...new Set(cardData.tags)].slice(0, 30)) : null;
+    const finish = VALID_FINISHES.has(cardData.finish) ? cardData.finish : (cardData.isFoil ? 'foil' : 'nonfoil');
+    const foil = finish === 'nonfoil' ? 0 : cardData.quantity;
+    let printingId = card.printing_id;
+    let existing = joinCards && !cardData.setCode ? findCardRow.get(deckId, card.id, boardType) : null;
+    if (existing) printingId = existing.printing_id;
+    else existing = findRow.get(deckId, printingId, isSideboard);
+    if (existing && existing.board_type !== boardType) {
+      // Mainboard and maybeboard can't share a printing, so use another one of the same card
+      const alt = otherPrinting.get(printingId, deckId, isSideboard);
+      if (alt) {
+        printingId = alt.id;
+        existing = null;
       }
-      if (existing) {
-        addCopies.run(cardData.quantity, foil, cardData.isCommander ? 1 : 0, existing.id);
-      } else {
-        insertCard.run(deckId, printingId, cardData.quantity, isSideboard, cardData.isCommander ? 1 : 0, boardType, tags, cardData.colorCategory || null, cardData.notes || null, foil);
-      }
-      if (mode === 'owned' && boardType !== 'maybeboard') {
+    }
+    let rowId = existing?.id;
+    if (existing) {
+      addCopies.run(cardData.quantity, foil, cardData.isCommander ? 1 : 0, rowId);
+    } else {
+      rowId = insertCard.run(deckId, printingId, cardData.quantity, isSideboard, cardData.isCommander ? 1 : 0, boardType, tags, cardData.colorCategory || null, cardData.notes || null, foil).lastInsertRowid;
+    }
+    if (boardType !== 'maybeboard') {
+      if (mode === 'owned') {
         addToStack(db, { userId, printingId, finish, quantity: cardData.quantity });
         markOwnedCard.run(userId, card.id);
         addedToInventory += cardData.quantity;
       }
-      logChange.run(deckId, card.name, cardData.quantity, boardType);
-      imported += cardData.quantity;
+      if (mode === 'proxy') {
+        // Proxies don't claim real copies from the inventory
+        addProxies.run(cardData.quantity, rowId);
+        proxied += cardData.quantity;
+      } else {
+        added.set(rowId, (added.get(rowId) || 0) + cardData.quantity);
+      }
     }
+    logChange.run(deckId, card.name, cardData.quantity, boardType);
+    imported += cardData.quantity;
+  }
 
-    if (mode === 'proxy') {
-      // Mark every mainboard/sideboard card as proxied without claiming real copies from inventory
-      db.prepare(
-        `UPDATE deck_cards SET proxy_quantity = quantity
-         WHERE deck_id = ? AND ${BOARD_SQL.replace(/dc\./g, '')} != 'maybeboard'`
-      ).run(deckId);
-      proxied = Number(
-        db.prepare(`SELECT COALESCE(SUM(proxy_quantity), 0) AS n FROM deck_cards WHERE deck_id = ?`).get(deckId)?.n || 0
-      );
-    } else {
-      // The new deck takes copies you own that no other deck is using
-      claimFreeCopiesForDeck(userId, deckId);
-    }
-  });
+  // The deck takes copies you own that no other deck is using
+  for (const [rowId, count] of added) claimFreeCopies(userId, rowId, count);
 
-  return { deckId, imported, notFound, missing, addedToInventory, proxied };
+  return { imported, notFound, missing, addedToInventory, proxied };
 }

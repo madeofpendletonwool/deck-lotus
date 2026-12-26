@@ -1,12 +1,11 @@
 import api from '../services/api.js';
-import { showLoading, hideLoading, showToast, confirmDialog } from '../utils/ui.js';
-import { formatOptionsHtml, fillFormatSelect } from '../utils/formatUi.js';
+import { showToast, confirmDialog } from '../utils/ui.js';
 import { formatLabel, isCubeFormat, CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } from '../../../shared/formats.js';
 import { filterDecks, formatsInUse, DECK_SORTS } from '../utils/deckList.js';
 import { bracketTag } from './deckBracket.js';
 import { loadPhaseTags, phaseTag } from './phaseCoverage.js';
 import { BRACKETS } from '../../../shared/brackets.js';
-import { mountPreconPicker } from './preconPicker.js';
+import { openNewDeck } from './newDeck.js';
 
 let decks = [];
 let kindFilter = 'all';
@@ -23,15 +22,8 @@ try {
 
 export function setupDecks() {
   const newDeckBtn = document.getElementById('new-deck-btn');
-  const importDeckBtn = document.getElementById('import-deck-btn');
 
-  newDeckBtn.addEventListener('click', () => {
-    showNewDeckModal();
-  });
-
-  importDeckBtn.addEventListener('click', () => {
-    showImportModal();
-  });
+  newDeckBtn.addEventListener('click', () => openNewDeck());
 
   document.getElementById('new-cube-btn').addEventListener('click', showNewCubeModal);
 
@@ -71,8 +63,6 @@ export function setupDecks() {
     deckQuery = e.target.value;
     renderDecks();
   });
-
-  fillFormatSelect(document.getElementById('import-deck-format'), { noneLabel: 'No format' });
 
   // Load decks when page is shown
   window.addEventListener('page:decks', loadDecks);
@@ -124,7 +114,7 @@ function showNewCubeModal() {
         </div>
       </div>
       <label class="checkbox-row"><input type="checkbox" id="new-cube-singleton" checked> Singleton</label>
-      <p class="modal-lede">Draft settings (players, packs, pack size) default to 8 × 3 × 15 and can be changed any time in Cube settings. To bring over a cube from CubeCobra, use Import Deck with its CSV export.</p>
+      <p class="modal-lede">Draft settings (players, packs, pack size) default to 8 × 3 × 15 and can be changed any time in Cube settings. To bring over a cube from CubeCobra, use New Deck → List or link with its CSV export.</p>
       <div style="display: flex; gap: 0.5rem; margin-top: 1.5rem;">
         <button type="submit" class="btn btn-primary" style="flex: 1;">Create Cube</button>
         <button type="button" class="btn btn-secondary" data-close>Cancel</button>
@@ -150,55 +140,6 @@ function showNewCubeModal() {
     } catch (error) {
       showToast('Failed to create cube: ' + error.message, 'error');
     }
-  });
-}
-
-function showNewDeckModal() {
-  const modal = document.getElementById('modal');
-  const modalBody = document.getElementById('modal-body');
-
-  modalBody.innerHTML = `
-    <h2>Create New Deck</h2>
-    <form id="new-deck-form" style="margin-top: 1.5rem;">
-      <div class="form-group">
-        <label for="new-deck-name">Deck Name</label>
-        <input type="text" id="new-deck-name" required autofocus>
-      </div>
-      <div class="form-group">
-        <label for="new-deck-format">Format (Optional)</label>
-        <select id="new-deck-format">${formatOptionsHtml({ noneLabel: 'No format', includeCube: false })}</select>
-      </div>
-      <div style="display: flex; gap: 0.5rem; margin-top: 1.5rem;">
-        <button type="submit" class="btn btn-primary" style="flex: 1;">Create Deck</button>
-        <button type="button" class="btn btn-secondary" id="cancel-new-deck">Cancel</button>
-      </div>
-    </form>
-  `;
-
-  modal.classList.remove('hidden');
-
-  // Handle form submission
-  document.getElementById('new-deck-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = document.getElementById('new-deck-name').value;
-    const format = document.getElementById('new-deck-format').value;
-
-    try {
-      modal.classList.add('hidden');
-      const result = await api.createDeck(name, format, '');
-      if (result.deck?.id) {
-        openDeckBuilder(result.deck.id); // A new deck is empty, so go straight to adding cards
-      } else {
-        await loadDecks();
-      }
-    } catch (error) {
-      showToast('Failed to create deck: ' + error.message, 'error');
-    }
-  });
-
-  // Handle cancel
-  document.getElementById('cancel-new-deck').addEventListener('click', () => {
-    modal.classList.add('hidden');
   });
 }
 
@@ -368,173 +309,4 @@ function renderDecks() {
 
 function openDeckBuilder(deckId) {
   window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${deckId}` } }));
-}
-
-let importPreconPicker = null;
-let importModalMode = 'list';
-let importPreconOwnership = 'default';
-let preconRequestSeq = 0;
-
-const OWNERSHIP_HINTS = {
-  default: 'Claims free copies already in your inventory; missing cards stay unowned.',
-  owned: 'Adds all cards from this precon to your inventory and assigns them to this deck.',
-  proxy: 'Marks all cards in this deck as proxies without adding them to your inventory.',
-};
-
-function setImportPreconOwnership(mode) {
-  importPreconOwnership = OWNERSHIP_HINTS[mode] ? mode : 'default';
-  document.querySelectorAll('#import-precon-ownership [data-ownership]').forEach((btn) => {
-    const active = btn.dataset.ownership === importPreconOwnership;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-checked', active);
-  });
-  const hint = document.getElementById('import-precon-ownership-hint');
-  if (hint) hint.textContent = OWNERSHIP_HINTS[importPreconOwnership];
-}
-
-function setImportModalMode(mode) {
-  importModalMode = mode;
-  const modeWrap = document.getElementById('import-modal-mode');
-  const preconSection = document.getElementById('import-precon-section');
-  const listHint = document.getElementById('import-deck-list-hint');
-  modeWrap?.querySelectorAll('[data-import-mode]').forEach((btn) => {
-    const active = btn.dataset.importMode === mode;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-selected', active);
-  });
-  preconSection?.classList.toggle('hidden', mode !== 'precon');
-  if (listHint) {
-    listHint.textContent = mode === 'precon'
-      ? 'Select a Commander Precon above to load its decklist here. You can still edit the name or cards before importing.'
-      : 'Supports Moxfield, Arena, MTGO, plain text, and CSV (including CubeCobra cube exports, with tags and color categories)';
-  }
-  if (mode === 'precon') {
-    importPreconPicker?.ensureLoaded();
-  }
-}
-
-function renderPreconStatus(el, html, kind = '') {
-  if (!el) return;
-  if (!html) {
-    el.innerHTML = '';
-    el.className = 'precon-status hidden';
-    return;
-  }
-  el.innerHTML = html;
-  el.className = `precon-status${kind ? ` is-${kind}` : ''}`;
-}
-
-function showImportModal() {
-  const modal = document.getElementById('import-deck-modal');
-  const statusEl = document.getElementById('import-precon-status');
-  const submitBtn = document.getElementById('import-deck-submit');
-  modal.classList.remove('hidden');
-
-  if (!importPreconPicker) {
-    const pickerHost = document.getElementById('import-precon-picker');
-    if (pickerHost) {
-      importPreconPicker = mountPreconPicker(pickerHost, {
-        async onSelect(precon) {
-          const reqId = ++preconRequestSeq;
-          importPreconPicker.setLoading(precon.file);
-          if (submitBtn) submitBtn.disabled = true;
-          renderPreconStatus(statusEl, `<i class="ph ph-spinner"></i> Loading <strong>${escapeHtml(precon.name)}</strong>…`);
-          try {
-            const deck = await api.resolveCommanderPrecon(precon.file);
-            if (reqId !== preconRequestSeq) return;
-            document.getElementById('import-deck-name').value = deck.name || precon.name;
-            document.getElementById('import-deck-format').value = deck.format || 'commander';
-            document.getElementById('import-deck-list').value = deck.deckList || '';
-            const countParts = [
-              deck.counts?.commander ? `${deck.counts.commander} Commander` : '',
-              deck.counts?.mainboard ? `${deck.counts.mainboard} Main` : '',
-              deck.counts?.sideboard ? `${deck.counts.sideboard} Sideboard` : '',
-            ].filter(Boolean).join(', ');
-            const missingNote = deck.missing?.length
-              ? ` <span class="precon-status-warn">· ${deck.missing.length} card${deck.missing.length === 1 ? '' : 's'} not in local database</span>`
-              : '';
-            renderPreconStatus(
-              statusEl,
-              `<i class="ph ph-check-circle"></i> Loaded <strong>${escapeHtml(deck.name)}</strong>${countParts ? ` (${escapeHtml(countParts)})` : ''}${missingNote}`,
-              'ready',
-            );
-          } catch (error) {
-            if (reqId !== preconRequestSeq) return;
-            renderPreconStatus(statusEl, `<i class="ph ph-warning"></i> ${escapeHtml(error.message)}`, 'error');
-            showToast('Failed to load precon: ' + error.message, 'error');
-          } finally {
-            if (reqId === preconRequestSeq) {
-              importPreconPicker.setLoading(null);
-              if (submitBtn) submitBtn.disabled = false;
-            }
-          }
-        },
-      });
-    }
-
-    document.querySelectorAll('#import-modal-mode [data-import-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => setImportModalMode(btn.dataset.importMode));
-    });
-    document.querySelectorAll('#import-precon-ownership [data-ownership]').forEach((btn) => {
-      btn.addEventListener('click', () => setImportPreconOwnership(btn.dataset.ownership));
-    });
-  }
-
-  // Clear form & reset mode
-  preconRequestSeq++;
-  importPreconPicker?.resetSelection();
-  renderPreconStatus(statusEl, '');
-  if (submitBtn) submitBtn.disabled = false;
-  setImportModalMode('list');
-  setImportPreconOwnership('default');
-  document.getElementById('import-deck-name').value = '';
-  document.getElementById('import-deck-format').value = '';
-  document.getElementById('import-deck-list').value = '';
-
-  // Handle close
-  document.getElementById('import-modal-close').onclick = () => {
-    modal.classList.add('hidden');
-  };
-
-  document.getElementById('cancel-import').onclick = () => {
-    modal.classList.add('hidden');
-  };
-
-  // Handle form submission
-  const form = document.getElementById('import-deck-form');
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-
-    const name = document.getElementById('import-deck-name').value;
-    let format = document.getElementById('import-deck-format').value;
-    const deckList = document.getElementById('import-deck-list').value;
-    // A CubeCobra export is a cube even if no format was picked
-    if (!format && /color category/i.test(deckList.split('\n')[0] || '')) format = 'cube';
-
-    try {
-      showLoading();
-      modal.classList.add('hidden');
-
-      const ownershipMode = importModalMode === 'precon' ? importPreconOwnership : 'default';
-      const result = await api.importDeck(name, format, deckList, { ownershipMode });
-
-      hideLoading();
-      const extra = result.addedToInventory
-        ? ` (${result.addedToInventory} added to inventory)`
-        : result.proxied
-          ? ` (${result.proxied} marked as proxies)`
-          : '';
-      showToast(`Successfully imported ${result.imported} cards${extra}!`, 'success', 3500);
-
-      if (result.deck?.id) {
-        openDeckBuilder(result.deck.id);
-      } else {
-        await loadDecks();
-      }
-    } catch (error) {
-      hideLoading();
-      modal.classList.remove('hidden');
-      showToast('Failed to import deck: ' + error.message, 'error');
-    }
-  };
 }

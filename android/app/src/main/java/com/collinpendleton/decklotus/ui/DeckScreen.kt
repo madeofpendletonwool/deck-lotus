@@ -171,6 +171,7 @@ fun DeckScreen(route: Route.Deck) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2, shape = RoundedCornerShape(14.dp)) {
+                            DropdownMenuItem(text = { Text("Add a list") }, leadingIcon = { Icon(Icons.Default.Add, null) }, onClick = { menu = false; nav.push(Route.AddList(route.id, name)) })
                             DropdownMenuItem(text = { Text("Pull list") }, leadingIcon = { Icon(LotusIcons.Pull, null) }, enabled = detail.cards.isNotEmpty(), onClick = { menu = false; nav.push(Route.PullList(route.id, name)) })
                             if (noun == "deck") DropdownMenuItem(text = { Text("Sample hand") }, leadingIcon = { Icon(LotusIcons.Hand, null) }, enabled = detail.cards.any { it.board == "mainboard" }, onClick = {
                                 menu = false

@@ -394,14 +394,6 @@
                 <div class="page-header">
                     <h2>My Decks</h2>
                     <div class="btn-row spacer">
-                        <button id="import-deck-btn" class="btn btn-ghost">
-                            <i class="ph ph-upload btn-icon"></i>
-                            <span class="btn-text">Import Deck</span>
-                        </button>
-                        <a href="/import#deck" id="import-deck-link-btn" class="btn btn-ghost" title="Import a deck from an Archidekt, Moxfield, MTGGoldfish or TappedOut link">
-                            <i class="ph ph-link btn-icon"></i>
-                            <span class="btn-text">From link</span>
-                        </a>
                         <a href="/play" id="play-stats-btn" class="btn btn-ghost" data-nav-link>
                             <i class="ph ph-trophy btn-icon"></i>
                             <span class="btn-text">Play stats</span>
@@ -565,6 +557,7 @@
                     <div class="deck-builder-content">
                         <!-- Deck List -->
                         <div class="deck-panel">
+                            <div class="deck-add-row">
                             <div class="search-box">
                                 <i class="ph ph-magnifying-glass search-box-icon"></i>
                                 <input
@@ -580,6 +573,10 @@
                                 />
                                 <kbd class="search-box-hint">/</kbd>
                                 <div id="search-results" class="search-results hidden" role="listbox"></div>
+                            </div>
+                                <button type="button" id="add-list-btn" class="btn btn-ghost" title="Add many cards at once: paste a list, choose a file or link a deck">
+                                    <i class="ph ph-list-plus btn-icon"></i><span class="btn-text">Add a list</span>
+                                </button>
                             </div>
                             <div class="deck-tabs">
                                 <button class="tab-btn active" data-tab="mainboard">
@@ -1265,13 +1262,8 @@
             <div id="import-page" class="page hidden">
                 <div class="page-header">
                     <h2>Import</h2>
-                    <div id="import-tabs" class="seg" role="tablist" aria-label="Import">
-                        <button class="seg-btn active" data-tab="collection" role="tab" aria-selected="true">Collection</button>
-                        <button class="seg-btn" data-tab="deck" role="tab" aria-selected="false">Deck</button>
-                    </div>
                 </div>
                 <div id="import-collection" class="imp-panel"></div>
-                <div id="import-deck" class="imp-panel hidden"></div>
             </div>
 
             <!-- API docs (Settings → API) -->
@@ -1792,141 +1784,6 @@
             <!-- Card Preview (hover) -->
             <div id="card-preview" class="card-preview hidden">
                 <img id="card-preview-img" src="" alt="Card preview" />
-            </div>
-
-            <!-- Import Deck Modal -->
-            <div id="import-deck-modal" class="modal hidden">
-                <div class="modal-content modal-lg">
-                    <span class="modal-close" id="import-modal-close"
-                        >&times;</span
-                    >
-                    <h2 style="margin-bottom: 1rem">Import Deck</h2>
-                    <div
-                        id="import-modal-mode"
-                        class="seg import-modal-mode"
-                        role="tablist"
-                        aria-label="Import source"
-                    >
-                        <button
-                            type="button"
-                            class="seg-btn active"
-                            data-import-mode="list"
-                            role="tab"
-                            aria-selected="true"
-                        >
-                            Deck list
-                        </button>
-                        <button
-                            type="button"
-                            class="seg-btn"
-                            data-import-mode="precon"
-                            role="tab"
-                            aria-selected="false"
-                        >
-                            Commander Precon
-                        </button>
-                    </div>
-                    <form id="import-deck-form">
-                        <div id="import-precon-section" class="form-group hidden">
-                            <label>Commander Precon</label>
-                            <div id="import-precon-picker"></div>
-                            <div
-                                id="import-precon-status"
-                                class="precon-status hidden"
-                                aria-live="polite"
-                            ></div>
-                            <div class="precon-ownership">
-                                <span class="precon-ownership-label">Deck cards</span>
-                                <div
-                                    id="import-precon-ownership"
-                                    class="seg"
-                                    role="radiogroup"
-                                    aria-label="Precon card ownership"
-                                >
-                                    <button
-                                        type="button"
-                                        class="seg-btn active"
-                                        data-ownership="default"
-                                        role="radio"
-                                        aria-checked="true"
-                                    >
-                                        From collection
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="seg-btn"
-                                        data-ownership="owned"
-                                        role="radio"
-                                        aria-checked="false"
-                                    >
-                                        I own this deck
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="seg-btn"
-                                        data-ownership="proxy"
-                                        role="radio"
-                                        aria-checked="false"
-                                    >
-                                        Proxied deck
-                                    </button>
-                                </div>
-                                <p id="import-precon-ownership-hint" class="imp-muted"></p>
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label for="import-deck-name">Deck Name</label>
-                            <input type="text" id="import-deck-name" required />
-                        </div>
-                        <div class="form-group">
-                            <label for="import-deck-format"
-                                >Format (Optional)</label
-                            >
-                            <select id="import-deck-format"></select>
-                        </div>
-                        <div class="form-group">
-                            <label for="import-deck-list">Deck List</label>
-                            <p
-                                id="import-deck-list-hint"
-                                style="
-                                    font-size: 0.875rem;
-                                    color: var(--text-secondary);
-                                    margin-bottom: 0.5rem;
-                                "
-                            >
-                                Supports Moxfield, Arena, MTGO, plain text, and CSV
-                                (including CubeCobra cube exports, with tags and color categories)
-                            </p>
-                            <textarea
-                                id="import-deck-list"
-                                rows="12"
-                                placeholder="Paste your deck list here...&#10;&#10;Examples:&#10;1 Lightning Bolt&#10;4 Counterspell [DMR]&#10;1 Black Lotus (LEA) 4 *F*"
-                                required
-                                style="
-                                    font-family: monospace;
-                                    font-size: 0.875rem;
-                                "
-                            ></textarea>
-                        </div>
-                        <div style="display: flex; gap: 0.5rem">
-                            <button
-                                type="submit"
-                                id="import-deck-submit"
-                                class="btn btn-primary"
-                                style="flex: 1"
-                            >
-                                Import Deck
-                            </button>
-                            <button
-                                type="button"
-                                class="btn btn-secondary"
-                                id="cancel-import"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
             </div>
 
             <!-- Share Deck Modal -->

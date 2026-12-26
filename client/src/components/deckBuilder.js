@@ -22,6 +22,7 @@ import { DeckHealth } from './deckHealth.js';
 import { intelEnabled } from './intelSettings.js';
 import { renderOwnershipToggle, toggleDeckOwnership } from './deckOwnership.js';
 import { openDeckCopies } from './deckCopies.js';
+import { openAddList } from './newDeck.js';
 import { missingRows } from '../../../shared/collection.js';
 import { finishesOf, foilCopies, freePool } from '../../../shared/finishes.js';
 import { shuffle } from '../utils/cube.js';
@@ -482,6 +483,9 @@ export function setupDeckBuilder() {
     }
     openExportModal(currentDeck, { prices: currentPriceData?.cardPrices });
   });
+
+  // Many cards at once
+  document.getElementById('add-list-btn').addEventListener('click', () => currentDeck && openAddList(currentDeck, refreshDeck));
 
   // Whole-deck ownership, exact versions and foils
   document.getElementById('copies-deck-btn-header').addEventListener('click', () => {

@@ -58,20 +58,24 @@ router.post('/deck/resolve', authenticate, handle(async (req) => {
 }));
 
 /**
- * POST /api/import/deck  { source, name?, format? }
- * Read a deck from a URL or text and save it as a new deck.
+ * POST /api/import/deck  { source, name?, format?, ownershipMode?, exactPrintings? }
+ * Read a deck from a URL or text and save it as a new deck. ownershipMode is as for precons;
+ * with exactPrintings only the exact printing and finish listed counts as owned.
  */
 router.post('/deck', authenticate, handle(async (req) => {
+  const ownershipMode = parseOwnershipMode(req.body?.ownershipMode);
   const deck = await resolveDeckSource(req.body?.source);
   const name = String(req.body?.name || deck.name || 'Imported deck').slice(0, 200);
   const format = req.body?.format !== undefined && req.body.format !== null ? String(req.body.format) : (deck.format || '');
-  const result = importDeck(req.user.id, name, format, deck.cards);
+  const result = importDeck(req.user.id, name, format, deck.cards, { ownershipMode, exactPrintings: req.body?.exactPrintings === true });
   return {
     deck: getDeckById(result.deckId, req.user.id),
     source: deck.source,
     imported: result.imported,
     notFound: result.notFound,
     missing: result.missing,
+    addedToInventory: result.addedToInventory,
+    proxied: result.proxied,
     warnings: deck.warnings,
   };
 }, 201));
@@ -96,7 +100,7 @@ router.post('/precons/resolve', authenticate, handle(async (req) => {
 }));
 
 /**
- * POST /api/import/precons/import  { file, name?, format?, ownershipMode? }
+ * POST /api/import/precons/import  { file, name?, format?, ownershipMode?, exactPrintings? }
  * Download a Commander precon and save it as a new deck.
  * ownershipMode: 'default' (claim free copies), 'owned' (add to inventory), or 'proxy' (mark all as proxies).
  */
@@ -105,7 +109,7 @@ router.post('/precons/import', authenticate, handle(async (req) => {
   const deck = await fetchCommanderPrecon(req.body?.file);
   const name = String(req.body?.name || deck.name || 'Commander Precon').slice(0, 200);
   const format = req.body?.format !== undefined && req.body.format !== null ? String(req.body.format) : (deck.format || 'commander');
-  const result = importDeck(req.user.id, name, format, deck.cards, { ownershipMode });
+  const result = importDeck(req.user.id, name, format, deck.cards, { ownershipMode, exactPrintings: req.body?.exactPrintings === true });
   return {
     deck: getDeckById(result.deckId, req.user.id),
     source: deck.source,

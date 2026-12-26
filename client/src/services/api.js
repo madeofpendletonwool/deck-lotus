@@ -829,8 +829,13 @@ class ApiClient {
     return this.request('/import/deck/resolve', { method: 'POST', body: JSON.stringify({ source }) });
   }
 
-  async importDeckSource(source, { name, format } = {}) {
-    return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
+  async importDeckSource(source, options = {}) {
+    return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, ...options }) });
+  }
+
+  /** Add a pasted list or a linked deck to a deck: { boardType, ownershipMode } */
+  async importIntoDeck(deckId, source, options = {}) {
+    return this.request(`/decks/${deckId}/import`, { method: 'POST', body: JSON.stringify({ source, ...options }) });
   }
 
   async getCommanderPrecons({ refresh = false } = {}) {
@@ -841,10 +846,10 @@ class ApiClient {
     return this.request('/import/precons/resolve', { method: 'POST', body: JSON.stringify({ file }) });
   }
 
-  async importCommanderPrecon(file, { name, format, ownershipMode } = {}) {
+  async importCommanderPrecon(file, options = {}) {
     return this.request('/import/precons/import', {
       method: 'POST',
-      body: JSON.stringify({ file, name, format, ...(ownershipMode ? { ownershipMode } : {}) }),
+      body: JSON.stringify({ file, ...options }),
     });
   }
 

@@ -2717,7 +2717,7 @@ button.btn-icon.active { background: var(--primary-soft); color: var(--primary-l
     margin: 0;
   }
 
-  #import-deck-btn, #new-deck-btn {
+  #new-deck-btn {
     padding: 0.625rem;
     min-width: auto;
   }
@@ -6552,8 +6552,6 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 #import-page .page-header .seg { margin-left: auto; }
 #api-docs-back { text-decoration: none; }
 .imp-card .form-group textarea { width: 100%; margin-top: var(--space-2); }
-.import-modal-mode { margin-bottom: var(--space-4); }
-.import-modal-mode .seg-btn, .imp-deck-mode .seg-btn { height: 28px; padding: 0 0.75rem; font-size: 0.8125rem; }
 .precon-picker { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
 .precon-toolbar { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .precon-search { position: relative; flex: 1 1 12rem; }
@@ -7246,3 +7244,28 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .deck-ready-badge[data-ready='owned'] { color: var(--success); }
 .deck-ready-badge[data-ready='missing'] { color: var(--text-muted); }
 .checkbox-row .quantity-input { width: 4rem; flex: none; }
+
+/* ---- New Deck and Add a list ---- */
+.deck-add-row { display: flex; gap: var(--space-2); align-items: flex-start; }
+.deck-add-row .btn { height: 40px; flex: none; }
+.nd-dialog { max-width: 640px; }
+.nd-dialog h2 { margin-bottom: var(--space-4); padding-right: 2.5rem; overflow-wrap: anywhere; }
+.nd-tabs { margin-bottom: var(--space-4); }
+.nd-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-3); }
+.nd-picker { margin-bottom: var(--space-4); }
+.nd-picker .precon-list { max-height: 14rem; }
+.nd-label { display: block; margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: 500; }
+.nd-hint { margin: var(--space-1) 0 var(--space-2); color: var(--text-secondary); font-size: 0.8125rem; }
+.nd-source-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.nd-source-head label { margin: 0; }
+.nd-dialog textarea { width: 100%; font-size: 0.875rem; resize: vertical; }
+.nd-error { margin: var(--space-3) 0 0; color: var(--danger); }
+.nd-actions { display: flex; gap: var(--space-2); align-items: center; margin-top: var(--space-4); }
+/* A long deck scrolls in its own box, so Create stays in reach */
+.nd-preview .imp-deck-list { max-height: 14rem; overflow-y: auto; }
+.nd-missing { max-height: 40vh; overflow-y: auto; margin: var(--space-3) 0; padding-left: 1.25rem; }
+@media (max-width: 560px) {
+  .nd-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .nd-tabs, .nd-own { display: flex; width: 100%; }
+  .nd-tabs .seg-btn, .nd-own .seg-btn { flex: 1 1 0; height: auto; min-height: 36px; padding: 0.25rem 0.375rem; white-space: normal; }
+}

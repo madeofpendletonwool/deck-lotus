@@ -317,12 +317,19 @@ private data class CreatedDeck(val id: Int, val name: String)
 @Serializable
 private data class CreatedDeckResponse(val deck: CreatedDeck)
 
+/** Null [name] or [format]: the server takes them from the deck. [source] is a list or a link, [file] a precon. */
 @Serializable
-private data class ImportRequest(val name: String, val format: String, val deckList: String)
+private data class ImportRequest(
+    val source: String? = null, val file: String? = null, val name: String? = null, val format: String? = null,
+    val boardType: String? = null, val ownershipMode: String? = null, val exactPrintings: Boolean? = null,
+)
 
-/** A pasted list made into a deck: [notFound] lines matched no card ([missing] names the first ones). */
 @Serializable
-data class ImportResult(val deck: DeckDetail, val imported: Int = 0, val notFound: Int = 0, val missing: List<String> = emptyList())
+private data class PreconCatalog(val precons: List<Precon> = emptyList())
+
+/** A list made into a deck or added to one: [notFound] lines matched no card ([missing] names the first ones). */
+@Serializable
+data class ImportResult(val deck: DeckDetail, val imported: Int = 0, val notFound: Int = 0, val missing: List<String> = emptyList(), val addedToInventory: Int = 0)
 
 @Serializable
 private data class AddCardRequest(val printingId: Int, val quantity: Int, val boardType: String, val isCommander: Boolean)
@@ -594,9 +601,20 @@ class Api(private val auth: AuthStore) {
     suspend fun createDeck(name: String, format: String, description: String): Int =
         call<CreatedDeckResponse>(post("/api/decks", DeckFields(name, format, description.ifBlank { null }))).deck.id
 
-    /** A new deck from a pasted list. */
-    suspend fun importDeck(name: String, format: String, list: String): ImportResult =
-        call(post("/api/decks/import", ImportRequest(name, format, list)))
+    /** A new deck from a pasted list or a link to one. */
+    suspend fun importDeck(source: String, name: String?, format: String?, ownership: ImportOwnership, exact: Boolean): ImportResult =
+        call(post("/api/import/deck", ImportRequest(source = source, name = name, format = format, ownershipMode = ownership.id, exactPrintings = exact)))
+
+    /** Adds a pasted list, or the deck at a link, to a deck. Null [board]: the boards the list says. */
+    suspend fun addList(deckId: Int, source: String, board: String?, ownership: ImportOwnership): ImportResult =
+        call(post("/api/decks/$deckId/import", ImportRequest(source = source, boardType = board, ownershipMode = ownership.id)))
+
+    /** Every official Commander precon. */
+    suspend fun precons(): List<Precon> = call<PreconCatalog>(get("/api/import/precons")).precons
+
+    /** A new deck from a precon. */
+    suspend fun importPrecon(file: String, name: String?, format: String?, ownership: ImportOwnership, exact: Boolean): ImportResult =
+        call(post("/api/import/precons/import", ImportRequest(file = file, name = name, format = format, ownershipMode = ownership.id, exactPrintings = exact)))
 
     suspend fun updateDeck(id: Int, name: String, format: String, description: String): DeckDetail =
         call<DeckResponse>(put("/api/decks/$id", DeckFields(name, format, description))).deck

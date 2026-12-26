@@ -7222,3 +7222,27 @@ a.cd-fact:hover { border-color: var(--border-strong); }
   .ex-trade-list, .ex-trade-editor, .ex-side { min-width: 0; }
   .ex-sides { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- Foils and whole-deck ownership ---- */
+.foil-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 0.125rem; min-width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: 0.875rem; cursor: pointer; vertical-align: middle; }
+.foil-toggle span { font-size: 0.6875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.foil-toggle.is-foil { color: var(--primary); }
+.foil-toggle:disabled { cursor: default; }
+.foil-toggle:not(:disabled):hover { color: var(--text); background: var(--bg-hover, var(--bg-tertiary)); }
+.foil-toggle:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 1px; }
+.foil-toggle.is-none { cursor: default; background: none; }
+/* Rows stay quiet: the marker for a nonfoil card shows when you point at the row */
+@media (hover: hover) {
+  .deck-card-item .foil-toggle:not(.is-foil) { opacity: 0; }
+  .deck-card-item:hover .foil-toggle:not(.is-foil), .deck-card-item .foil-toggle:focus-visible { opacity: 1; }
+}
+.copies-dialog h3 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); }
+.copies-dialog .copies-now { color: var(--text-secondary); }
+.copies-choices { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
+.copies-choices .btn { justify-content: flex-start; text-align: left; white-space: normal; }
+.copies-choices .btn span { display: flex; flex-direction: column; }
+.copies-choices .btn small { color: var(--text-secondary); font-weight: 400; }
+.deck-ready-badge { display: inline-flex; align-items: center; gap: 0.25rem; }
+.deck-ready-badge[data-ready='owned'] { color: var(--success); }
+.deck-ready-badge[data-ready='missing'] { color: var(--text-muted); }
+.checkbox-row .quantity-input { width: 4rem; flex: none; }

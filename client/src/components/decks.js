@@ -238,6 +238,17 @@ function healthBadge(deckId) {
   return `<span class="deck-health-badge${s.stale ? ' is-stale' : ''}" data-band="${band}" title="Health ${s.global}: ${parts.join(', ')}${s.stale ? '. Deck changed since; open Health to rescore' : ''}"><i class="ph ph-heartbeat"></i>${s.global}</span>`;
 }
 
+/** Is the deck ready to play in paper? Shown once some of its copies are marked as yours or proxies. */
+function readyBadge(deck) {
+  if (deck.missing_count == null) return '';
+  const [label, icon, title] = {
+    owned: ['Owned', 'ph-fill ph-check-circle', 'Every card is in this deck from your collection'],
+    proxy: ['Proxies', 'ph-fill ph-printer', 'Every card is a proxy'],
+    mixed: ['Owned + proxies', 'ph-fill ph-circle-half', 'Every card is yours or a proxy'],
+  }[deck.ready] || [`${deck.missing_count} missing`, 'ph ph-circle-half', 'Cards that are neither yours nor proxies'];
+  return `<span class="deck-ready-badge" data-ready="${deck.ready || 'missing'}" title="${title}. Basic lands aren't counted."><i class="${icon}"></i>${label}</span>`;
+}
+
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text ?? '';
@@ -312,6 +323,7 @@ function renderDecks() {
               <span>${deck.mainboard_count || 0}${target ? ` / ${target}` : ''} cards${sideboard}</span>
               ${cube ? '' : healthBadge(deck.id)}
               ${phaseTag(deck.id)}
+              ${readyBadge(deck)}
               ${deck.total_price > 0 ? `<span class="deck-card-value" title="Estimated value">$${Number(deck.total_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
             </div>
           </div>

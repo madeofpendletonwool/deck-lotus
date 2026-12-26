@@ -21,7 +21,9 @@ import { DeckUpgrades } from './deckUpgrades.js';
 import { DeckHealth } from './deckHealth.js';
 import { intelEnabled } from './intelSettings.js';
 import { renderOwnershipToggle, toggleDeckOwnership } from './deckOwnership.js';
+import { openDeckCopies } from './deckCopies.js';
 import { missingRows } from '../../../shared/collection.js';
+import { finishesOf, foilCopies, freePool } from '../../../shared/finishes.js';
 import { shuffle } from '../utils/cube.js';
 import { hypergeometricAtLeast } from '../utils/manaMath.js';
 import { showDeckTrend } from './deckTrend.js';
@@ -342,7 +344,14 @@ export function setupDeckBuilder() {
     btn.innerHTML = '<i class="ph ph-spinner"></i> Optimizing…';
     resultsEl.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-secondary);">Finding best deals across Mana Pool sellers…</div>';
 
-    const items = cards.map(c => ({ name: c.name, quantity: c.quantity ?? 1 }));
+    // A deck that matches exact versions shops for them too; otherwise any printing will do
+    const items = currentDeck.settings?.exactPrintings
+      ? cards.flatMap((c) => {
+        const foil = foilCopies(c);
+        return [{ quantity: foil, foil: true }, { quantity: c.quantity - foil }]
+          .filter((i) => i.quantity > 0).map((i) => ({ name: c.name, uuid: c.uuid, ...i }));
+      })
+      : cards.map(c => ({ name: c.name, quantity: c.quantity ?? 1 }));
     try {
       const result = await api.manaPoolOptimize(items, model);
       renderOptimizerResults(result, resultsEl);
@@ -472,6 +481,15 @@ export function setupDeckBuilder() {
       return;
     }
     openExportModal(currentDeck, { prices: currentPriceData?.cardPrices });
+  });
+
+  // Whole-deck ownership, exact versions and foils
+  document.getElementById('copies-deck-btn-header').addEventListener('click', () => {
+    if (!currentDeck?.cards?.length) {
+      showToast('Add some cards first', 'warning');
+      return;
+    }
+    openDeckCopies(currentDeck, refreshDeck);
   });
 
   // Tokens and emblems the deck needs
@@ -866,10 +884,11 @@ function updateProxyButton(rows) {
     const free = new Map();
     ids = rows.filter((c) => {
       if (/\bBasic\b/.test(c.type_line || '')) return false;
-      if (!free.has(c.card_id)) free.set(c.card_id, Math.max(0, Number(c.free_quantity) || 0));
+      const pool = freePool(c);
+      if (!free.has(pool)) free.set(pool, Math.max(0, Number(c.free_quantity) || 0));
       const short = (Number(c.quantity) || 0) - (Number(c.owned_quantity) || 0) - (Number(c.proxy_quantity) || 0);
-      const fromFree = Math.min(Math.max(0, short), free.get(c.card_id));
-      free.set(c.card_id, free.get(c.card_id) - fromFree);
+      const fromFree = Math.min(Math.max(0, short), free.get(pool));
+      free.set(pool, free.get(pool) - fromFree);
       return short - fromFree > 0;
     }).map((c) => c.deck_card_id);
   } else if (currentFilter.ownership === 'proxied') {
@@ -1364,6 +1383,28 @@ function renderPrintingLink(card) {
   return `<button type="button" class="set-code-link" data-card-id="${card.card_id}" data-deck-card-id="${card.deck_card_id}" title="Change printing" aria-label="Change printing, currently ${escapeHtml(card.set_code)}">${escapeHtml(card.set_code)}</button>`;
 }
 
+/** The foil marker: lit when some copies are foil. Clicking switches the row between foil and not. */
+function renderFoilToggle(card) {
+  const foil = Number(card.foil_quantity) || 0;
+  const can = finishesOf(card.finishes);
+  if (!can.foil) return '<span class="foil-toggle is-none" aria-hidden="true"></span>';
+  const some = foil > 0 && foil < card.quantity;
+  const label = !can.nonfoil ? 'This printing only comes in foil'
+    : foil ? `${some ? `${foil} of ${card.quantity} are foil` : 'Foil'}. Click to make ${card.quantity > 1 ? 'them' : 'it'} ${some ? 'all foil' : 'nonfoil'}`
+      : 'Mark as foil';
+  return `<button type="button" class="foil-toggle${foil ? ' is-foil' : ''}" data-deck-card-id="${card.deck_card_id}" aria-pressed="${foil > 0}" title="${label}" aria-label="${label}"${can.nonfoil ? '' : ' disabled'}><i class="${foil ? 'ph-fill' : 'ph'} ph-sparkle"></i>${some ? `<span>${foil}</span>` : ''}</button>`;
+}
+
+async function setFoils(deckCardId, foilQuantity) {
+  try {
+    ({ deck: currentDeck } = await api.updateDeckCard(currentDeckId, deckCardId, { foilQuantity }));
+    renderDeckCards();
+    await loadDeckStats();
+  } catch (error) {
+    showToast(`Couldn't change foils: ${error.message}`, 'error');
+  }
+}
+
 function renderCardPrice(card) {
   if (!showPrices()) return '';
   const price = currentPriceData?.cardPrices?.[card.deck_card_id];
@@ -1375,7 +1416,7 @@ function renderCardPrice(card) {
 
 // The set code and price for the dense layouts, which have no room for a second line.
 function renderCompactPrinting(card) {
-  return `<div class="deck-card-printing">${renderCardPrice(card)}${renderPrintingLink(card)}</div>`;
+  return `<div class="deck-card-printing">${renderCardPrice(card)}${renderFoilToggle(card)}${renderPrintingLink(card)}</div>`;
 }
 
 function renderCardItem(card) {
@@ -1478,7 +1519,7 @@ function renderCardItem(card) {
         <div class="card-name">${card.name}</div>
         <div class="card-type">${card.type_line || ''}</div>
         <div class="deck-card-meta">
-          ${renderPrintingLink(card)} · ${card.artist || 'Unknown'}${showPrices() ? ` · ${renderCardPrice(card)}` : ''}
+          ${renderPrintingLink(card)} ${renderFoilToggle(card)} · ${card.artist || 'Unknown'}${showPrices() ? ` · ${renderCardPrice(card)}` : ''}
         </div>
       </div>
       <div class="deck-card-controls">
@@ -1640,6 +1681,14 @@ function setupCardControls() {
   });
 
   // Set code link to swap printings
+  document.querySelectorAll('.deck-card-item .foil-toggle:not(.is-none)').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const card = currentDeck.cards.find((c) => c.deck_card_id == btn.dataset.deckCardId);
+      if (card) setFoils(card.deck_card_id, card.foil_quantity >= card.quantity ? 0 : card.quantity);
+    });
+  });
+
   document.querySelectorAll('.set-code-link').forEach(link => {
     link.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -2274,6 +2323,15 @@ function renderPrintingOption(printing, isCurrent) {
   `;
 }
 
+/** How many copies are foil, in the printing picker, for printings that come both ways. */
+function renderFoilCount(card) {
+  const can = finishesOf(card?.finishes);
+  if (!card || !can.foil || !can.nonfoil) return '';
+  return card.quantity > 1
+    ? `<label class="checkbox-row">Foil copies <input type="number" id="printing-foils" class="quantity-input" min="0" max="${card.quantity}" value="${card.foil_quantity || 0}"> of ${card.quantity}</label>`
+    : `<label class="checkbox-row"><input type="checkbox" id="printing-foils"${card.foil_quantity ? ' checked' : ''}> Foil</label>`;
+}
+
 async function showPrintingSelectionModal(cardId, deckCardId) {
   hideCardPreview();
   let printings;
@@ -2317,6 +2375,7 @@ async function showPrintingSelectionModal(cardId, deckCardId) {
           </select>
         </label>
       </div>
+      ${renderFoilCount(currentCard)}
       <div id="printing-grid" class="printing-grid">
         ${sortPrintings(printings, printingSort).map(p => renderPrintingOption(p, p.id == currentPrintingId)).join('')}
       </div>
@@ -2341,6 +2400,13 @@ async function showPrintingSelectionModal(cardId, deckCardId) {
   };
 
   searchInput.addEventListener('input', applyFilter);
+
+  document.getElementById('printing-foils')?.addEventListener('change', (e) => {
+    const el = e.target;
+    const count = el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.max(0, Math.min(currentCard.quantity, parseInt(el.value, 10) || 0));
+    if (el.type !== 'checkbox') el.value = count;
+    setFoils(deckCardId, count);
+  });
 
   sortSelect.addEventListener('change', () => {
     printingSort = sortSelect.value;

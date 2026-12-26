@@ -1,4 +1,5 @@
 import { getDb } from '../db/index.js';
+import { isExactDeck, rematchDeck } from './ownershipService.js';
 import { isBinderSet, planBinders } from '../../shared/binders.js';
 
 /**
@@ -190,6 +191,7 @@ export function applyPrintingOptimization(deckId, userId, changes) {
       const result = updateStmt.run(change.newPrintingId, change.deckCardId, deckId, change.newPrintingId, change.newPrintingId);
       if (result.changes > 0) updated++;
     }
+    if (updated && isExactDeck(deckId)) rematchDeck(userId, deckId);
     return updated;
   });
 

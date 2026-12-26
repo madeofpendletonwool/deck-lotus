@@ -440,6 +440,11 @@ class ApiClient {
     return this.request(`/decks/${deckId}/claim-free`, { method: 'POST' });
   }
 
+  /** Mark the whole deck as yours or as proxies: { as: 'owned' | 'proxy', replace } */
+  async setDeckOwnership(deckId, body) {
+    return this.request(`/decks/${deckId}/ownership`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
   async updateDeckCard(deckId, cardId, updates) {
     return this.request(`/decks/${deckId}/cards/${cardId}`, {
       method: 'PUT',

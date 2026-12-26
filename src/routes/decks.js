@@ -51,7 +51,7 @@ import {
   getAvailableSets
 } from '../services/printingOptimizerService.js';
 import { getDeckCollection, getSharedDeckCollection, getBinderFits, getDeckSummaries } from '../services/collectionService.js';
-import { getDeckCardOwnership, setDeckCardOwned, claimFreeForDeck, setDeckCardProxies, setDeckProxies } from '../services/ownershipService.js';
+import { getDeckCardOwnership, setDeckCardOwned, claimFreeForDeck, setDeckCardProxies, setDeckProxies, setDeckOwnership } from '../services/ownershipService.js';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
 import { attachBrackets } from '../services/bracketService.js';
 
@@ -226,7 +226,7 @@ router.put('/:id/cards/:cardId', authenticate, (req, res, next) => {
   try {
     const deckId = parseInt(req.params.id);
     const deckCardId = parseInt(req.params.cardId);
-    const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes } = req.body;
+    const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes, foilQuantity } = req.body;
 
     const deck = updateDeckCard(deckId, req.user.id, deckCardId, {
       quantity,
@@ -237,6 +237,7 @@ router.put('/:id/cards/:cardId', authenticate, (req, res, next) => {
       tags,
       colorCategory,
       notes,
+      foilQuantity,
     });
 
     res.json({ deck });
@@ -268,7 +269,7 @@ router.delete('/:id/cards/:cardId', authenticate, (req, res, next) => {
  */
 router.post('/import', authenticate, (req, res, next) => {
   try {
-    const { name, format, deckList, ownershipMode } = req.body;
+    const { name, format, deckList, ownershipMode, exactPrintings } = req.body;
 
     if (!name || !deckList) {
       return res.status(400).json({ error: 'Name and deck list are required' });
@@ -289,7 +290,7 @@ router.post('/import', authenticate, (req, res, next) => {
     }
 
     // Import deck
-    const result = importDeck(req.user.id, name, format, cardList, { ownershipMode: mode });
+    const result = importDeck(req.user.id, name, format, cardList, { ownershipMode: mode, exactPrintings: exactPrintings === true });
 
     // Return the created deck
     const deck = getDeckById(result.deckId, req.user.id);
@@ -498,18 +499,19 @@ router.delete('/:id/events/:eventId/photos/:photoId', authenticate, handle((req,
  */
 /**
  * POST /api/decks/:id/cards/bulk
- * Change many cards at once: { ids, addTags, removeTags, colorCategory, boardType, remove }
+ * Change many cards at once: { ids, addTags, removeTags, colorCategory, boardType, foil, remove }
  */
 router.post('/:id/cards/bulk', authenticate, (req, res, next) => {
   try {
     const deckId = parseInt(req.params.id);
-    const { ids, addTags, removeTags, colorCategory, boardType, remove } = req.body || {};
+    const { ids, addTags, removeTags, colorCategory, boardType, foil, remove } = req.body || {};
     const toList = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
     const deck = bulkUpdateDeckCards(deckId, req.user.id, (ids || []).map(Number).filter(Number.isInteger), {
       addTags: toList(addTags),
       removeTags: toList(removeTags),
       colorCategory,
       boardType,
+      foil,
       remove: remove === true,
     });
     res.json({ deck });
@@ -584,6 +586,20 @@ router.post('/:id/proxies', authenticate, (req, res, next) => {
   try {
     const { mode, deckCardIds } = req.body || {};
     res.json(setDeckProxies(req.user.id, parseInt(req.params.id), { mode, deckCardIds: deckCardIds ?? null }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/decks/:id/ownership  { as: 'owned' | 'proxy', replace?: boolean }
+ * Mark the whole deck as yours (adding what you don't have to your collection) or as proxies:
+ * { changed, added, claimed, proxied, released }. Without replace, only copies it's missing.
+ */
+router.post('/:id/ownership', authenticate, (req, res, next) => {
+  try {
+    const { as, replace } = req.body || {};
+    res.json(setDeckOwnership(req.user.id, parseInt(req.params.id), { as, replace: replace === true }));
   } catch (error) {
     next(error);
   }

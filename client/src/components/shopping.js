@@ -5,6 +5,7 @@
  * browser, so a refresh in the middle of a shop keeps your place.
  */
 import api from '../services/api.js';
+import * as wants from '../services/wantsStore.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import '../styles/prices.css';
 import { formatMana, showToast, popover, openDrawer, copyText, confirmDialog } from '../utils/ui.js';
@@ -17,6 +18,7 @@ const CHECKED_KEY = 'shopping:checked';
 
 const DEFAULT_PREFS = {
   deckIds: null, // null: every deck except cubes
+  tab: 'needs', // needs | want | ordered
   groupBy: 'set',
   setOrder: 'count', // set groups: most cards first, so the binder worth the most is on top
   maxPrice: null, // leave out cards that cost more than this everywhere (you'll proxy them)
@@ -36,6 +38,8 @@ let checked = new Set(readStore(CHECKED_KEY, []));
 let collapsed = new Set();
 let query = '';
 let current = { items: [], filtered: [], shown: [], groups: [] };
+let receivingId = null; // ordered want currently expanded into the inline receive editor
+const cardPrintings = new Map(); // cardId -> printings, cached for the receive picker
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${n.toFixed(2)}`;
@@ -132,6 +136,32 @@ export function setupShopping() {
   });
   document.getElementById('shop-summary').addEventListener('click', onSummaryClick);
   document.getElementById('shop-list').addEventListener('click', onListClick);
+  document.getElementById('shop-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tab]');
+    if (!btn) return;
+    prefs.tab = btn.dataset.tab;
+    receivingId = null;
+    savePrefs();
+    // Coming back to Deck needs after a receive: the owned counts are stale, so refetch.
+    if (btn.dataset.tab === 'needs' && stale) load();
+    else render();
+  });
+  // Editing a want's target price (blur/Enter) opens/updates/clears its linked price alert.
+  document.getElementById('shop-list').addEventListener('change', (e) => {
+    const inp = e.target.closest('.shop-target-input');
+    if (!inp) return;
+    const val = inp.value.trim();
+    let target = null;
+    if (val !== '') {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n <= 0) { showToast('Target price must be a positive number', 'error'); render(); return; }
+      target = n;
+    }
+    wants.patch(Number(inp.dataset.id), { target_price: target })
+      .catch((err) => { showToast(err.message, 'error'); render(); });
+  });
+  // A want added/removed from card detail or search should update the tabs and counts here.
+  window.addEventListener('want-changed', () => { if (isVisible()) render(); });
 
   // "/" jumps to the search box, as on most list pages
   document.addEventListener('keydown', (e) => {
@@ -162,12 +192,14 @@ export function shoppingSelection() {
 
 async function load() {
   if (loading) return loading;
+  receivingId = null;
   const list = document.getElementById('shop-list');
   if (!data) list.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>';
   else if (stale) list.classList.add('is-loading');
   loading = (async () => {
     try {
       data = await api.getShoppingList();
+      await wants.refresh().catch(() => {});
       stale = false;
       render();
       loadSignals(data);
@@ -222,6 +254,10 @@ function setSelectedDecks(ids) {
 // ---------------------------------------------------------------------------
 
 function render() {
+  renderTabBar();
+  const tab = prefs.tab || 'needs';
+  document.getElementById('shopping-page').classList.toggle('is-pipeline', tab !== 'needs');
+  if (tab !== 'needs') { renderPipeline(tab === 'want' ? 'wanted' : tab); return; }
   if (!data) return;
   const selected = selectedDecks();
   const items = buildList(data.cards, selected, prefs);
@@ -244,6 +280,171 @@ function render() {
   renderControls(selected);
   renderSummary();
   renderList();
+}
+
+// ---------------------------------------------------------------------------
+// Want list / Ordered (purchase pipeline) tabs
+// ---------------------------------------------------------------------------
+
+function renderTabBar() {
+  const el = document.getElementById('shop-tabs');
+  const tab = prefs.tab || 'needs';
+  let needsCount = 0;
+  if (data) needsCount = buildList(data.cards, selectedDecks(), prefs).filter((i) => !checked.has(i.key)).length;
+  const wantCount = wants.wantsByStatus('wanted').length;
+  const orderedCount = wants.wantsByStatus('ordered').length;
+  const tabs = [
+    ['needs', 'Deck needs', needsCount],
+    ['want', 'Want list', wantCount],
+    ['ordered', 'Ordered', orderedCount],
+  ];
+  el.innerHTML = tabs.map(([id, label, n]) =>
+    `<button type="button" role="tab" class="shop-tab ${tab === id ? 'active' : ''}" data-tab="${id}" aria-selected="${tab === id}">${label}${n ? `<span class="shop-tab-count">${n}</span>` : ''}</button>`
+  ).join('');
+}
+
+function renderPipeline(status) {
+  const el = document.getElementById('shop-list');
+  if (!wants.isLoaded()) { wants.ensureLoaded().then(() => render()).catch(() => render()); el.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>'; return; }
+  let rows = wants.wantsByStatus(status);
+  const q = query.trim().toLowerCase();
+  if (q) rows = rows.filter((w) => (w.name || '').toLowerCase().includes(q));
+  if (!rows.length) {
+    el.innerHTML = status === 'wanted'
+      ? '<div class="grid-message"><i class="ph ph-heart"></i><h3>No cards on your want list</h3><p>Tap the heart on any card, or the Want button in a card, to track what you\'re after.</p></div>'
+      : '<div class="grid-message"><i class="ph ph-truck"></i><h3>Nothing ordered</h3><p>When you buy a wanted card, mark it ordered and it lands here until it arrives.</p></div>';
+    return;
+  }
+  el.innerHTML = rows.map((w) => pipelineRowHtml(w, status)).join('');
+}
+
+function pipelineRowHtml(w, status) {
+  const dp = w.display_printing || {};
+  const set = w.kind === 'sealed'
+    ? (w.category || (dp.set_code ? dp.set_code.toUpperCase() : ''))
+    : (dp.set_code ? `${dp.set_code.toUpperCase()}${dp.collector_number ? ` #${dp.collector_number}` : ''}` : '');
+  const ownedNote = w.owned ? `<span class="shop-owned">have ${w.owned}</span>` : '';
+  const thumb = `<button type="button" class="shop-thumb" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}" aria-label="Show ${esc(w.name)}">${dp.image_url ? `<img src="${esc(small(dp.image_url))}" alt="" loading="lazy">` : ''}</button>`;
+  const nameLine = `<div class="shop-row-name"><span class="shop-name">${esc(w.name)}</span>${w.mana_cost ? `<span class="shop-cost">${formatMana(w.mana_cost)}</span>` : ''}</div>`;
+  const priceCell = `<div class="shop-row-price">${dp.price != null ? `<strong>${money(dp.price)}</strong>` : '<span class="muted">—</span>'}${status === 'wanted' ? '' : (w.target_price != null ? `<small>target ${money(w.target_price)}</small>` : '')}</div>`;
+
+  if (status === 'ordered' && receivingId === w.id) return receiveEditorHtml(w, thumb, nameLine);
+
+  const subBits = [set ? `<span class="shop-set">${esc(set)}</span>` : '', ownedNote,
+    status === 'ordered' ? `<span class="shop-source">${w.source ? esc(w.source) : 'Ordered'}</span>` : '',
+    `<span class="shop-want-tag" title="On your want list"><i class="ph-fill ph-heart"></i></span>`].filter(Boolean).join('');
+  const subLine = `<div class="shop-row-sub">${subBits}</div>`;
+
+  if (status === 'wanted') {
+    const stepper = `<div class="shop-qty-stepper" role="group" aria-label="Copies wanted">
+        <button type="button" class="qty-btn" data-action="want-qty-dec" data-id="${w.id}" aria-label="Fewer"><i class="ph ph-minus"></i></button>
+        <span class="shop-qty" title="Copies wanted">${w.quantity}</span>
+        <button type="button" class="qty-btn" data-action="want-qty-inc" data-id="${w.id}" aria-label="More"><i class="ph ph-plus"></i></button>
+      </div>`;
+    const target = `<input type="number" class="shop-target-input" data-id="${w.id}" min="0" step="0.01" value="${w.target_price != null ? w.target_price : ''}" placeholder="target $" aria-label="Target price for ${esc(w.name)}">`;
+    const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="order" data-id="${w.id}"><i class="ph ph-truck"></i> Order</button>
+       <button type="button" class="btn btn-sm btn-ghost" data-action="unwant" data-id="${w.id}" aria-label="Remove from want list"><i class="ph ph-x"></i></button>`;
+    return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}">${nameLine}${subLine}</div>${stepper}<div class="shop-row-price">${priceCell.replace(/^<div class="shop-row-price">|<\/div>$/g, '')}${target}</div><div class="shop-row-actions">${actions}</div></div>`;
+  }
+
+  // ordered, not editing
+  const qtyNote = w.quantity > 1 ? `<span class="shop-need">${w.quantity}×</span>` : '';
+  const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="receive" data-id="${w.id}"><i class="ph ph-package-check"></i> Received</button>
+       <button type="button" class="btn btn-sm btn-ghost" data-action="unorder" data-id="${w.id}" aria-label="Back to want list"><i class="ph ph-arrow-u-up-left"></i></button>`;
+  return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}">${nameLine}${subLine}</div>${priceCell}${qtyNote ? `<span class="shop-need">${w.quantity}×</span>` : ''}<div class="shop-row-actions">${actions}</div></div>`;
+}
+
+// Inline editor for confirming receipt: adjust the printing / finish / quantity that actually
+// arrived, or mark the order failed (a fake) to send it back to the want list.
+function receiveEditorHtml(w, thumb, nameLine) {
+  const isSealed = w.kind === 'sealed';
+  const ps = isSealed ? [] : (cardPrintings.get(w.card_id) || []);
+  const defId = w.printing_id || (w.display_printing && w.display_printing.id) || (ps[0] && ps[0].id) || null;
+  const opts = ps.map((p) => {
+    const price = p.price_normal ?? p.price_foil ?? p.price_etched;
+    const label = `${(p.set_code || '?').toUpperCase()} #${p.collector_number || '?'} · ${p.rarity || ''}${price != null ? ` · ${money(price)}` : ''}`;
+    return `<option value="${p.id}" ${p.id === defId ? 'selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+  const printingField = isSealed ? '' : (ps.length > 1
+    ? `<label class="rcv-field">Printing<select class="rcv-printing">${opts}</select></label>`
+    : `<span class="rcv-static">${esc(((ps[0] && ps[0].set_code) || '').toUpperCase())}${ps[0] ? ` #${esc(ps[0].collector_number || '')}` : ''}</span>`);
+  const finish = (w.display_printing && w.display_printing.finish) || 'nonfoil';
+  const finishField = isSealed ? '' : `<label class="rcv-field">Finish<select class="rcv-finish">
+            <option value="nonfoil"${finish === 'nonfoil' ? ' selected' : ''}>Non-foil</option>
+            <option value="foil"${finish === 'foil' ? ' selected' : ''}>Foil</option>
+            <option value="etched"${finish === 'etched' ? ' selected' : ''}>Etched</option>
+          </select></label>`;
+  return `<div class="shop-row pipeline-row is-editing" data-card="${w.card_id || ''}" data-id="${w.id}">
+      ${thumb}
+      <div class="shop-row-main">
+        ${nameLine}
+        <div class="cd-receive-fields">
+          ${printingField}
+          ${finishField}
+          <label class="rcv-field">Qty<input type="number" class="rcv-qty" min="1" value="${w.quantity}"></label>
+        </div>
+      </div>
+      <div class="shop-row-actions">
+        <button type="button" class="btn btn-sm btn-primary" data-action="receive-confirm" data-id="${w.id}"><i class="ph ph-check"></i> Add</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-action="receive-failed" data-id="${w.id}"><i class="ph ph-x-circle"></i> Failed</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-action="receive-cancel" data-id="${w.id}">Cancel</button>
+      </div>
+    </div>`;
+}
+
+async function bumpQty(id, delta) {
+  const w = wants.getWants().find((x) => x.id === id);
+  if (!w) return;
+  const q = Math.max(1, (w.quantity || 1) + delta);
+  if (q === w.quantity) return;
+  await wants.patch(id, { quantity: q });
+}
+
+async function openReceiveEditor(id, cardId) {
+  if (Number.isFinite(cardId) && !cardPrintings.has(cardId)) {
+    try {
+      const res = await api.getCard(cardId);
+      cardPrintings.set(cardId, (res.card && res.card.printings) || res.printings || []);
+    } catch {
+      cardPrintings.set(cardId, []);
+    }
+  }
+  receivingId = id;
+  render();
+}
+
+async function onPipelineClick(target, action) {
+  const id = target.dataset.id ? Number(target.dataset.id) : null;
+  const row = target.closest('.pipeline-row');
+  const cardId = row ? Number(row.dataset.card) : null;
+  try {
+    if (action === 'detail') {
+      if (Number.isFinite(cardId) && cardId) showCardDetail(cardId);
+      else if (target.dataset.sealed) window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/sealed' } }));
+      return;
+    }
+    if (action === 'want-qty-inc') { await bumpQty(id, 1); return; }
+    if (action === 'want-qty-dec') { await bumpQty(id, -1); return; }
+    if (action === 'order') { await wants.transition(id, 'ordered'); showToast('Marked ordered — it\'s in your incoming pile', 'success'); return; }
+    if (action === 'unorder') { await wants.transition(id, 'wanted'); showToast('Back on your want list', 'success'); return; }
+    if (action === 'unwant') { await wants.remove(id); showToast('Removed from want list', 'success'); return; }
+    if (action === 'receive') { await openReceiveEditor(id, cardId); return; }
+    if (action === 'receive-cancel') { receivingId = null; render(); return; }
+    if (action === 'receive-failed') { receivingId = null; await wants.transition(id, 'failed'); showToast('Marked failed — back on your want list', 'success'); return; }
+    if (action === 'receive-confirm') {
+      const sel = row.querySelector('.rcv-printing');
+      const finish = row.querySelector('.rcv-finish')?.value || 'nonfoil';
+      const qtyEl = row.querySelector('.rcv-qty');
+      const quantity = qtyEl ? (Number(qtyEl.value) || 1) : null;
+      const r = await wants.transition(id, 'received', { printing_id: sel ? Number(sel.value) : null, finish, quantity });
+      receivingId = null;
+      stale = true; // owned count changed; the deck-needs list should refetch next time it shows
+      showToast(`Added ${r.added} to your collection`, 'success');
+      return;
+    }
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
 }
 
 function withoutChecked(groups) {
@@ -414,6 +615,7 @@ function rowHtml(item, deckNames, binder = null) {
           ${item.listedSet ? `<span class="shop-listed" title="Your deck lists the ${esc(item.listedSet.toUpperCase())} printing; this binder has the card too">deck has ${esc(item.listedSet.toUpperCase())}</span>` : ''}
           ${otherBinders(item, binder)}
           ${signalBadge(item)}
+          ${wants.isWanted(item.card_id) ? '<span class="shop-want-tag" title="On your want list"><i class="ph-fill ph-heart"></i></span>' : ''}
           ${ownedNote ? `<span class="shop-owned">${ownedNote}</span>` : ''}
           <span class="shop-decks" title="${esc(decks)}">${esc(decks)}</span>
         </div>
@@ -448,6 +650,7 @@ function onListClick(e) {
   const target = e.target.closest('[data-action]');
   if (!target) return;
   const action = target.dataset.action;
+  if (prefs.tab && prefs.tab !== 'needs') return onPipelineClick(target, action);
   if (action === 'collapse') {
     const section = target.closest('.shop-group');
     const key = section.dataset.group;

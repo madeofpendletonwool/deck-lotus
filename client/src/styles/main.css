@@ -5565,6 +5565,68 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .shop-decks { overflow: hidden; text-overflow: ellipsis; }
 .shop-row-price { display: flex; flex-direction: column; align-items: flex-end; min-width: 56px; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .shop-row-price small { color: var(--text-muted); font-size: 0.6875rem; }
+
+/* Want list / purchase pipeline (Shopping tabs) */
+.shop-tabs { display: flex; gap: 6px; margin: 2px 0 12px; }
+.shop-tab {
+  appearance: none; border: 1px solid var(--border); background: var(--bg-secondary);
+  color: var(--text-muted); padding: 6px 14px; border-radius: 999px; cursor: pointer;
+  font-size: 0.85rem; display: inline-flex; align-items: center; gap: 7px;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.shop-tab:hover { color: var(--text-secondary); }
+.shop-tab.active { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.shop-tab-count { background: rgba(0, 0, 0, 0.18); border-radius: 999px; padding: 0 7px; font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.shop-tab.active .shop-tab-count { background: rgba(255, 255, 255, 0.24); }
+
+/* The pipeline tabs don't use the deck picker, grouping, or price-cap controls */
+#shopping-page.is-pipeline .shop-decks-btn,
+#shopping-page.is-pipeline .shop-seg,
+#shopping-page.is-pipeline .shop-view,
+#shopping-page.is-pipeline .shop-options { display: none; }
+
+.pipeline-row { align-items: center; }
+.shop-row-actions { display: flex; gap: 6px; align-items: center; padding-left: 8px; }
+.shop-source { color: var(--info); }
+.shop-want-tag { color: var(--danger); display: inline-flex; align-items: center; }
+
+/* Want quick-add heart on browse cards, and the card-detail Want button when active */
+.card-item .want-btn {
+  position: absolute; top: 6px; right: 40px; width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  background: rgba(12, 13, 17, 0.82); border: none; border-radius: 50%;
+  color: #fff; font-size: 0.9375rem; cursor: pointer; z-index: 2; transition: opacity 0.1s, background var(--transition);
+}
+.card-item .want-btn:hover { background: rgba(12, 13, 17, 0.95); }
+.card-item .want-btn.wanted { color: var(--danger); }
+@media (hover: none) {
+  .card-item .want-btn { top: auto; bottom: 6px; right: 38px; width: 26px; height: 26px; }
+}
+@media (hover: hover) {
+  .card-item .want-btn:not(.wanted) { opacity: 0; }
+  .card-item:hover .want-btn, .card-item .want-btn:focus-visible { opacity: 1; }
+}
+.cd-want-btn.is-wanted { color: var(--danger); border-color: var(--danger); }
+
+/* Pipeline rows use flex so the extra stepper/editor cells flow cleanly */
+.pipeline-row { display: flex; align-items: center; gap: var(--space-3); }
+.pipeline-row .shop-thumb { flex: 0 0 auto; }
+.pipeline-row .shop-row-main { flex: 1 1 auto; min-width: 0; }
+.pipeline-row .shop-row-price { flex: 0 0 auto; }
+.pipeline-row .shop-row-actions { flex: 0 0 auto; }
+.pipeline-row.is-editing { align-items: flex-start; }
+
+.shop-qty-stepper { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; }
+.shop-qty-stepper .qty-btn { appearance: none; border: 1px solid var(--border); background: var(--bg-secondary); color: var(--text-secondary); width: 24px; height: 24px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; }
+.shop-qty-stepper .qty-btn:hover { border-color: var(--primary); color: var(--primary); }
+.shop-qty { min-width: 20px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.shop-target-input { display: block; width: 76px; margin-top: 3px; text-align: right; font-size: 0.72rem; }
+
+.cd-receive-fields { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.rcv-field { display: inline-flex; flex-direction: column; gap: 2px; font-size: 0.72rem; color: var(--text-muted); }
+.rcv-field select, .rcv-field input { font-size: 0.82rem; padding: 4px 6px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
+.rcv-qty { width: 56px; }
+.rcv-static { align-self: center; font-size: 0.82rem; color: var(--text-secondary); }
 .shop-row.is-checked .shop-row-main,
 .shop-row.is-checked .shop-row-price,
 .shop-row.is-checked .shop-thumb { opacity: 0.45; }

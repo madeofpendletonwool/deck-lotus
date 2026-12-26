@@ -8,6 +8,7 @@
  */
 import { openLendDialog } from './lendDialog.js';
 import api from '../services/api.js';
+import { manaPoolUrl } from '../utils/manaPool.js';
 import { formatMana, showToast, popover } from '../utils/ui.js';
 import { uniquePrintings, sortPrintings, printingMatches, formatPrice } from '../utils/printings.js';
 import { mountCardPrices } from './cardPrices.js';
@@ -282,7 +283,7 @@ function renderPrinting() {
     p.tcgplayer_url && ['TCGplayer', p.tcgplayer_url],
     p.cardkingdom_url && ['Card Kingdom', p.cardkingdom_url],
     p.cardmarket_url && ['Cardmarket', p.cardmarket_url],
-    ['Mana Pool', `https://manapool.com/search?q=${encodeURIComponent(state.card.name)}`],
+    ['Mana Pool', manaPoolUrl(state.card.name, p.set_code, p.collector_number)],
   ].filter(Boolean);
 
   el.innerHTML = `

@@ -1,4 +1,5 @@
 import api from '../services/api.js';
+import { manaPoolUrl } from '../utils/manaPool.js';
 import { showLoading, hideLoading, debounce, formatMana, showToast, hideModal, copyText } from '../utils/ui.js';
 import { showCardDetail } from './cards.js';
 import { setupExportModal, openExportModal } from './exportModal.js';
@@ -1456,7 +1457,7 @@ function renderCardItem(card) {
                 ${card.board_type !== 'maybeboard' ? `<div class="move-submenu-item" data-deck-card-id="${card.deck_card_id}" data-board-type="maybeboard">Maybeboard</div>` : ''}
               </div>
             </div>
-            <a class="card-actions-menu-item" href="https://manapool.com/search?q=${encodeURIComponent(card.name)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
+            <a class="card-actions-menu-item" href="${manaPoolUrl(card.name, card.set_code, card.collector_number)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
               <i class="ph ph-shopping-cart-simple"></i>
               Buy on Mana Pool
             </a>

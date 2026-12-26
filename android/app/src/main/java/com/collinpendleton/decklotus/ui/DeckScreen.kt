@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.deckRefOf
 import androidx.compose.foundation.layout.size
 
 import androidx.compose.material.icons.filled.Edit
@@ -78,6 +79,7 @@ import com.collinpendleton.decklotus.data.DeckState
 import com.collinpendleton.decklotus.data.OwnershipCard
 import com.collinpendleton.decklotus.data.deckListText
 import com.collinpendleton.decklotus.data.deckSections
+import com.collinpendleton.decklotus.data.hasCommander
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -95,6 +97,8 @@ private enum class DeckView(val label: String) {
 fun DeckScreen(route: Route.Deck) {
     val store = appDeps().decks
     val shopping = appDeps().shopping
+    val table = appDeps().table
+    val myName = appDeps().auth.account?.username
     val api = appDeps().api
     val tabs = LocalTabs.current
     val nav = nav
@@ -152,6 +156,17 @@ fun DeckScreen(route: Route.Deck) {
         backdrop = artCrop(previewArt),
         actions = {
                 if (detail != null) {
+                    // Play: the life counter with this deck at your seat; the game logs to it
+                    if (noun == "deck") {
+                        Row(
+                            Modifier.padding(end = 4.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Lotus.gold)
+                                .clickable { table.playDeck(deckRefOf(detail), myName) }.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TableIcon(TI.Play, null, Lotus.onGold, Modifier.size(16.dp))
+                            Text("Play", color = Lotus.onGold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 5.dp))
+                        }
+                    }
                     IconButton(onClick = { nav.push(Route.AddCards(route.id, name)) }) { Icon(Icons.Default.Add, "Add cards", tint = Lotus.text) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }

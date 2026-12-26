@@ -1,10 +1,19 @@
 import { verifyToken } from '../utils/jwt.js';
 import { validateApiKey } from '../services/authService.js';
+import { authenticateMcpRequest } from '../services/mcpService.js';
 
 /**
- * Authentication middleware - supports JWT and API key
+ * Authentication middleware - supports JWT, API key and the MCP sidecar
  */
 export function authenticate(req, res, next) {
+  // The MCP sidecar: internal secret plus the user's MCP token (see services/mcpService.js)
+  const mcp = authenticateMcpRequest(req);
+  if (mcp) {
+    if (mcp.error) return res.status(mcp.error.status).json({ error: mcp.error.message });
+    req.user = mcp.user;
+    return next();
+  }
+
   // Check for JWT token in Authorization header
   const authHeader = req.headers.authorization;
 
@@ -52,6 +61,12 @@ export function authenticate(req, res, next) {
  * Optional authentication - doesn't fail if no auth provided
  */
 export function optionalAuthenticate(req, res, next) {
+  const mcp = authenticateMcpRequest(req);
+  if (mcp) {
+    if (mcp.user) req.user = mcp.user;
+    return next();
+  }
+
   const authHeader = req.headers.authorization;
 
   if (authHeader && authHeader.startsWith('Bearer ')) {

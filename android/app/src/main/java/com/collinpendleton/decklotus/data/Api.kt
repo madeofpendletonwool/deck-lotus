@@ -546,10 +546,11 @@ class Api(private val auth: AuthStore) {
     suspend fun ownership(cardId: Int): CardOwnership = call(get("/api/cards/$cardId/ownership-usage"))
 
     /** Cards by name, best matches first; the server wants at least 2 characters. */
-    suspend fun searchCards(query: String, limit: Int = 30): List<CardSearchHit> {
+    suspend fun searchCards(query: String, limit: Int = 30, type: String? = null): List<CardSearchHit> {
         val u = url(server(), "/api/cards/search").toHttpUrlOrNull()!!.newBuilder()
             .addQueryParameter("q", query.trim())
             .addQueryParameter("limit", limit.toString())
+            .apply { if (type != null) addQueryParameter("type", type) }
             .build()
         return call<CardSearchResponse>(Request.Builder().url(u).get().build()).cards
     }
@@ -695,6 +696,43 @@ class Api(private val auth: AuthStore) {
 
     /** Adds copies to the collection, each in the printing given. */
     suspend fun bulkAdd(items: List<BulkAddItem>): BulkAddResult = call(post("/api/inventory/bulk-add", BulkAddBody(items)))
+
+    // ---- Play log ----
+
+    suspend fun logGame(deckId: Int, game: GameRequest): LoggedGame = call<LoggedGameResponse>(post("/api/decks/$deckId/games", game)).game
+
+    /** The same, with the body as JSON (a queued game is sent exactly as it was saved). */
+    suspend fun logGame(deckId: Int, game: kotlinx.serialization.json.JsonObject): LoggedGame = call<LoggedGameResponse>(post("/api/decks/$deckId/games", game)).game
+
+    /** The deck's games, newest first. */
+    suspend fun deckGames(deckId: Int): List<LoggedGame> = call<DeckGames>(get("/api/decks/$deckId/games")).games
+
+    /** Changes a logged game; only the fields given change. */
+    suspend fun updateGame(deckId: Int, gameId: Int, fields: JsonObject): LoggedGame =
+        call<LoggedGameResponse>(put("/api/decks/$deckId/games/$gameId", fields)).game
+
+    suspend fun deleteGame(deckId: Int, gameId: Int) {
+        call<JsonObject>(delete("/api/decks/$deckId/games/$gameId"))
+    }
+
+    /** Every game logged and every deck, for records against opponents and the last deck played. */
+    suspend fun playHistory(): PlayHistory = call(get("/api/play/games"))
+
+    /** The most played commanders (by EDHREC rank), with art, for the life counter's picker. */
+    suspend fun popularCommanders(limit: Int = 24): List<PopularCommander> =
+        call<PopularCommanders>(get("/api/cards/commanders/popular?limit=$limit")).cards
+
+    /** The plane deck ("planes": planes and phenomena) or scheme deck ("schemes") for Planechase and Archenemy. */
+    suspend fun variantCards(kind: String): List<VariantCard> = call<VariantCards>(get("/api/cards/variant/$kind")).cards
+
+    /** Opponent names ([kind] "name") or decks and commanders ("deck") matching [query]. */
+    suspend fun playSuggestions(query: String, kind: String): List<PlaySuggestion> {
+        val u = url(server(), "/api/play/suggest").toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("q", query.trim())
+            .addQueryParameter("kind", kind)
+            .build()
+        return call<PlaySuggestions>(Request.Builder().url(u).get().build()).suggestions
+    }
 
     companion object {
         private const val USER_AGENT = "DeckLotus-Android"

@@ -136,6 +136,24 @@ class ApiClient {
     return this.request(`/auth/api-keys/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
   }
 
+  // MCP server (Settings → MCP server)
+  async getMcpSettings() {
+    return this.request('/mcp/settings');
+  }
+
+  /** { token?, scope, previewWrites? }: a token replaces the saved one; without one only the scope (and preview setting) change. */
+  async saveMcpSettings(settings) {
+    return this.request('/mcp/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  async deleteMcpToken() {
+    return this.request('/mcp/settings', { method: 'DELETE' });
+  }
+
+  async generateMcpToken() {
+    return this.request('/mcp/settings/generate', { method: 'POST' });
+  }
+
   // Card methods
   /** Planechase planes or Archenemy schemes: kind 'planes' | 'schemes'. */
   async getCommanderArt(names) {
@@ -443,10 +461,10 @@ class ApiClient {
     return this.request(`/decks/${deckId}/price`);
   }
 
-  async importDeck(name, format, deckList) {
+  async importDeck(name, format, deckList, { ownershipMode } = {}) {
     return this.request('/decks/import', {
       method: 'POST',
-      body: JSON.stringify({ name, format, deckList }),
+      body: JSON.stringify({ name, format, deckList, ...(ownershipMode ? { ownershipMode } : {}) }),
     });
   }
 
@@ -808,6 +826,21 @@ class ApiClient {
 
   async importDeckSource(source, { name, format } = {}) {
     return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
+  }
+
+  async getCommanderPrecons({ refresh = false } = {}) {
+    return this.request(`/import/precons${refresh ? '?refresh=1' : ''}`);
+  }
+
+  async resolveCommanderPrecon(file) {
+    return this.request('/import/precons/resolve', { method: 'POST', body: JSON.stringify({ file }) });
+  }
+
+  async importCommanderPrecon(file, { name, format, ownershipMode } = {}) {
+    return this.request('/import/precons/import', {
+      method: 'POST',
+      body: JSON.stringify({ file, name, format, ...(ownershipMode ? { ownershipMode } : {}) }),
+    });
   }
 
   // ---- Deck history and play logs ----

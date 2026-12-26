@@ -651,5 +651,6 @@ function renderOptimizerResults(result, el) {
       ${totals.buyer_fee_cents ? `<tr><th>Buyer fee</th><td>${fmt(totals.buyer_fee_cents)}</td></tr>` : ''}
       <tr class="shop-opt-sum"><th>Total</th><td>${fmt(totals.total_cents)}</td></tr>
     </table>` : ''}
-    <p class="muted">${plural(cart.length, 'listing')} picked. Review and check out on Mana Pool.</p>`;
+    <p class="muted">${plural(cart.length, 'listing')} picked. Review and check out on Mana Pool.</p>
+    ${result.unmatched?.length ? `<p class="muted">Left out, no card data: ${esc(result.unmatched.join(', '))}</p>` : ''}`;
 }

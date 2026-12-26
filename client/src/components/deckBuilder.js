@@ -3081,6 +3081,7 @@ function renderOptimizerResults(result, el) {
     <div style="font-size:0.8rem;color:var(--text-secondary);text-align:center;">
       ${cart.length} item${cart.length !== 1 ? 's' : ''} selected — click "Complete on Mana Pool" to review and checkout.
     </div>
+    ${result.unmatched?.length ? `<div style="font-size:0.8rem;color:var(--text-secondary);text-align:center;">Left out, no card data: ${escapeHtml(result.unmatched.join(', '))}</div>` : ''}
   `;
 }
 

@@ -143,7 +143,7 @@ export function describeEvent(type, data = {}) {
     case 'deck.updated':
       return { title: `Deck changed: ${d.deck_name}`, message: `${d.deck_name}: +${d.added ?? 0} / -${d.removed ?? 0} cards.`, tags: ['memo'], color: COLORS.info, priority: 2, fields: [] };
     case 'game.logged':
-      return { title: `Game logged: ${d.deck_name}`, message: `${d.deck_name} ${d.result || 'played'}${d.opponent ? ` vs ${d.opponent}` : ''}.`, tags: ['crossed_swords'], color: COLORS.info, priority: 2, fields: [] };
+      return { title: `Game logged: ${d.deck_name}`, message: `${d.deck_name} ${d.result || 'played'}${d.opponent ? ` vs ${d.opponent}` : ''}${d.source === 'phase' ? ' in Phase' : ''}.`, tags: ['crossed_swords'], color: COLORS.info, priority: 2, fields: [] };
     case 'newcards.fit_decks': {
       const n = Array.isArray(d.matches) ? d.matches.length : 0;
       return { title: `New cards for ${n} deck${n === 1 ? '' : 's'}`, message: `${d.set_code || 'A new set'} has cards that fit your decks.`, tags: ['sparkles'], color: COLORS.good, priority: 3, fields: [] };

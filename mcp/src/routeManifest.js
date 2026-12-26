@@ -20,6 +20,7 @@ export const EXCLUDED_PREFIXES = [
   { prefix: '/api/auth/', reason: 'Accounts, sign-in and API keys stay in the app.' },
   { prefix: '/api/mcp/', reason: 'The MCP token is managed in the app; the internal routes are for the sidecar itself.' },
   { prefix: '/api/price-history/admin/', reason: 'Admin only.' },
+  { prefix: '/api/phase/', reason: 'Phase is set up and played from the app, and its links are private.' },
 ];
 
 const R = 'read';
@@ -34,6 +35,9 @@ export const ROUTES = [
   ['GET /api/cards/random', R, 'Random cards. ?count='],
   ['GET /api/cards/stats', R, 'How many cards, printings and sets the database holds.'],
   ['GET /api/cards/subtypes', R, 'Every creature/land/etc. subtype, for searching.'],
+  ['GET /api/cards/commanders/popular', R, 'The most played commanders. ?limit= (max 36)'],
+  ['POST /api/cards/commander-art', R, 'Colors and art for commanders by name. { names: [] } (up to 40)'],
+  ['GET /api/cards/variant/:kind', R, 'Every Planechase plane or Archenemy scheme. kind = planes|schemes'],
   ['GET /api/cards/:id', R, 'A card with oracle text, every printing and its prices.'],
   ['GET /api/cards/:id/printings', R, 'Every printing of a card.'],
   ['POST /api/cards/resolve', R, 'Card data and prices for names or a pasted list. { names: [] } or { text }.'],
@@ -105,6 +109,7 @@ export const ROUTES = [
   ['PUT /api/decks/:id/versions/:versionId', F, 'Rename a version.'],
   ['POST /api/decks/:id/versions/:versionId/restore', F, 'Restore the deck to a version (the current list is saved first).'],
   ['GET /api/decks/:id/games', R, 'Games logged with a deck.'],
+  ['GET /api/decks/:id/games/:gameId', R, 'One logged game with its details.'],
   ['POST /api/decks/:id/games', F, 'Log a game.'],
   ['PUT /api/decks/:id/games/:gameId', F, 'Change a logged game.'],
   ['DELETE /api/decks/:id/games/:gameId', F, 'Delete a logged game.'],
@@ -200,6 +205,9 @@ export const ROUTES = [
   ['POST /api/import/collection/jobs/:id/commit', F, 'Write a previewed import. { mode: merge|replace, picks, exclude }. replace swaps out the whole collection.'],
   ['POST /api/import/deck/resolve', R, 'Read a deck from a URL (Archidekt, Moxfield, MTGGoldfish, TappedOut) or text without saving. { source }'],
   ['POST /api/import/deck', F, 'Create a deck from a URL or text. { source, name?, format? }'],
+  ['GET /api/import/precons', R, 'Every official Commander precon, with the file name the other precon routes take.'],
+  ['POST /api/import/precons/resolve', R, 'Read a Commander precon decklist without saving. { file }'],
+  ['POST /api/import/precons/import', F, 'Create a deck from a Commander precon. { file, name?, format?, ownershipMode: default (claim free copies)|owned (add the cards to your collection)|proxy }'],
 
   // ── Deck intelligence, health and brackets ──
   ['GET /api/intel/features', R, 'Which deck intelligence features are on.'],

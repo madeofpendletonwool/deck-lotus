@@ -190,7 +190,26 @@ export function deckPlayStats(games, versions = []) {
     length: gameLength(list),
     matches: matchRecord(list),
     fromCounter: list.filter((g) => g.source === 'counter').length,
+    byDigital: groupBy(list, (g) => digitalOpponent(g) || null),
   };
+}
+
+/** Whether a game was played in a digital client rather than with cards. */
+export const isDigital = (g) => g.source === 'phase';
+
+export const GAME_KINDS = ['paper', 'digital', 'all'];
+
+/** The games of one kind. Paper is what a record means unless somebody asks for more. */
+export function gamesOfKind(games, kind = 'paper') {
+  const list = games || [];
+  if (kind === 'all') return list;
+  return list.filter((g) => isDigital(g) === (kind === 'digital'));
+}
+
+/** Who sat across the table in a digital game: "AI", "AI, Hard" or "Online"; '' when not known or on paper. */
+export function digitalOpponent(g) {
+  if (!isDigital(g) || g.vs_ai == null) return '';
+  return g.vs_ai ? ['AI', g.ai_difficulty].filter(Boolean).join(', ') : 'Online';
 }
 
 /**

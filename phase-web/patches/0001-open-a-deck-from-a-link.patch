@@ -1,0 +1,928 @@
+feat(client): open a deck from a link
+
+`?deckUrl=<url>` on any page fetches a deck in the feed format, saves it (or updates the copy an
+earlier visit saved), selects it and opens game setup. The player is asked once per site, and a deck
+that only shares the name, or was edited here since, is never overwritten silently.
+
+diff --git a/client/src/App.tsx b/client/src/App.tsx
+index c86d018..225b422 100644
+--- a/client/src/App.tsx
++++ b/client/src/App.tsx
+@@ -11,6 +11,7 @@ import { HostControlTile } from "./components/chrome/HostControlTile";
+ import { EngineLostModal } from "./components/modal/EngineLostModal";
+ import { NonFatalPanicToast } from "./components/modal/NonFatalPanicToast";
+ import { StuckDecisionToast } from "./components/modal/StuckDecisionToast";
++import { DeckLinkGate } from "./components/menu/DeckLinkGate";
+ import { SplashScreen } from "./components/splash/SplashScreen";
+ import { useFeedInitialization } from "./hooks/useFeedInitialization";
+ import { useDesktopDeepLinks } from "./hooks/useDesktopDeepLinks";
+@@ -134,6 +135,7 @@ function AppContent() {
+         <SplashScreen progress={progress} onComplete={handleSplashComplete} label={loadLabel} />
+       )}
+       <ErrorBoundary>
++      <DeckLinkGate>
+       <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-gray-500 border-t-white" /></div>}>
+         <Routes>
+           {/* Modern app shell (rail + tab bar + single scene) wraps every
+@@ -159,6 +161,7 @@ function AppContent() {
+           <Route path="/open-desktop" element={<OpenDesktopPage />} />
+         </Routes>
+       </Suspense>
++      </DeckLinkGate>
+       </ErrorBoundary>
+       <HostControlTile />
+       <AppToast />
+diff --git a/client/src/components/menu/DeckLinkGate.tsx b/client/src/components/menu/DeckLinkGate.tsx
+new file mode 100644
+index 0000000..f897448
+--- /dev/null
++++ b/client/src/components/menu/DeckLinkGate.tsx
+@@ -0,0 +1,113 @@
++import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
++import { useTranslation } from "react-i18next";
++import { useLocation, useNavigate } from "react-router";
++
++import {
++  DECK_LINK_PARAM,
++  DeckLinkError,
++  fetchLinkedDeck,
++  importLinkedDeck,
++  isTrustedDeckOrigin,
++  parseDeckLink,
++  selectDeckForSetup,
++  trustDeckOrigin,
++  type DeckLink,
++  type DeckLinkImport,
++} from "../../services/deckLink";
++import { useAppNotificationStore } from "../../stores/appToastStore";
++import type { FeedDeck } from "../../types/feed";
++import { ConfirmDialog } from "../ui/ConfirmDialog";
++
++type LinkPrompt =
++  | { type: "Origin"; link: DeckLink }
++  | { type: "Edited"; link: DeckLink; deck: FeedDeck; found: Extract<DeckLinkImport, { type: "Edited" }> };
++
++/**
++ * Handles `?deckUrl=` arrivals on any page: asks before importing from a site for the first time, saves
++ * or updates the deck, selects it and opens game setup. The page that carried the link is not rendered,
++ * so it cannot act on a half-finished arrival, and the link is cleared from the address at once, so a
++ * reload does not import again.
++ */
++export function DeckLinkGate({ children }: { children: ReactNode }) {
++  const { t } = useTranslation("menu");
++  const { search } = useLocation();
++  const navigate = useNavigate();
++  const [prompt, setPrompt] = useState<LinkPrompt | null>(null);
++  const importing = useRef<AbortController | null>(null);
++  const arriving = new URLSearchParams(search).has(DECK_LINK_PARAM);
++
++  const fail = useCallback((error: unknown) => {
++    const reason = error instanceof DeckLinkError ? error.reason : "notSaved";
++    if (reason === "notSaved") console.error("[deckLink] could not save the linked deck:", error);
++    useAppNotificationStore.getState().showNotification({
++      title: t("deckLink.failedTitle"),
++      description: t(`deckLink.${reason}`),
++    });
++  }, [t]);
++
++  const openSetup = useCallback(({ name, format }: DeckLinkImport) => {
++    navigate(selectDeckForSetup(name, format));
++  }, [navigate]);
++
++  const importLink = useCallback(async (link: DeckLink) => {
++    importing.current?.abort();
++    const attempt = new AbortController();
++    importing.current = attempt;
++    try {
++      const deck = await fetchLinkedDeck(link, attempt.signal);
++      const result = await importLinkedDeck(link, deck);
++      if (attempt.signal.aborted) return;
++      if (result.type === "Edited") setPrompt({ type: "Edited", link, deck, found: result });
++      else openSetup(result);
++    } catch (error) {
++      if (!attempt.signal.aborted) fail(error);
++    }
++  }, [fail, openSetup]);
++
++  useEffect(() => {
++    if (!arriving) return;
++    const link = parseDeckLink(search);
++    navigate("/", { replace: true });
++    if (!link) fail(new DeckLinkError("invalid"));
++    else if (isTrustedDeckOrigin(link.origin)) void importLink(link);
++    else setPrompt({ type: "Origin", link });
++  }, [arriving, search, navigate, fail, importLink]);
++
++  useEffect(() => () => importing.current?.abort(), []);
++
++  const accept = () => {
++    if (!prompt) return;
++    setPrompt(null);
++    if (prompt.type === "Origin") {
++      trustDeckOrigin(prompt.link.origin);
++      void importLink(prompt.link);
++    } else {
++      importLinkedDeck(prompt.link, prompt.deck, { replaceEdits: true }).then(openSetup, fail);
++    }
++  };
++  const keepEdits = () => {
++    if (prompt?.type !== "Edited") return;
++    setPrompt(null);
++    openSetup(prompt.found);
++  };
++
++  const edited = prompt?.type === "Edited" ? prompt : null;
++  return (
++    <>
++      {arriving ? null : children}
++      <ConfirmDialog
++        open={prompt !== null}
++        tone={edited ? "danger" : "primary"}
++        title={edited ? t("deckLink.editedTitle") : t("deckLink.originTitle")}
++        message={edited
++          ? t("deckLink.editedMessage", { name: edited.found.name })
++          : t("deckLink.originMessage", { origin: prompt?.link.origin ?? "" })}
++        confirmLabel={edited ? t("deckLink.replace") : t("deckLink.import")}
++        secondaryConfirmLabel={edited ? t("deckLink.keepMine") : undefined}
++        onSecondaryConfirm={edited ? keepEdits : undefined}
++        onConfirm={accept}
++        onCancel={() => setPrompt(null)}
++      />
++    </>
++  );
++}
+diff --git a/client/src/components/menu/__tests__/DeckLinkGate.test.tsx b/client/src/components/menu/__tests__/DeckLinkGate.test.tsx
+new file mode 100644
+index 0000000..229c4d7
+--- /dev/null
++++ b/client/src/components/menu/__tests__/DeckLinkGate.test.tsx
+@@ -0,0 +1,78 @@
++import { cleanup, render, screen, waitFor } from "@testing-library/react";
++import userEvent from "@testing-library/user-event";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { MemoryRouter, useLocation } from "react-router";
++
++import { ACTIVE_DECK_KEY, listSavedDeckNames, loadSavedDeck, writeSavedDeckData } from "../../../constants/storage";
++import { useAppNotificationStore } from "../../../stores/appToastStore";
++import { resetSavedDeckLibraryForTests, testSavedDeckTxn } from "../../../test/helpers/webLocks";
++import { DeckLinkGate } from "../DeckLinkGate";
++
++const DECK = { id: "7", name: "Burn", format: "modern", colors: ["R"], main: [{ count: 4, name: "Shock" }], sideboard: [] };
++const visited: string[] = [];
++
++function Page() {
++  const { pathname, search, hash } = useLocation();
++  visited.push(pathname + search + hash);
++  return <p>page {pathname + search}</p>;
++}
++
++const arrive = (url = "https://decks.example/d/7") => render(
++  <MemoryRouter initialEntries={[`/my-decks?deckUrl=${encodeURIComponent(url)}#import=4%20Shock`]}>
++    <DeckLinkGate><Page /></DeckLinkGate>
++  </MemoryRouter>,
++);
++
++beforeEach(async () => {
++  await resetSavedDeckLibraryForTests();
++  visited.length = 0;
++  useAppNotificationStore.getState().clearNotification();
++  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(DECK))));
++});
++afterEach(() => {
++  cleanup();
++  vi.unstubAllGlobals();
++});
++
++describe("DeckLinkGate", () => {
++  it("asks once per site, then imports, selects and opens setup", async () => {
++    arrive();
++    expect(await screen.findByText(/https:\/\/decks\.example/)).toBeInTheDocument();
++    expect(fetch).not.toHaveBeenCalled();
++    await userEvent.click(screen.getByRole("button", { name: "Import" }));
++    await screen.findByText("page /setup?format=Modern");
++    expect(localStorage.getItem(ACTIVE_DECK_KEY)).toBe("Burn");
++    // The page the link named never ran, so its own `#import=` handling did not either.
++    expect(visited.some((path) => path.includes("deckUrl") || path.includes("#import"))).toBe(false);
++
++    cleanup();
++    arrive();
++    await screen.findByText("page /setup?format=Modern");
++    expect(listSavedDeckNames()).toEqual(["Burn"]);
++  });
++
++  it("imports nothing when declined", async () => {
++    arrive();
++    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
++    expect(fetch).not.toHaveBeenCalled();
++    expect(listSavedDeckNames()).toEqual([]);
++    expect(screen.getByText("page /")).toBeInTheDocument();
++  });
++
++  it("offers to keep edits made here", async () => {
++    arrive();
++    await userEvent.click(await screen.findByRole("button", { name: "Import" }));
++    await screen.findByText("page /setup?format=Modern");
++    writeSavedDeckData(testSavedDeckTxn, "Burn", JSON.stringify({ main: [{ count: 1, name: "Shock" }], sideboard: [] }));
++    cleanup();
++    arrive();
++    await userEvent.click(await screen.findByRole("button", { name: "Keep mine" }));
++    await screen.findByText("page /setup?format=Modern");
++    expect(loadSavedDeck("Burn")?.main[0].count).toBe(1);
++  });
++
++  it("reports a link that leads nowhere", async () => {
++    arrive("ftp://decks.example/d/7");
++    await waitFor(() => expect(useAppNotificationStore.getState().notification?.title).toBe("Couldn't import the deck"));
++  });
++});
+diff --git a/client/src/constants/storage.ts b/client/src/constants/storage.ts
+index 09d814b..77c3ab1 100644
+--- a/client/src/constants/storage.ts
++++ b/client/src/constants/storage.ts
+@@ -175,6 +175,14 @@ export interface DeckMeta {
+   starred?: boolean;
+   /** The draft-autosave slot that owns this deck. */
+   autosaveSlot?: DraftAutosaveSlot;
++  /** Set on a deck imported from a `?deckUrl=` link. */
++  link?: DeckLinkRecord;
++}
++
++/** Where a linked deck came from, and its list as imported. See `services/deckLink.ts`. */
++export interface DeckLinkRecord {
++  source: string;
++  checksum: string;
+ }
+ 
+ /** A user-created folder for organizing saved decks. Folders are flat
+@@ -247,6 +255,13 @@ export function setDeckSleeve(txn: SavedDeckTxn, deckName: string, sleeve: DeckS
+   notifyDecksChanged();
+ }
+ 
++/** Record the link a deck was imported from. */
++export function setDeckLinkRecord(txn: SavedDeckTxn, deckName: string, link: DeckLinkRecord): void {
++  const store = loadMetadataStore();
++  store[deckName] = { ...(store[deckName] ?? { addedAt: Date.now() }), link };
++  saveMetadataStore(txn, store);
++}
++
+ /** Update the lastPlayedAt timestamp for a deck. Call when starting a game. */
+ export function touchDeckPlayed(txn: SavedDeckTxn, deckName: string): void {
+   if (isRandomDeckSelection(deckName)) return;
+diff --git a/client/src/i18n/locales/de/menu.json b/client/src/i18n/locales/de/menu.json
+index 6770733..be0e17c 100644
+--- a/client/src/i18n/locales/de/menu.json
++++ b/client/src/i18n/locales/de/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "Stapel",
+     "default": "Standardstapel"
++  },
++  "deckLink": {
++    "originTitle": "Dieses Deck importieren?",
++    "originMessage": "Dieser Link bringt ein Deck von {{origin}} mit. Für diese Seite wirst du nur einmal gefragt.",
++    "import": "Importieren",
++    "editedTitle": "Deine Änderungen ersetzen?",
++    "editedMessage": "Du hast „{{name}}“ hier seit dem letzten Import geändert. Die Version aus dem Link verwenden oder deine behalten?",
++    "replace": "Version aus dem Link",
++    "keepMine": "Meine behalten",
++    "failedTitle": "Das Deck konnte nicht importiert werden",
++    "offline": "Du bist offline. Öffne den Link erneut, sobald du verbunden bist.",
++    "unavailable": "Die Seite hat das Deck nicht gesendet. Prüfe, ob sie läuft, und versuche es erneut.",
++    "invalid": "Der Link führt zu keinem lesbaren Deck.",
++    "notSaved": "Das Deck konnte nicht gespeichert werden. Versuche es erneut."
+   }
+ }
+diff --git a/client/src/i18n/locales/en/menu.json b/client/src/i18n/locales/en/menu.json
+index 4fd3141..53d5015 100644
+--- a/client/src/i18n/locales/en/menu.json
++++ b/client/src/i18n/locales/en/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "Pile",
+     "default": "Default pile"
++  },
++  "deckLink": {
++    "originTitle": "Import this deck?",
++    "originMessage": "This link brings a deck from {{origin}}. You'll only be asked once for this site.",
++    "import": "Import",
++    "editedTitle": "Replace your changes?",
++    "editedMessage": "You changed “{{name}}” here since it was last imported. Use the version from the link, or keep yours?",
++    "replace": "Use the link's version",
++    "keepMine": "Keep mine",
++    "failedTitle": "Couldn't import the deck",
++    "offline": "You're offline. Open the link again when you're connected.",
++    "unavailable": "The site didn't send the deck. Check that it's running and try again.",
++    "invalid": "The link doesn't lead to a deck this app can read.",
++    "notSaved": "The deck couldn't be saved. Try again."
+   }
+ }
+diff --git a/client/src/i18n/locales/es/menu.json b/client/src/i18n/locales/es/menu.json
+index e798449..807d087 100644
+--- a/client/src/i18n/locales/es/menu.json
++++ b/client/src/i18n/locales/es/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "Pila",
+     "default": "Pila predeterminada"
++  },
++  "deckLink": {
++    "originTitle": "¿Importar este mazo?",
++    "originMessage": "Este enlace trae un mazo de {{origin}}. Solo se te preguntará una vez para este sitio.",
++    "import": "Importar",
++    "editedTitle": "¿Reemplazar tus cambios?",
++    "editedMessage": "Has cambiado «{{name}}» aquí desde la última importación. ¿Usar la versión del enlace o conservar la tuya?",
++    "replace": "Usar la del enlace",
++    "keepMine": "Conservar la mía",
++    "failedTitle": "No se pudo importar el mazo",
++    "offline": "Estás sin conexión. Vuelve a abrir el enlace cuando te conectes.",
++    "unavailable": "El sitio no envió el mazo. Comprueba que funciona e inténtalo de nuevo.",
++    "invalid": "El enlace no lleva a un mazo que se pueda leer.",
++    "notSaved": "No se pudo guardar el mazo. Inténtalo de nuevo."
+   }
+ }
+diff --git a/client/src/i18n/locales/fr/menu.json b/client/src/i18n/locales/fr/menu.json
+index ccbe162..2d94b07 100644
+--- a/client/src/i18n/locales/fr/menu.json
++++ b/client/src/i18n/locales/fr/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "Pile",
+     "default": "Pile par défaut"
++  },
++  "deckLink": {
++    "originTitle": "Importer ce deck ?",
++    "originMessage": "Ce lien apporte un deck depuis {{origin}}. La question ne sera posée qu'une fois pour ce site.",
++    "import": "Importer",
++    "editedTitle": "Remplacer vos modifications ?",
++    "editedMessage": "Vous avez modifié « {{name}} » ici depuis le dernier import. Utiliser la version du lien ou garder la vôtre ?",
++    "replace": "Version du lien",
++    "keepMine": "Garder la mienne",
++    "failedTitle": "Impossible d'importer le deck",
++    "offline": "Vous êtes hors ligne. Rouvrez le lien une fois connecté.",
++    "unavailable": "Le site n'a pas envoyé le deck. Vérifiez qu'il fonctionne et réessayez.",
++    "invalid": "Le lien ne mène pas à un deck lisible.",
++    "notSaved": "Le deck n'a pas pu être enregistré. Réessayez."
+   }
+ }
+diff --git a/client/src/i18n/locales/it/menu.json b/client/src/i18n/locales/it/menu.json
+index d3de9ce..7471368 100644
+--- a/client/src/i18n/locales/it/menu.json
++++ b/client/src/i18n/locales/it/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "Mazzo",
+     "default": "Mazzo predefinito"
++  },
++  "deckLink": {
++    "originTitle": "Importare questo mazzo?",
++    "originMessage": "Questo link porta un mazzo da {{origin}}. Per questo sito ti verrà chiesto una sola volta.",
++    "import": "Importa",
++    "editedTitle": "Sostituire le tue modifiche?",
++    "editedMessage": "Hai modificato “{{name}}” qui dall'ultima importazione. Usare la versione del link o tenere la tua?",
++    "replace": "Usa quella del link",
++    "keepMine": "Tieni la mia",
++    "failedTitle": "Impossibile importare il mazzo",
++    "offline": "Sei offline. Riapri il link quando sei connesso.",
++    "unavailable": "Il sito non ha inviato il mazzo. Controlla che sia attivo e riprova.",
++    "invalid": "Il link non porta a un mazzo leggibile.",
++    "notSaved": "Impossibile salvare il mazzo. Riprova."
+   }
+ }
+diff --git a/client/src/i18n/locales/ja/menu.json b/client/src/i18n/locales/ja/menu.json
+index 307cd74..15eaf82 100644
+--- a/client/src/i18n/locales/ja/menu.json
++++ b/client/src/i18n/locales/ja/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "山札",
+     "default": "デフォルトの山札"
++  },
++  "deckLink": {
++    "originTitle": "このデッキをインポートしますか？",
++    "originMessage": "このリンクは {{origin}} のデッキです。このサイトについて確認するのは一度だけです。",
++    "import": "インポート",
++    "editedTitle": "変更を置き換えますか？",
++    "editedMessage": "前回のインポート後、ここで「{{name}}」を変更しています。リンクのバージョンを使いますか、それとも自分のものを残しますか？",
++    "replace": "リンクの内容を使う",
++    "keepMine": "自分のものを残す",
++    "failedTitle": "デッキをインポートできませんでした",
++    "offline": "オフラインです。接続してからもう一度リンクを開いてください。",
++    "unavailable": "サイトからデッキを取得できませんでした。稼働しているか確認して、もう一度お試しください。",
++    "invalid": "リンク先は読み込めるデッキではありません。",
++    "notSaved": "デッキを保存できませんでした。もう一度お試しください。"
+   }
+ }
+diff --git a/client/src/i18n/locales/pl/menu.json b/client/src/i18n/locales/pl/menu.json
+index cf45095..7aabaa4 100644
+--- a/client/src/i18n/locales/pl/menu.json
++++ b/client/src/i18n/locales/pl/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "Stos",
+     "default": "Domyślny stos"
++  },
++  "deckLink": {
++    "originTitle": "Zaimportować tę talię?",
++    "originMessage": "Ten link zawiera talię z {{origin}}. Dla tej strony zapytamy tylko raz.",
++    "import": "Importuj",
++    "editedTitle": "Zastąpić twoje zmiany?",
++    "editedMessage": "Talia „{{name}}” została tu zmieniona od ostatniego importu. Użyć wersji z linku czy zachować swoją?",
++    "replace": "Użyj wersji z linku",
++    "keepMine": "Zachowaj moją",
++    "failedTitle": "Nie udało się zaimportować talii",
++    "offline": "Jesteś offline. Otwórz link ponownie po połączeniu.",
++    "unavailable": "Strona nie przesłała talii. Sprawdź, czy działa, i spróbuj ponownie.",
++    "invalid": "Link nie prowadzi do talii, którą można odczytać.",
++    "notSaved": "Nie udało się zapisać talii. Spróbuj ponownie."
+   }
+ }
+diff --git a/client/src/i18n/locales/pt/menu.json b/client/src/i18n/locales/pt/menu.json
+index 368ba19..8327c6b 100644
+--- a/client/src/i18n/locales/pt/menu.json
++++ b/client/src/i18n/locales/pt/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "Pilha",
+     "default": "Pilha padrão"
++  },
++  "deckLink": {
++    "originTitle": "Importar este deck?",
++    "originMessage": "Este link traz um deck de {{origin}}. Você só será perguntado uma vez sobre este site.",
++    "import": "Importar",
++    "editedTitle": "Substituir suas alterações?",
++    "editedMessage": "Você alterou “{{name}}” aqui desde a última importação. Usar a versão do link ou manter a sua?",
++    "replace": "Usar a do link",
++    "keepMine": "Manter a minha",
++    "failedTitle": "Não foi possível importar o deck",
++    "offline": "Você está offline. Abra o link novamente quando estiver conectado.",
++    "unavailable": "O site não enviou o deck. Verifique se ele está funcionando e tente novamente.",
++    "invalid": "O link não leva a um deck que possa ser lido.",
++    "notSaved": "Não foi possível salvar o deck. Tente novamente."
+   }
+ }
+diff --git a/client/src/i18n/locales/zh/menu.json b/client/src/i18n/locales/zh/menu.json
+index 470eb87..8265788 100644
+--- a/client/src/i18n/locales/zh/menu.json
++++ b/client/src/i18n/locales/zh/menu.json
+@@ -388,5 +388,19 @@
+   "pileSource": {
+     "label": "牌堆",
+     "default": "默认牌堆"
++  },
++  "deckLink": {
++    "originTitle": "导入此套牌？",
++    "originMessage": "此链接包含来自 {{origin}} 的套牌。对该网站只会询问一次。",
++    "import": "导入",
++    "editedTitle": "替换你的修改？",
++    "editedMessage": "自上次导入后，你在此处修改过“{{name}}”。使用链接中的版本，还是保留你的版本？",
++    "replace": "使用链接版本",
++    "keepMine": "保留我的版本",
++    "failedTitle": "无法导入套牌",
++    "offline": "你处于离线状态。请在联网后重新打开链接。",
++    "unavailable": "该网站未返回套牌。请确认其正在运行，然后重试。",
++    "invalid": "该链接指向的不是可读取的套牌。",
++    "notSaved": "无法保存套牌。请重试。"
+   }
+ }
+diff --git a/client/src/services/__tests__/deckLink.test.ts b/client/src/services/__tests__/deckLink.test.ts
+new file mode 100644
+index 0000000..b4142f7
+--- /dev/null
++++ b/client/src/services/__tests__/deckLink.test.ts
+@@ -0,0 +1,171 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++import {
++  ACTIVE_DECK_KEY,
++  STORAGE_KEY_PREFIX,
++  getDeckMeta,
++  listSavedDeckNames,
++  loadSavedDeck,
++  loadSavedDeckBracket,
++  loadSavedDeckFormat,
++  moveSavedDeck,
++  saveDeckOrigins,
++  saveFeedSubscriptions,
++  saveSavedDeckBracket,
++  writeSavedDeckData,
++} from "../../constants/storage";
++import { useConnectivityStore } from "../../stores/connectivityStore";
++import { resetSavedDeckLibraryForTests, testSavedDeckTxn as txn } from "../../test/helpers/webLocks";
++import type { FeedDeck } from "../../types/feed";
++import {
++  fetchLinkedDeck,
++  importLinkedDeck,
++  isTrustedDeckOrigin,
++  linkedDeckFormat,
++  parseDeckLink,
++  selectDeckForSetup,
++  trustDeckOrigin,
++} from "../deckLink";
++
++const LINK = { url: "https://decks.example/feed/abc/decks/7", origin: "https://decks.example" };
++const DECK: FeedDeck = {
++  id: "7",
++  name: "Burn",
++  colors: ["R"],
++  main: [{ count: 4, name: "Lightning Bolt" }, { count: 16, name: "Mountain" }],
++  sideboard: [],
++};
++const bolts = (count: number): FeedDeck => ({ ...DECK, main: [{ count, name: "Lightning Bolt" }] });
++const saved = (name: string) => loadSavedDeck(name)?.main.find((c) => c.name === "Lightning Bolt")?.count;
++const respond = (body: unknown, init?: ResponseInit) =>
++  vi.stubGlobal("fetch", vi.fn(async () => new Response(typeof body === "string" ? body : JSON.stringify(body), init)));
++
++beforeEach(async () => {
++  await resetSavedDeckLibraryForTests();
++  useConnectivityStore.setState({ forcedOffline: false, browserOnline: true });
++});
++afterEach(() => vi.unstubAllGlobals());
++
++describe("parseDeckLink", () => {
++  const parse = (url: string) => parseDeckLink(`?deckUrl=${encodeURIComponent(url)}`);
++
++  it("reads an encoded http(s) address and its site", () => {
++    expect(parse("https://decks.example/d/1?a=b&c=d#x")).toEqual({
++      url: "https://decks.example/d/1?a=b&c=d",
++      origin: "https://decks.example",
++    });
++  });
++
++  it.each(["javascript:alert(1)", "data:application/json,{}", "file:///etc/passwd", "/relative", "",
++    "https://user:pass@decks.example/d/1", `https://decks.example/${"a".repeat(2100)}`,
++  ])("rejects %s", (url) => expect(parse(url)).toBeNull());
++});
++
++describe("trusted sites", () => {
++  it("remembers an accepted site only, and always trusts its own", () => {
++    expect(isTrustedDeckOrigin(LINK.origin)).toBe(false);
++    trustDeckOrigin(LINK.origin);
++    expect(isTrustedDeckOrigin(LINK.origin)).toBe(true);
++    expect(isTrustedDeckOrigin("https://decks.example:8443")).toBe(false);
++    expect(isTrustedDeckOrigin(window.location.origin)).toBe(true);
++  });
++});
++
++describe("fetchLinkedDeck", () => {
++  it("returns a valid deck and sends no credentials", async () => {
++    respond(DECK);
++    await expect(fetchLinkedDeck(LINK)).resolves.toMatchObject({ name: "Burn" });
++    expect(fetch).toHaveBeenCalledWith(LINK.url, expect.objectContaining({ credentials: "omit", redirect: "error" }));
++  });
++
++  it.each([
++    ["not json", "{", "invalid"],
++    ["a list of nothing", { ...DECK, main: [] }, "invalid"],
++    ["bad counts", { ...DECK, main: [{ count: -1, name: "Mountain" }] }, "invalid"],
++    ["a blank name", { ...DECK, name: "  " }, "invalid"],
++  ])("refuses %s", async (_label, body, reason) => {
++    respond(body);
++    await expect(fetchLinkedDeck(LINK)).rejects.toMatchObject({ reason });
++  });
++
++  it("tells an error answer from being offline", async () => {
++    respond("gone", { status: 404 });
++    await expect(fetchLinkedDeck(LINK)).rejects.toMatchObject({ reason: "unavailable" });
++    useConnectivityStore.setState({ forcedOffline: true });
++    await expect(fetchLinkedDeck(LINK)).rejects.toMatchObject({ reason: "offline" });
++  });
++});
++
++describe("linkedDeckFormat", () => {
++  it("matches any letter case and falls back on the commander", () => {
++    expect(linkedDeckFormat({ ...DECK, format: "modern" })).toBe("Modern");
++    expect(linkedDeckFormat({ ...DECK, format: "kitchen table" })).toBeNull();
++    expect(linkedDeckFormat({ ...DECK, commander: ["Krenko, Mob Boss"] })).toBe("Commander");
++  });
++});
++
++describe("importLinkedDeck", () => {
++  it("saves a new deck with its format", async () => {
++    const deck = { ...DECK, format: "modern" };
++    await expect(importLinkedDeck(LINK, deck)).resolves.toEqual({ type: "Imported", name: "Burn", format: "Modern" });
++    expect(saved("Burn")).toBe(4);
++    expect(loadSavedDeckFormat("Burn")).toBe("Modern");
++    expect(selectDeckForSetup("Burn", "Modern")).toBe("/setup?format=Modern");
++    expect(localStorage.getItem(ACTIVE_DECK_KEY)).toBe("Burn");
++  });
++
++  it("updates the same deck on the next visit, even after a rename on either side", async () => {
++    await importLinkedDeck(LINK, DECK);
++    writeSavedDeckData(txn, "My burn", localStorage.getItem(STORAGE_KEY_PREFIX + "Burn")!);
++    moveSavedDeck(txn, "Burn", "My burn");
++    saveSavedDeckBracket(txn, "My burn", 3);
++    await expect(importLinkedDeck({ ...LINK, url: "https://decks.example/feed/new/decks/7" }, { ...bolts(2), name: "Burn 2" }))
++      .resolves.toMatchObject({ type: "Imported", name: "My burn" });
++    expect(listSavedDeckNames()).toEqual(["My burn"]);
++    expect(saved("My burn")).toBe(2);
++    expect(loadSavedDeckBracket("My burn")).toBe(3);
++  });
++
++  it("keeps an unrelated deck with the same name", async () => {
++    writeSavedDeckData(txn, "Burn", JSON.stringify({ main: [{ count: 1, name: "Lightning Bolt" }], sideboard: [] }));
++    await expect(importLinkedDeck(LINK, DECK)).resolves.toMatchObject({ name: "Burn 2" });
++    expect(saved("Burn")).toBe(1);
++    await expect(importLinkedDeck({ url: "https://other.example/d/7", origin: "https://other.example" }, DECK))
++      .resolves.toMatchObject({ name: "Burn 3" });
++  });
++
++  it("takes over the same site's feed copy, not another site's", async () => {
++    const feed = (origin: string) => {
++      writeSavedDeckData(txn, "Burn", JSON.stringify({ main: [{ count: 1, name: "Lightning Bolt" }], sideboard: [] }));
++      saveDeckOrigins({ Burn: "mine" });
++      saveFeedSubscriptions([{
++        sourceId: "mine", url: `${origin}/feed`, type: "remote", subscribedAt: 0, lastRefreshedAt: 0, lastVersion: 1,
++      }]);
++    };
++    feed("https://other.example");
++    await expect(importLinkedDeck(LINK, DECK)).resolves.toMatchObject({ name: "Burn 2" });
++    await resetSavedDeckLibraryForTests();
++    feed(LINK.origin);
++    await expect(importLinkedDeck(LINK, DECK)).resolves.toMatchObject({ name: "Burn" });
++    // The feed refreshed it since: not an edit the player made.
++    writeSavedDeckData(txn, "Burn", JSON.stringify({ main: [{ count: 9, name: "Lightning Bolt" }], sideboard: [] }));
++    await expect(importLinkedDeck(LINK, DECK)).resolves.toMatchObject({ type: "Imported", name: "Burn" });
++  });
++
++  it("asks before replacing edits made here", async () => {
++    await importLinkedDeck(LINK, DECK);
++    writeSavedDeckData(txn, "Burn", JSON.stringify({ main: [{ count: 3, name: "Lightning Bolt" }], sideboard: [] }));
++    await expect(importLinkedDeck(LINK, bolts(2))).resolves.toMatchObject({ type: "Edited", name: "Burn" });
++    expect(saved("Burn")).toBe(3);
++    await importLinkedDeck(LINK, bolts(2), { replaceEdits: true });
++    expect(saved("Burn")).toBe(2);
++    expect(getDeckMeta("Burn")?.link?.source).toBe("https://decks.example#7");
++  });
++
++  it("does not mistake a spelled-out card name for an edit", async () => {
++    const split: FeedDeck = { ...DECK, main: [{ count: 4, name: "Fire" }] };
++    await importLinkedDeck(LINK, split);
++    writeSavedDeckData(txn, "Burn", JSON.stringify({ main: [{ count: 4, name: "Fire // Ice" }], sideboard: [] }));
++    await expect(importLinkedDeck(LINK, bolts(1))).resolves.toMatchObject({ type: "Imported" });
++  });
++});
+diff --git a/client/src/services/deckLink.ts b/client/src/services/deckLink.ts
+new file mode 100644
+index 0000000..2c31362
+--- /dev/null
++++ b/client/src/services/deckLink.ts
+@@ -0,0 +1,227 @@
++import type { GameFormat } from "../adapter/types";
++import {
++  ACTIVE_DECK_KEY,
++  captureSavedDeck,
++  freeDeckName,
++  getDeckMeta,
++  isRandomDeckSelection,
++  loadDeckMetaMap,
++  loadDeckOrigins,
++  loadFeedSubscriptions,
++  loadSavedDeck,
++  loadSavedDeckBracket,
++  loadSavedDeckComboDeclaration,
++  saveSavedDeckBracket,
++  saveSavedDeckComboDeclaration,
++  setDeckLinkRecord,
++  stampDeckMeta,
++  writeSavedDeckData,
++} from "../constants/storage";
++import { SETUP_FORMATS } from "../data/formatRegistry";
++import { getEffectiveOffline } from "../stores/connectivityStore";
++import type { FeedDeck } from "../types/feed";
++import { commanderNames, type ParsedDeck } from "./deckParser";
++import { feedDeckToParsedDeck, parseFeedDeck } from "./feedService";
++import { withSavedDeckLibrary, type SavedDeckTxn } from "./savedDeckTransaction";
++
++/** `?deckUrl=<encoded URL>` on any page: import the deck published there, select it, open game setup. */
++export const DECK_LINK_PARAM = "deckUrl";
++
++const LINK_MAX_LENGTH = 2048;
++const DECK_MAX_CHARS = 512 * 1024;
++const DECK_NAME_MAX_LENGTH = 120;
++const TRUSTED_ORIGINS_KEY = "phase-deck-link-origins";
++
++export interface DeckLink {
++  readonly url: string;
++  /** The site the deck comes from, as shown to the player and remembered once accepted. */
++  readonly origin: string;
++}
++
++export type DeckLinkFailure = "offline" | "unavailable" | "invalid";
++
++export class DeckLinkError extends Error {
++  constructor(readonly reason: DeckLinkFailure) {
++    super(`Deck link: ${reason}`);
++    this.name = "DeckLinkError";
++  }
++}
++
++/** The link in a query string, or `null` when it is missing or not a plain http(s) address. */
++export function parseDeckLink(search: string): DeckLink | null {
++  const raw = new URLSearchParams(search).get(DECK_LINK_PARAM);
++  if (!raw || raw.length > LINK_MAX_LENGTH) return null;
++  try {
++    const url = new URL(raw);
++    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
++    url.hash = "";
++    return { url: url.href, origin: url.origin };
++  } catch {
++    return null;
++  }
++}
++
++function trustedOrigins(): string[] {
++  try {
++    const stored: unknown = JSON.parse(localStorage.getItem(TRUSTED_ORIGINS_KEY) ?? "[]");
++    return Array.isArray(stored) ? stored.filter((origin) => typeof origin === "string") : [];
++  } catch {
++    return [];
++  }
++}
++
++/** Whether the player already accepted decks from this site. The app's own site needs no asking. */
++export function isTrustedDeckOrigin(origin: string): boolean {
++  return origin === window.location.origin || trustedOrigins().includes(origin);
++}
++
++export function trustDeckOrigin(origin: string): void {
++  if (isTrustedDeckOrigin(origin)) return;
++  localStorage.setItem(TRUSTED_ORIGINS_KEY, JSON.stringify([...trustedOrigins(), origin]));
++}
++
++/**
++ * Fetch and validate the deck a link names. Redirects are refused: the player agreed to the site in
++ * the link, not to wherever it might point next.
++ */
++export async function fetchLinkedDeck(link: DeckLink, signal?: AbortSignal): Promise<FeedDeck> {
++  if (getEffectiveOffline()) throw new DeckLinkError("offline");
++  let body: string;
++  try {
++    const response = await fetch(link.url, {
++      signal,
++      cache: "no-store",
++      credentials: "omit",
++      redirect: "error",
++      referrerPolicy: "no-referrer",
++    });
++    if (!response.ok) throw new DeckLinkError("unavailable");
++    body = await response.text();
++  } catch (error) {
++    if (signal?.aborted || error instanceof DeckLinkError) throw error;
++    throw new DeckLinkError("unavailable");
++  }
++  if (body.length > DECK_MAX_CHARS) throw new DeckLinkError("invalid");
++  let deck: FeedDeck | null = null;
++  try {
++    deck = parseFeedDeck(JSON.parse(body));
++  } catch {
++    // Not JSON: reported as invalid below.
++  }
++  const name = deck?.name.trim().slice(0, DECK_NAME_MAX_LENGTH);
++  if (!deck || !name || deck.main.length === 0 || isRandomDeckSelection(name)) throw new DeckLinkError("invalid");
++  return { ...deck, name };
++}
++
++/** The setup format a published deck names, in any letter case; a deck with a commander defaults to Commander. */
++export function linkedDeckFormat(deck: FeedDeck): GameFormat | null {
++  const wanted = typeof deck.format === "string" ? deck.format.toLowerCase() : null;
++  const known = SETUP_FORMATS.find(({ format }) => format.toLowerCase() === wanted)?.format;
++  return known ?? (deck.commander?.length ? "Commander" : null);
++}
++
++/** What makes two links the same deck: the publisher's own id for it, else its address without the query. */
++function linkSource(link: DeckLink, deck: FeedDeck): string {
++  if (typeof deck.id === "string" && deck.id) return `${link.origin}#${deck.id}`;
++  const url = new URL(link.url);
++  return url.origin + url.pathname;
++}
++
++/**
++ * A short checksum of a list, to notice edits made here since the last import. Names are compared by
++ * front face, because the saved-name migration may spell out both faces of a card.
++ */
++function listChecksum(deck: ParsedDeck): string {
++  const front = (name: string) => name.split(" // ")[0].toLowerCase();
++  const section = (entries: ParsedDeck["main"]) => {
++    const counts = new Map<string, number>();
++    for (const { name, count } of entries) counts.set(front(name), (counts.get(front(name)) ?? 0) + count);
++    return [...counts].map(([name, count]) => `${count} ${name}`).sort();
++  };
++  const text = JSON.stringify([
++    section(deck.main),
++    section(deck.sideboard),
++    commanderNames(deck.commander).map(front).sort(),
++    deck.companion ? front(deck.companion) : null,
++  ]);
++  let hash = 0x811c9dc5;
++  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
++  return `${text.length}-${hash.toString(36)}`;
++}
++
++/** Whether the saved deck `name` was seeded by a feed from the same site, so that site may update it. */
++function isFeedDeckFrom(origin: string, name: string): boolean {
++  const feedId = loadDeckOrigins()[name];
++  const url = feedId && loadFeedSubscriptions().find(({ sourceId }) => sourceId === feedId)?.url;
++  return !!url && URL.canParse(url) && new URL(url).origin === origin;
++}
++
++/** The saved deck this link updates, or `null` when it is new here. A deck that merely shares the name is not it. */
++function findLinkedDeck(link: DeckLink, deck: FeedDeck, checksum: string): string | null {
++  const source = linkSource(link, deck);
++  const linked = Object.entries(loadDeckMetaMap())
++    .find(([name, meta]) => meta.link?.source === source && captureSavedDeck(name).raw !== null);
++  if (linked) return linked[0];
++  const saved = loadSavedDeck(deck.name);
++  if (!saved || getDeckMeta(deck.name)?.link) return null;
++  return isFeedDeckFrom(link.origin, deck.name) || listChecksum(saved) === checksum ? deck.name : null;
++}
++
++export type DeckLinkImport =
++  | { type: "Imported"; name: string; format: GameFormat | null }
++  /** The player changed this deck here since the last import; nothing was written. */
++  | { type: "Edited"; name: string; format: GameFormat | null };
++
++function writeLinkedDeck(
++  txn: SavedDeckTxn,
++  name: string,
++  data: string,
++  record: { source: string; checksum: string },
++): void {
++  // The bracket and combo declaration are the player's own notes on the deck, not part of the list.
++  const bracket = loadSavedDeckBracket(name);
++  const combo = loadSavedDeckComboDeclaration(name);
++  writeSavedDeckData(txn, name, data);
++  if (bracket !== null) saveSavedDeckBracket(txn, name, bracket);
++  if (combo.kind !== "undeclared") saveSavedDeckComboDeclaration(txn, name, combo);
++  stampDeckMeta(txn, name);
++  setDeckLinkRecord(txn, name, record);
++}
++
++/**
++ * Save the linked deck, or update the copy an earlier visit saved. Never writes over an unrelated deck
++ * with the same name, nor over edits made here unless `replaceEdits` is set.
++ */
++export function importLinkedDeck(
++  link: DeckLink,
++  deck: FeedDeck,
++  { replaceEdits = false }: { replaceEdits?: boolean } = {},
++): Promise<DeckLinkImport> {
++  const parsed = feedDeckToParsedDeck(deck);
++  const format = linkedDeckFormat(deck);
++  const checksum = listChecksum(parsed);
++  return withSavedDeckLibrary((txn): DeckLinkImport => {
++    const existing = findLinkedDeck(link, deck, checksum);
++    // A deck this site's feed keeps in step changes here without the player touching it.
++    if (existing && !replaceEdits && !isFeedDeckFrom(link.origin, existing)) {
++      const imported = getDeckMeta(existing)?.link?.checksum;
++      const saved = loadSavedDeck(existing);
++      const current = saved && listChecksum(saved);
++      if (imported && current && current !== imported && current !== checksum) {
++        return { type: "Edited", name: existing, format };
++      }
++    }
++    const name = existing ?? freeDeckName(txn, deck.name);
++    writeLinkedDeck(txn, name, JSON.stringify({ ...parsed, ...(format && { format }) }), {
++      source: linkSource(link, deck),
++      checksum,
++    });
++    return { type: "Imported", name, format };
++  });
++}
++
++/** Make a deck the active one and return the game setup address that opens on it. */
++export function selectDeckForSetup(name: string, format: GameFormat | null): string {
++  localStorage.setItem(ACTIVE_DECK_KEY, name);
++  return format ? `/setup?format=${encodeURIComponent(format)}` : "/setup";
++}
+diff --git a/client/src/services/feedService.ts b/client/src/services/feedService.ts
+index df96c91..c28fd53 100644
+--- a/client/src/services/feedService.ts
++++ b/client/src/services/feedService.ts
+@@ -65,6 +65,11 @@ function isValidFeedDeck(v: unknown): v is FeedDeck {
+   return true;
+ }
+ 
++/** One published deck on its own (the shape of a feed's `decks` entries), or `null` when malformed. */
++export function parseFeedDeck(data: unknown): FeedDeck | null {
++  return isValidFeedDeck(data) ? normalizeFeedDeckEntries(data) : null;
++}
++
+ export function validateFeed(data: unknown): Feed | null {
+   if (!isObject(data)) return null;
+   if (!isNonEmptyString(data.id)) return null;
+diff --git a/client/src/types/feed.ts b/client/src/types/feed.ts
+index 2118d4e..6bce4dc 100644
+--- a/client/src/types/feed.ts
++++ b/client/src/types/feed.ts
+@@ -1,7 +1,11 @@
+ import type { CommanderEntry, DeckEntry } from "../services/deckParser";
+ 
+ export interface FeedDeck {
++  /** The publisher's stable id for this deck, so a renamed or moved deck is still the same one. */
++  id?: string;
+   name: string;
++  /** The format it is built for, when published on its own rather than in a feed that names one. */
++  format?: string;
+   author?: string;
+   description?: string;
+   colors: string[];

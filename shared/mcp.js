@@ -8,8 +8,10 @@
  */
 export const MCP_READ_ONLY_POSTS = [
   '/api/cards/resolve',
+  '/api/cards/commander-art',
   '/api/intel/build/analyze',
   '/api/import/deck/resolve',
+  '/api/import/precons/resolve',
   '/api/exchange/trades/evaluate',
   '/api/exchange/trades/resolve',
   '/api/price-history/signals',

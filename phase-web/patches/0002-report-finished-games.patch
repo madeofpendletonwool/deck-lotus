@@ -1,0 +1,1031 @@
+feat(client): report finished games to the site a deck came from
+
+A deck opened from a link may name a `resultsUrl` on the same site. When a game played with it ends,
+the client posts one JSON result from its own seat's point of view: public information only, a stable
+id, and a retry queue that survives a closed tab or being offline.
+
+diff --git a/client/src/constants/storage.ts b/client/src/constants/storage.ts
+index 77c3ab1..d06e184 100644
+--- a/client/src/constants/storage.ts
++++ b/client/src/constants/storage.ts
+@@ -183,6 +183,8 @@ export interface DeckMeta {
+ export interface DeckLinkRecord {
+   source: string;
+   checksum: string;
++  /** Where to send results of games played with the deck. See `services/gameResults.ts`. */
++  resultsUrl?: string;
+ }
+ 
+ /** A user-created folder for organizing saved decks. Folders are flat
+diff --git a/client/src/i18n/locales/de/menu.json b/client/src/i18n/locales/de/menu.json
+index be0e17c..7a36637 100644
+--- a/client/src/i18n/locales/de/menu.json
++++ b/client/src/i18n/locales/de/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "Dieses Deck importieren?",
+-    "originMessage": "Dieser Link bringt ein Deck von {{origin}} mit. Für diese Seite wirst du nur einmal gefragt.",
++    "originMessage": "Dieser Link bringt ein Deck von {{origin}} mit. Diese Seite kann auch die Ergebnisse deiner Spiele damit erhalten. Für diese Seite wirst du nur einmal gefragt.",
+     "import": "Importieren",
+     "editedTitle": "Deine Änderungen ersetzen?",
+     "editedMessage": "Du hast „{{name}}“ hier seit dem letzten Import geändert. Die Version aus dem Link verwenden oder deine behalten?",
+diff --git a/client/src/i18n/locales/en/menu.json b/client/src/i18n/locales/en/menu.json
+index 53d5015..d4c5519 100644
+--- a/client/src/i18n/locales/en/menu.json
++++ b/client/src/i18n/locales/en/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "Import this deck?",
+-    "originMessage": "This link brings a deck from {{origin}}. You'll only be asked once for this site.",
++    "originMessage": "This link brings a deck from {{origin}}. That site can also receive the results of games you play with it. You'll only be asked once for this site.",
+     "import": "Import",
+     "editedTitle": "Replace your changes?",
+     "editedMessage": "You changed “{{name}}” here since it was last imported. Use the version from the link, or keep yours?",
+diff --git a/client/src/i18n/locales/es/menu.json b/client/src/i18n/locales/es/menu.json
+index 807d087..1688b75 100644
+--- a/client/src/i18n/locales/es/menu.json
++++ b/client/src/i18n/locales/es/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "¿Importar este mazo?",
+-    "originMessage": "Este enlace trae un mazo de {{origin}}. Solo se te preguntará una vez para este sitio.",
++    "originMessage": "Este enlace trae un mazo de {{origin}}. Ese sitio también puede recibir los resultados de las partidas que juegues con él. Solo se te preguntará una vez para este sitio.",
+     "import": "Importar",
+     "editedTitle": "¿Reemplazar tus cambios?",
+     "editedMessage": "Has cambiado «{{name}}» aquí desde la última importación. ¿Usar la versión del enlace o conservar la tuya?",
+diff --git a/client/src/i18n/locales/fr/menu.json b/client/src/i18n/locales/fr/menu.json
+index 2d94b07..89b88e5 100644
+--- a/client/src/i18n/locales/fr/menu.json
++++ b/client/src/i18n/locales/fr/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "Importer ce deck ?",
+-    "originMessage": "Ce lien apporte un deck depuis {{origin}}. La question ne sera posée qu'une fois pour ce site.",
++    "originMessage": "Ce lien apporte un deck depuis {{origin}}. Ce site peut aussi recevoir les résultats des parties jouées avec ce deck. La question ne sera posée qu'une fois pour ce site.",
+     "import": "Importer",
+     "editedTitle": "Remplacer vos modifications ?",
+     "editedMessage": "Vous avez modifié « {{name}} » ici depuis le dernier import. Utiliser la version du lien ou garder la vôtre ?",
+diff --git a/client/src/i18n/locales/it/menu.json b/client/src/i18n/locales/it/menu.json
+index 7471368..1e86318 100644
+--- a/client/src/i18n/locales/it/menu.json
++++ b/client/src/i18n/locales/it/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "Importare questo mazzo?",
+-    "originMessage": "Questo link porta un mazzo da {{origin}}. Per questo sito ti verrà chiesto una sola volta.",
++    "originMessage": "Questo link porta un mazzo da {{origin}}. Quel sito può anche ricevere i risultati delle partite che giochi con questo mazzo. Per questo sito ti verrà chiesto una sola volta.",
+     "import": "Importa",
+     "editedTitle": "Sostituire le tue modifiche?",
+     "editedMessage": "Hai modificato “{{name}}” qui dall'ultima importazione. Usare la versione del link o tenere la tua?",
+diff --git a/client/src/i18n/locales/ja/menu.json b/client/src/i18n/locales/ja/menu.json
+index 15eaf82..4beeac8 100644
+--- a/client/src/i18n/locales/ja/menu.json
++++ b/client/src/i18n/locales/ja/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "このデッキをインポートしますか？",
+-    "originMessage": "このリンクは {{origin}} のデッキです。このサイトについて確認するのは一度だけです。",
++    "originMessage": "このリンクは {{origin}} のデッキです。このデッキで遊んだゲームの結果がこのサイトに送られることがあります。このサイトについて確認するのは一度だけです。",
+     "import": "インポート",
+     "editedTitle": "変更を置き換えますか？",
+     "editedMessage": "前回のインポート後、ここで「{{name}}」を変更しています。リンクのバージョンを使いますか、それとも自分のものを残しますか？",
+diff --git a/client/src/i18n/locales/pl/menu.json b/client/src/i18n/locales/pl/menu.json
+index 7aabaa4..0afa2e6 100644
+--- a/client/src/i18n/locales/pl/menu.json
++++ b/client/src/i18n/locales/pl/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "Zaimportować tę talię?",
+-    "originMessage": "Ten link zawiera talię z {{origin}}. Dla tej strony zapytamy tylko raz.",
++    "originMessage": "Ten link zawiera talię z {{origin}}. Ta strona może też otrzymywać wyniki gier rozegranych tą talią. Dla tej strony zapytamy tylko raz.",
+     "import": "Importuj",
+     "editedTitle": "Zastąpić twoje zmiany?",
+     "editedMessage": "Talia „{{name}}” została tu zmieniona od ostatniego importu. Użyć wersji z linku czy zachować swoją?",
+diff --git a/client/src/i18n/locales/pt/menu.json b/client/src/i18n/locales/pt/menu.json
+index 8327c6b..39a9619 100644
+--- a/client/src/i18n/locales/pt/menu.json
++++ b/client/src/i18n/locales/pt/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "Importar este deck?",
+-    "originMessage": "Este link traz um deck de {{origin}}. Você só será perguntado uma vez sobre este site.",
++    "originMessage": "Este link traz um deck de {{origin}}. Esse site também pode receber os resultados das partidas que você jogar com ele. Você só será perguntado uma vez sobre este site.",
+     "import": "Importar",
+     "editedTitle": "Substituir suas alterações?",
+     "editedMessage": "Você alterou “{{name}}” aqui desde a última importação. Usar a versão do link ou manter a sua?",
+diff --git a/client/src/i18n/locales/zh/menu.json b/client/src/i18n/locales/zh/menu.json
+index 8265788..d2ec11b 100644
+--- a/client/src/i18n/locales/zh/menu.json
++++ b/client/src/i18n/locales/zh/menu.json
+@@ -391,7 +391,7 @@
+   },
+   "deckLink": {
+     "originTitle": "导入此套牌？",
+-    "originMessage": "此链接包含来自 {{origin}} 的套牌。对该网站只会询问一次。",
++    "originMessage": "此链接包含来自 {{origin}} 的套牌。该网站也可能收到你使用此套牌进行对局的结果。对该网站只会询问一次。",
+     "import": "导入",
+     "editedTitle": "替换你的修改？",
+     "editedMessage": "自上次导入后，你在此处修改过“{{name}}”。使用链接中的版本，还是保留你的版本？",
+diff --git a/client/src/main.tsx b/client/src/main.tsx
+index e50f0ac..b4cbf92 100644
+--- a/client/src/main.tsx
++++ b/client/src/main.tsx
+@@ -20,6 +20,7 @@ import { registerTauriUpdater } from "./pwa/tauriUpdater";
+ import { installChunkReloadHandler } from "./pwa/chunkReloadHandler";
+ import { installTauriExternalLinkHandler } from "./services/externalLinks";
+ import { importLegacyStorage, markRemoteLoadOk } from "./services/legacyMigration";
++import { installGameResults } from "./services/gameResults";
+ import { installTelemetry } from "./services/telemetryEvents";
+ import { initializeHostPlatform } from "./services/platform";
+ import { initializeConnectivity } from "./stores/connectivityStore";
+@@ -50,6 +51,7 @@ export async function bootstrap(): Promise<void> {
+   installChunkReloadHandler();
+   installTauriExternalLinkHandler();
+   installTelemetry();
++  installGameResults();
+ 
+   // Wait for the initial app-shell render before unlocking offline navigation
+   // from the bundled bootstrap page on subsequent launches.
+diff --git a/client/src/pages/MultiplayerPage.tsx b/client/src/pages/MultiplayerPage.tsx
+index 2ae22c1..8e191e9 100644
+--- a/client/src/pages/MultiplayerPage.tsx
++++ b/client/src/pages/MultiplayerPage.tsx
+@@ -124,9 +124,12 @@ function parseViewParam(value: string | null): MultiplayerView {
+ }
+ 
+ function bindHostSleeve(settings: HostSettings, selection: LaunchDeckSnapshot): HostSettings {
+-  return selection.localSleeve
+-    ? { ...settings, localSleeves: { ...settings.localSleeves, 0: selection.localSleeve } }
+-    : settings;
++  const deckName = formatSuppliesDeck(settings.formatConfig.format) ? null : selection.name;
++  return {
++    ...settings,
++    ...(selection.localSleeve && { localSleeves: { ...settings.localSleeves, 0: selection.localSleeve } }),
++    ...(deckName && { deckName }),
++  };
+ }
+ 
+ async function prepareHostDeck(settings: HostSettings, selection: LaunchDeckSnapshot) {
+diff --git a/client/src/providers/GameProvider.tsx b/client/src/providers/GameProvider.tsx
+index 1f6e7c7..dd3c1ea 100644
+--- a/client/src/providers/GameProvider.tsx
++++ b/client/src/providers/GameProvider.tsx
+@@ -1,3 +1,4 @@
++import { trackGameResult } from "../services/gameResults";
+ import { activateGameSleeve, activateOwnGameSleeve, type GameSleeveBindings } from "../services/gameSleeves";
+ import { createContext, useEffect, useRef, type ReactNode } from "react";
+ import { useTranslation } from "react-i18next";
+@@ -590,6 +591,8 @@ export async function buildLocalAiDeckList(
+   seats: readonly LocalAiSeatPlan[],
+   launchDeck?: LaunchDeckSnapshot,
+   localSleeves?: GameSleeveBindings,
++  /** Filled with the name of the deck each AI seat got, by player id. */
++  aiDeckNames?: Record<PlayerId, string>,
+ ): Promise<DeckListPayload> {
+   const presentation = launchDeck?.presentation ?? (deck && !(formatConfig && formatSuppliesDeck(formatConfig.format))
+     ? captureActiveDeckSleeve()
+@@ -789,6 +792,7 @@ export async function buildLocalAiDeckList(
+     poolSelection: aiPoolSelection,
+     excludeIds,
+   });
++  if (aiDeckNames) picks.forEach(({ name }, index) => { aiDeckNames[index + 1] = name; });
+ 
+   const snapshot = captureSubmissionArtPreferences();
+   const [playerSubmitted, ...aiSubmitted] = await Promise.all([
+@@ -1149,6 +1153,9 @@ export function GameProvider({
+       const selection = launchDeck ?? captureSeatSleeve(parsedDeck ? localStorage.getItem(ACTIVE_DECK_KEY) : null);
+       const { presentation } = selection;
+       activateGameSleeve(gameId);
++      if (mode === "p2p-join" && parsedDeck) {
++        trackGameResult(gameId, launchDeck ? launchDeck.name : localStorage.getItem(ACTIVE_DECK_KEY), null);
++      }
+       // Keep the active deck's bracket bound to the same pre-preparation selection.
+       const playerBracket = suppliedFormat ? null : launchDeck ? launchDeck.bracket : loadActiveDeckBracket();
+       const playerComboDeclaration = suppliedFormat ? undefined : launchDeck ? launchDeck.combo : loadActiveDeckComboDeclaration();
+@@ -1644,6 +1651,9 @@ export function GameProvider({
+       const selection = launchDeck ?? captureSeatSleeve(parsedDeck ? localStorage.getItem(ACTIVE_DECK_KEY) : null);
+       const { presentation } = selection;
+       activateGameSleeve(gameId);
++      if (parsedDeck) {
++        trackGameResult(gameId, launchDeck ? launchDeck.name : localStorage.getItem(ACTIVE_DECK_KEY), null);
++      }
+       let freshJoinSleeve = wsMode === "join" && !isReconnect ? selection.localSleeve : undefined;
+       const bindFreshJoinSleeve = (seat: PlayerId | undefined) => {
+         if (cancelled || seat === undefined || seat === SPECTATOR_PLAYER_ID || !freshJoinSleeve) return;
+@@ -1942,6 +1952,8 @@ export function GameProvider({
+     activateGameSleeve(gameId);
+     const buildLocalDeckList = async () => {
+       const localSleeves: GameSleeveBindings = { 0: localSelection.localSleeve };
++      const aiDeckNames: Record<PlayerId, string> = {};
++      const seatPlan = resolveLocalAiSeatPlan(gameId, playerCount ?? 2, launchAiSeats);
+       const list = await buildLocalAiDeckList(
+         tRef.current,
+         randomPlayerDeck ? null : (localSelection.parsedDeck ?? EMPTY_PARSED_DECK),
+@@ -1951,11 +1963,17 @@ export function GameProvider({
+         localSelection.bracket,
+         localSelection.combo,
+         suppliedPile,
+-        resolveLocalAiSeatPlan(gameId, playerCount ?? 2, launchAiSeats),
++        seatPlan,
+         localSelection,
+         localSleeves,
++        aiDeckNames,
+       );
+-      if (!cancelled) activateGameSleeve(gameId, localSleeves);
++      if (cancelled) return list;
++      activateGameSleeve(gameId, localSleeves);
++      trackGameResult(gameId, suppliesDeck ? null : localSelection.name, mode === "local" ? {} : Object.fromEntries(
++        seatPlan.map(({ difficulty: seatDifficulty }, index) =>
++          [index + 1, { difficulty: seatDifficulty, deck: aiDeckNames[index + 1] }]),
++      ));
+       return list;
+     };
+ 
+diff --git a/client/src/services/__tests__/deckLink.test.ts b/client/src/services/__tests__/deckLink.test.ts
+index b4142f7..a5afc1c 100644
+--- a/client/src/services/__tests__/deckLink.test.ts
++++ b/client/src/services/__tests__/deckLink.test.ts
+@@ -162,6 +162,14 @@ describe("importLinkedDeck", () => {
+     expect(getDeckMeta("Burn")?.link?.source).toBe("https://decks.example#7");
+   });
+ 
++  it("keeps a results address on the same site only, and drops one no longer offered", async () => {
++    const resultsUrl = "https://decks.example/results/7";
++    await importLinkedDeck(LINK, { ...DECK, resultsUrl });
++    expect(getDeckMeta("Burn")?.link?.resultsUrl).toBe(resultsUrl);
++    await importLinkedDeck(LINK, { ...DECK, resultsUrl: "https://elsewhere.example/results/7" });
++    expect(getDeckMeta("Burn")?.link?.resultsUrl).toBeUndefined();
++  });
++
+   it("does not mistake a spelled-out card name for an edit", async () => {
+     const split: FeedDeck = { ...DECK, main: [{ count: 4, name: "Fire" }] };
+     await importLinkedDeck(LINK, split);
+diff --git a/client/src/services/__tests__/gameResults.test.ts b/client/src/services/__tests__/gameResults.test.ts
+new file mode 100644
+index 0000000..9908fa6
+--- /dev/null
++++ b/client/src/services/__tests__/gameResults.test.ts
+@@ -0,0 +1,212 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++import type { GameState, WaitingFor } from "../../adapter/types";
++import { setDeckLinkRecord } from "../../constants/storage";
++import { useConnectivityStore } from "../../stores/connectivityStore";
++import { useGameStore } from "../../stores/gameStore";
++import { useMultiplayerStore } from "../../stores/multiplayerStore";
++import { buildGameObject } from "../../test/factories/gameObjectFactory";
++import { buildFormatConfig, buildGameState, buildPlayer } from "../../test/factories/gameStateFactory";
++import { testSavedDeckTxn } from "../../test/helpers/webLocks";
++import {
++  acceptedResultsUrl,
++  installGameResults,
++  sendWaitingResults,
++  trackGameResult,
++  type GameResult,
++  type ResultAiSeat,
++} from "../gameResults";
++
++const RESULTS_URL = "https://decks.example/results/7";
++const AI: Record<number, ResultAiSeat> = { 1: { difficulty: "Hard", deck: "Goblins" } };
++const over = (winner: number | null): WaitingFor => ({ type: "GameOver", data: { winner } });
++let stop: () => void;
++let sent: GameResult[];
++let answer: () => Response | Promise<Response>;
++
++function table(overrides: Partial<GameState> = {}): GameState {
++  return buildGameState({
++    format_config: buildFormatConfig({ format: "Commander" }),
++    players: [0, 1].map((id) => buildPlayer({ id, turns_taken: 6 - id })),
++    seat_order: [0, 1],
++    current_starting_player: 1,
++    turn_number: 11,
++    ...overrides,
++  });
++}
++const show = (gameState: GameState, waitingFor: WaitingFor | null = null) =>
++  useGameStore.setState({ gameState, waitingFor });
++const settle = () => vi.waitFor(async () => { await sendWaitingResults(); });
++const waiting = () => Object.keys(localStorage).filter((key) => key.startsWith("phase-result-outbox:"));
++
++beforeEach(() => {
++  localStorage.clear();
++  useGameStore.getState().reset();
++  useConnectivityStore.setState({ forcedOffline: false, browserOnline: true });
++  sent = [];
++  answer = () => new Response(null, { status: 201 });
++  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
++    const response = await answer();
++    if (response.ok) sent.push(JSON.parse(init.body as string) as GameResult);
++    return response;
++  }));
++  setDeckLinkRecord(testSavedDeckTxn, "Krenko", { source: "x", checksum: "y", resultsUrl: RESULTS_URL });
++  stop = installGameResults();
++  useGameStore.setState({ gameId: "g1", gameMode: "ai", eventHistory: [] });
++});
++afterEach(() => {
++  stop();
++  vi.useRealTimers();
++  vi.unstubAllGlobals();
++});
++
++describe("acceptedResultsUrl", () => {
++  it.each([
++    [RESULTS_URL, RESULTS_URL],
++    ["/results/7?version=3", "https://decks.example/results/7?version=3"],
++    ["//other.example/results", null],
++    ["", null],
++    ["https://other.example/results", null],
++    ["http://decks.example/results", null],
++    ["javascript:alert(1)", null],
++    ["https://a:b@decks.example/results", null],
++    [7, null],
++  ])("%s -> %s", (value, expected) => expect(acceptedResultsUrl(value, "https://decks.example/deck.json")).toBe(expected));
++});
++
++describe("game results", () => {
++  it("sends one result from the local player's side", async () => {
++    trackGameResult("g1", "Krenko", AI);
++    show(table({
++      turn_number: 0,
++      objects: {
++        1: buildGameObject({ id: 1, owner: 1, zone: "Command", is_commander: true, name: "Atraxa" }),
++        2: buildGameObject({ id: 2, owner: 1, zone: "Hand", name: "Secret card" }),
++      },
++    }), {
++      type: "MulliganDecision",
++      data: { pending: [{ player: 0, mulligan_count: 1, phase: { type: "Declare" } }], free_first_mulligan: true },
++    } as WaitingFor);
++    show(table());
++    useGameStore.setState({ eventHistory: [{ type: "PlayerLost", data: { player_id: 1, reasons: ["CommanderDamage"] } }] });
++    show(table(), over(0));
++    show(table({ turn_number: 12 }), over(0));
++    await settle();
++
++    expect(sent).toHaveLength(1);
++    expect(sent[0]).toMatchObject({
++      id: "g1", result: "win", reasons: ["CommanderDamage"], conceded: false, deck: "Krenko", format: "Commander",
++      mode: "ai", players: 2, seat: 2, turns: 6, total_turns: 11, mulligans: 1, match: null,
++      opponents: [{ seat: 1, deck: "Goblins", commanders: ["Atraxa"], is_ai: true, ai_difficulty: "Hard" }],
++    });
++    expect(JSON.stringify(sent[0])).not.toContain("Secret card");
++    expect(waiting()).toEqual([]);
++  });
++
++  it("counts a concession as a loss", async () => {
++    trackGameResult("g1", "Krenko", AI);
++    useGameStore.setState({ eventHistory: [{ type: "PlayerLost", data: { player_id: 0, reasons: ["Conceded"] } }] });
++    show(table(), over(1));
++    await settle();
++    expect(sent[0]).toMatchObject({ result: "loss", conceded: true });
++  });
++
++  it("reports a player knocked out of a pod that plays on, once", async () => {
++    trackGameResult("g1", "Krenko", AI);
++    const pod = [0, 1, 2, 3].map((id) => buildPlayer({ id, is_eliminated: id === 0 }));
++    show(table({ players: pod, seat_order: [0, 1, 2, 3] }));
++    show(table({ players: pod, seat_order: [0, 1, 2, 3] }), over(2));
++    await settle();
++    expect(sent.map(({ result, players }) => [result, players])).toEqual([["loss", 4]]);
++  });
++
++  it("reports a draw", async () => {
++    trackGameResult("g1", "Krenko", AI);
++    show(table(), over(null));
++    await settle();
++    expect(sent[0].result).toBe("draw");
++  });
++
++  it("reports each game of a best of three", async () => {
++    trackGameResult("g1", "Krenko", AI);
++    const match = { match_config: { match_type: "Bo3" } as GameState["match_config"] };
++    const between = (game_number: number, p0_wins: number, p1_wins: number): [GameState, WaitingFor] => {
++      const score = { p0_wins, p1_wins, draws: 0 };
++      return [table({ ...match, game_number, match_score: score }), {
++        type: "BetweenGamesSideboard",
++        data: { player: 0, game_number, score, min_main_deck_size: 60, max_sideboard_size: 15 },
++      }];
++    };
++    show(table({ ...match, game_number: 1 }));
++    show(...between(2, 0, 1));
++    show(...between(2, 0, 1));
++    show(table({ ...match, game_number: 2 }));
++    show(...between(3, 1, 1));
++    show(table({ ...match, game_number: 3 }));
++    show(table({ ...match, game_number: 3 }), over(0));
++    await settle();
++    expect(sent.map(({ id, result, match: of }) => [id, result, of?.game_number]))
++      .toEqual([["g1-1", "loss", 1], ["g1-2", "win", 2], ["g1-3", "win", 3]]);
++  });
++
++  it("stays quiet for spectators, other decks and seats not yet assigned", async () => {
++    trackGameResult("g1", "Some other deck", AI);
++    show(table(), over(0));
++    trackGameResult("g2", "Krenko", null);
++    useGameStore.setState({ gameId: "g2", gameMode: "spectate", gameState: table(), waitingFor: over(1) });
++    useMultiplayerStore.setState({ activePlayerId: null });
++    useGameStore.setState({ gameMode: "online", gameState: table(), waitingFor: over(1) });
++    await settle();
++    expect(fetch).not.toHaveBeenCalled();
++  });
++
++  it("names people but not AI status it cannot know, for a guest", async () => {
++    trackGameResult("g1", "Krenko", null);
++    useMultiplayerStore.setState({ activePlayerId: 1, playerNames: new Map([[0, "Sam"]]) });
++    useGameStore.setState({ gameMode: "online" });
++    show(table(), over(1));
++    await settle();
++    expect(sent[0]).toMatchObject({ result: "win", opponents: [{ name: "Sam", is_ai: null, deck: null }] });
++  });
++});
++
++describe("delivery", () => {
++  const finish = () => {
++    trackGameResult("g1", "Krenko", AI);
++    show(table(), over(0));
++  };
++
++  it("keeps a result until the site takes it, across a reload", async () => {
++    answer = () => { throw new TypeError("network"); };
++    finish();
++    await settle();
++    expect(waiting()).toHaveLength(1);
++    await sendWaitingResults();
++    expect(fetch).toHaveBeenCalledTimes(1); // Backing off, not hammering.
++
++    answer = () => new Response(null, { status: 200 });
++    stop();
++    stop = installGameResults();
++    await settle();
++    expect(sent.map(({ id }) => id)).toEqual(["g1"]);
++    expect(waiting()).toEqual([]);
++  });
++
++  it("waits while offline and sends when back online", async () => {
++    useConnectivityStore.setState({ browserOnline: false });
++    finish();
++    await settle();
++    expect(fetch).not.toHaveBeenCalled();
++    useConnectivityStore.setState({ browserOnline: true });
++    await settle();
++    expect(sent).toHaveLength(1);
++  });
++
++  it.each([[403, 0], [422, 0], [404, 1], [429, 1], [503, 1]])("after a %i keeps %i waiting", async (status, left) => {
++    vi.spyOn(console, "warn").mockImplementation(() => {});
++    answer = () => new Response(null, { status });
++    finish();
++    await settle();
++    expect(waiting()).toHaveLength(left);
++  });
++});
+diff --git a/client/src/services/deckLink.ts b/client/src/services/deckLink.ts
+index 2c31362..c83744c 100644
+--- a/client/src/services/deckLink.ts
++++ b/client/src/services/deckLink.ts
+@@ -16,12 +16,14 @@ import {
+   setDeckLinkRecord,
+   stampDeckMeta,
+   writeSavedDeckData,
++  type DeckLinkRecord,
+ } from "../constants/storage";
+ import { SETUP_FORMATS } from "../data/formatRegistry";
+ import { getEffectiveOffline } from "../stores/connectivityStore";
+ import type { FeedDeck } from "../types/feed";
+ import { commanderNames, type ParsedDeck } from "./deckParser";
+ import { feedDeckToParsedDeck, parseFeedDeck } from "./feedService";
++import { acceptedResultsUrl } from "./gameResults";
+ import { withSavedDeckLibrary, type SavedDeckTxn } from "./savedDeckTransaction";
+ 
+ /** `?deckUrl=<encoded URL>` on any page: import the deck published there, select it, open game setup. */
+@@ -176,7 +178,7 @@ function writeLinkedDeck(
+   txn: SavedDeckTxn,
+   name: string,
+   data: string,
+-  record: { source: string; checksum: string },
++  record: DeckLinkRecord,
+ ): void {
+   // The bracket and combo declaration are the player's own notes on the deck, not part of the list.
+   const bracket = loadSavedDeckBracket(name);
+@@ -200,6 +202,7 @@ export function importLinkedDeck(
+   const parsed = feedDeckToParsedDeck(deck);
+   const format = linkedDeckFormat(deck);
+   const checksum = listChecksum(parsed);
++  const resultsUrl = acceptedResultsUrl(deck.resultsUrl, link.url);
+   return withSavedDeckLibrary((txn): DeckLinkImport => {
+     const existing = findLinkedDeck(link, deck, checksum);
+     // A deck this site's feed keeps in step changes here without the player touching it.
+@@ -215,6 +218,7 @@ export function importLinkedDeck(
+     writeLinkedDeck(txn, name, JSON.stringify({ ...parsed, ...(format && { format }) }), {
+       source: linkSource(link, deck),
+       checksum,
++      ...(resultsUrl && { resultsUrl }),
+     });
+     return { type: "Imported", name, format };
+   });
+diff --git a/client/src/services/gameResults.ts b/client/src/services/gameResults.ts
+new file mode 100644
+index 0000000..ee81120
+--- /dev/null
++++ b/client/src/services/gameResults.ts
+@@ -0,0 +1,407 @@
++import type { GameState, LossReason, PlayerId, WaitingFor } from "../adapter/types";
++import { PLAYER_ID } from "../constants/game";
++import { getDeckMeta } from "../constants/storage";
++import { getEffectiveOffline, subscribeEffectiveOffline } from "../stores/connectivityStore";
++import { seatSource, useGameStore } from "../stores/gameStore";
++import { useMultiplayerStore } from "../stores/multiplayerStore";
++import { isGameVictory, isOnSameSide } from "../viewmodel/gameResult";
++
++/**
++ * Results webhook. A deck imported from a link (`services/deckLink.ts`) may name a `resultsUrl` on the
++ * same site; when a game played with that deck ends, one `GameResult` is POSTed there as JSON.
++ *
++ * Only this client's own seat reports, from its own point of view. A result carries what everyone at the
++ * table saw (result, turns, names, commanders), what this player chose (their deck, the AI seats they
++ * set up), and nothing of any hand, library or face-down card.
++ *
++ * Results wait in localStorage until the site accepts them, so a closed tab or a lost connection only
++ * delays them. `id` never changes for a game, so a receiver can drop a repeat.
++ */
++
++const GAME_KEY_PREFIX = "phase-result-game:";
++const OUTBOX_KEY_PREFIX = "phase-result-outbox:";
++const MAX_TRACKED_GAMES = 40;
++const MAX_WAITING_RESULTS = 200;
++const RESULT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
++const RETRY_BASE_MS = 30 * 1000;
++const RETRY_MAX_MS = 6 * 60 * 60 * 1000;
++const SEND_TIMEOUT_MS = 20 * 1000;
++/** Answers that will not change on a retry. A 404 is not one: a proxy sends it while the site restarts. */
++const FINAL_REFUSALS: ReadonlySet<number> = new Set([400, 401, 403, 405, 410, 413, 415, 422]);
++
++export interface ResultOpponent {
++  /** 1-based place in turn order, when known. */
++  seat: number | null;
++  name: string | null;
++  /** The deck's name, known only for AI seats this client set up. */
++  deck: string | null;
++  /** Commanders that began the game in the command zone. */
++  commanders: string[];
++  /** `null` when this client cannot tell, as for a guest in somebody else's room. */
++  is_ai: boolean | null;
++  ai_difficulty: string | null;
++  teammate: boolean;
++}
++
++export interface GameResult {
++  type: "game.finished";
++  version: 1;
++  id: string;
++  result: "win" | "loss" | "draw";
++  /** Why the losing side lost (CR 104.3), as the engine names it. */
++  reasons: LossReason[];
++  /** A concession counts as a loss for the player who made it (CR 104.3a). */
++  conceded: boolean;
++  deck: string;
++  format: string | null;
++  mode: string;
++  players: number;
++  seat: number | null;
++  /** Turns taken by the player who took the most, so a pod's round count. */
++  turns: number | null;
++  /** Every player's turns together. */
++  total_turns: number | null;
++  mulligans: number | null;
++  started_at: string;
++  ended_at: string;
++  match: { id: string; game_number: number } | null;
++  opponents: ResultOpponent[];
++}
++
++/** An AI seat this client configured. */
++export interface ResultAiSeat {
++  difficulty: string;
++  deck?: string | null;
++}
++
++interface TrackedGame {
++  resultsUrl: string;
++  deck: string;
++  boundAt: number;
++  /** AI seats by player id, or `null` when another client set the table. */
++  aiSeats: Record<number, ResultAiSeat> | null;
++  commanders: Record<number, string[]>;
++  /** The game of the match being played. */
++  number: number;
++  startedAt: number;
++  mulligans: number | null;
++  score: { p0_wins: number; p1_wins: number; draws: number };
++  reported: number[];
++}
++
++interface WaitingResult {
++  url: string;
++  result: GameResult;
++  queuedAt: number;
++  attempts: number;
++  nextAttemptAt: number;
++}
++
++/** A deck's results address, resolved against the deck's own: plain http(s) on the same site, or `null`. */
++export function acceptedResultsUrl(value: unknown, deckUrl: string): string | null {
++  if (typeof value !== "string" || !value || value.length > 2048) return null;
++  try {
++    const url = new URL(value, deckUrl);
++    const accepted = ["http:", "https:"].includes(url.protocol)
++      && url.origin === new URL(deckUrl).origin && !url.username && !url.password;
++    return accepted ? url.href : null;
++  } catch {
++    return null;
++  }
++}
++
++// --- Storage: one key per record, so two tabs never overwrite each other's ---
++
++function readKey<T>(key: string): T | null {
++  try {
++    return JSON.parse(localStorage.getItem(key) ?? "null") as T | null;
++  } catch {
++    return null;
++  }
++}
++
++function writeKey(key: string, value: unknown): boolean {
++  try {
++    localStorage.setItem(key, JSON.stringify(value));
++    return true;
++  } catch {
++    // Storage is full or blocked. Reporting is optional; the game is not.
++    return false;
++  }
++}
++
++const keysWith = (prefix: string) => Object.keys(localStorage).filter((key) => key.startsWith(prefix));
++
++/** Drop the oldest records of a kind beyond `keep`. */
++function prune(prefix: string, keep: number, age: (key: string) => number): void {
++  keysWith(prefix)
++    .map((key) => ({ key, at: age(key) }))
++    .sort((a, b) => b.at - a.at)
++    .slice(keep)
++    .forEach(({ key }) => localStorage.removeItem(key));
++}
++
++let tracked: { gameId: string; game: TrackedGame | null } | null = null;
++
++function trackedGame(gameId: string): TrackedGame | null {
++  if (tracked?.gameId !== gameId) tracked = { gameId, game: readKey<TrackedGame>(GAME_KEY_PREFIX + gameId) };
++  return tracked.game;
++}
++
++function saveTracked(gameId: string, game: TrackedGame): void {
++  tracked = { gameId, game };
++  writeKey(GAME_KEY_PREFIX + gameId, game);
++}
++
++/**
++ * Remember which saved deck a game is being started with. A no-op when that deck takes no results, or
++ * when the game is already tracked, as on a reload.
++ */
++export function trackGameResult(
++  gameId: string,
++  deckName: string | null | undefined,
++  aiSeats: Record<number, ResultAiSeat> | null,
++): void {
++  const resultsUrl = deckName ? getDeckMeta(deckName)?.link?.resultsUrl : undefined;
++  if (!deckName || !resultsUrl || trackedGame(gameId)) return;
++  const now = Date.now();
++  saveTracked(gameId, {
++    resultsUrl, deck: deckName, boundAt: now, aiSeats, commanders: {},
++    number: 1, startedAt: now, mulligans: null, score: { p0_wins: 0, p1_wins: 0, draws: 0 }, reported: [],
++  });
++  prune(GAME_KEY_PREFIX, MAX_TRACKED_GAMES, (key) => readKey<TrackedGame>(key)?.boundAt ?? 0);
++}
++
++// --- Reading the game ---
++
++/** 1-based places in turn order for the game on the board. */
++function turnOrder(state: GameState): (player: PlayerId) => number | null {
++  const order = state.seat_order ?? [];
++  const first = state.current_starting_player === undefined ? -1 : order.indexOf(state.current_starting_player);
++  return (player) => {
++    const place = order.indexOf(player);
++    return first < 0 || place < 0 ? null : ((place - first + order.length) % order.length) + 1;
++  };
++}
++
++function commandersBySeat(state: GameState): Record<number, string[]> {
++  const found: Record<number, string[]> = {};
++  for (const object of Object.values(state.objects)) {
++    if (object.is_commander && object.zone === "Command" && !object.face_down) {
++      (found[object.owner] ??= []).push(object.name);
++    }
++  }
++  return found;
++}
++
++/** The latest reasons the engine gave for `player` losing. */
++function lossReasons(player: PlayerId): LossReason[] {
++  const { eventHistory } = useGameStore.getState();
++  for (let i = eventHistory.length - 1; i >= 0; i--) {
++    const event = eventHistory[i];
++    if (event.type === "PlayerLost" && event.data.player_id === player) return event.data.reasons;
++  }
++  return [];
++}
++
++function ownMulligans(waitingFor: WaitingFor | null, seat: PlayerId): number | null {
++  if (waitingFor?.type !== "MulliganDecision") return null;
++  return waitingFor.data.pending.find(({ player }) => player === seat)?.mulligan_count ?? null;
++}
++
++interface FinishedGame {
++  number: number;
++  result: GameResult["result"];
++  reasons: LossReason[];
++}
++
++/** How the game on the board ended for `seat`, or `null` while it has not. */
++function finishedGame(
++  state: GameState, waitingFor: WaitingFor | null, seat: PlayerId, game: TrackedGame,
++): FinishedGame | null {
++  const number = state.game_number ?? 1;
++  const others = state.players.filter(({ id }) => !isOnSameSide(seat, id, state.derived));
++  const reasonsFor = (result: GameResult["result"]) =>
++    result === "loss" ? lossReasons(seat)
++      : result === "win" ? [...new Set(others.flatMap(({ id }) => lossReasons(id)))] : [];
++
++  if (waitingFor?.type === "GameOver") {
++    const { winner } = waitingFor.data;
++    const result = winner === null ? "draw" : isGameVictory(winner, seat, state.derived) ? "win" : "loss";
++    return { number, result, reasons: reasonsFor(result) };
++  }
++  if (waitingFor?.type === "BetweenGamesSideboard" || waitingFor?.type === "BetweenGamesChoosePlayDraw") {
++    // The engine has already numbered the next game; the score says who won the one that just ended.
++    const { score } = waitingFor.data;
++    const result = score.draws > game.score.draws ? "draw"
++      : (score.p0_wins > game.score.p0_wins) === (seat === PLAYER_ID) ? "win" : "loss";
++    return { number: number - 1, result, reasons: reasonsFor(result) };
++  }
++  // CR 800.4a: the table may play on without this player, who then sees no game over. Teammates share a
++  // result, so a side that is still playing has none yet.
++  const alone = !state.derived?.teammates?.[seat]?.length;
++  if (alone && state.players.find(({ id }) => id === seat)?.is_eliminated) {
++    return { number, result: "loss", reasons: lossReasons(seat) };
++  }
++  return null;
++}
++
++function buildResult(
++  gameId: string, mode: string, state: GameState, seat: PlayerId, game: TrackedGame, finished: FinishedGame,
++): GameResult {
++  const place = turnOrder(state);
++  const names = useMultiplayerStore.getState().playerNames;
++  const bestOfThree = state.match_config?.match_type === "Bo3";
++  return {
++    type: "game.finished",
++    version: 1,
++    id: bestOfThree ? `${gameId}-${finished.number}` : gameId,
++    result: finished.result,
++    reasons: finished.reasons,
++    conceded: finished.result === "loss" && finished.reasons.includes("Conceded"),
++    deck: game.deck,
++    format: state.format_config?.format ?? null,
++    mode,
++    players: state.players.length,
++    seat: place(seat),
++    turns: Math.max(...state.players.map(({ turns_taken }) => turns_taken ?? 0)) || null,
++    total_turns: state.turn_number || null,
++    mulligans: game.mulligans,
++    started_at: new Date(game.startedAt).toISOString(),
++    ended_at: new Date().toISOString(),
++    match: bestOfThree ? { id: gameId, game_number: finished.number } : null,
++    opponents: state.players.filter(({ id }) => id !== seat).map(({ id }) => {
++      const ai = game.aiSeats?.[id];
++      return {
++        seat: place(id),
++        name: ai ? null : names.get(id) ?? null,
++        deck: ai?.deck ?? null,
++        commanders: game.commanders[id] ?? [],
++        is_ai: game.aiSeats ? ai !== undefined : null,
++        ai_difficulty: ai?.difficulty ?? null,
++        teammate: isOnSameSide(seat, id, state.derived),
++      };
++    }),
++  };
++}
++
++function observeGame(): void {
++  const { gameId, gameMode, gameState, waitingFor } = useGameStore.getState();
++  if (!gameId || !gameMode || !gameState) return;
++  const game = trackedGame(gameId);
++  if (!game) return;
++  const origin = seatSource(gameMode);
++  const seat = origin === "seat-zero" ? PLAYER_ID
++    : origin === "wire-assigned" ? useMultiplayerStore.getState().activePlayerId : null;
++  if (seat === null) return;
++
++  const finished = finishedGame(gameState, waitingFor, seat, game);
++  if (finished) {
++    if (finished.number < 1 || game.reported.includes(finished.number)) return;
++    const result = buildResult(gameId, gameMode, gameState, seat, game, finished);
++    saveTracked(gameId, {
++      ...game,
++      reported: [...game.reported, finished.number],
++      score: gameState.match_score ?? game.score,
++    });
++    enqueueResult(game.resultsUrl, result);
++    return;
++  }
++
++  const number = gameState.game_number ?? 1;
++  const mulligans = ownMulligans(waitingFor, seat);
++  const next = { ...game };
++  if (number > game.number) Object.assign(next, { number, startedAt: Date.now(), mulligans: null });
++  if (mulligans !== null && mulligans > (next.mulligans ?? -1)) next.mulligans = mulligans;
++  if (!Object.keys(game.commanders).length && gameState.turn_number <= 1) next.commanders = commandersBySeat(gameState);
++  const changed = next.number !== game.number || next.mulligans !== game.mulligans
++    || Object.keys(next.commanders).length !== Object.keys(game.commanders).length;
++  if (changed) saveTracked(gameId, next);
++}
++
++// --- Sending ---
++
++function enqueueResult(url: string, result: GameResult): void {
++  const now = Date.now();
++  writeKey(OUTBOX_KEY_PREFIX + result.id, { url, result, queuedAt: now, attempts: 0, nextAttemptAt: now } satisfies WaitingResult);
++  prune(OUTBOX_KEY_PREFIX, MAX_WAITING_RESULTS, (key) => readKey<WaitingResult>(key)?.queuedAt ?? 0);
++  void sendWaitingResults();
++}
++
++/** Whether the site has answered for good, by taking the result or by refusing it. */
++async function deliver({ url, result }: WaitingResult): Promise<boolean> {
++  try {
++    const response = await fetch(url, {
++      method: "POST",
++      headers: { "Content-Type": "application/json" },
++      body: JSON.stringify(result),
++      credentials: "omit",
++      redirect: "error",
++      referrerPolicy: "no-referrer",
++      // The request outlives a tab closed on the result screen.
++      keepalive: true,
++      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
++    });
++    if (response.ok) return true;
++    if (!FINAL_REFUSALS.has(response.status)) return false;
++    console.warn(`[gameResults] ${new URL(url).origin} refused a result (${response.status}); it will not be sent again.`);
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++let sending: Promise<void> | null = null;
++let retryTimer: ReturnType<typeof setTimeout> | null = null;
++
++/** Send every result that is due, one at a time, and plan the next attempt for the rest. */
++export function sendWaitingResults({ retryNow = false }: { retryNow?: boolean } = {}): Promise<void> {
++  if (getEffectiveOffline()) return Promise.resolve();
++  if (sending) return sending.then(() => sendWaitingResults({ retryNow: false }));
++  sending = (async () => {
++    for (const key of keysWith(OUTBOX_KEY_PREFIX)) {
++      const waiting = readKey<WaitingResult>(key);
++      if (!waiting || Date.now() - waiting.queuedAt > RESULT_LIFETIME_MS) {
++        localStorage.removeItem(key);
++        continue;
++      }
++      if (!retryNow && waiting.nextAttemptAt > Date.now()) continue;
++      if (await deliver(waiting)) {
++        localStorage.removeItem(key);
++      } else {
++        const attempts = waiting.attempts + 1;
++        const nextAttemptAt = Date.now() + Math.min(RETRY_BASE_MS * 2 ** (attempts - 1), RETRY_MAX_MS);
++        writeKey(key, { ...waiting, attempts, nextAttemptAt } satisfies WaitingResult);
++      }
++    }
++  })().finally(() => {
++    sending = null;
++    planRetry();
++  });
++  return sending;
++}
++
++function planRetry(): void {
++  if (retryTimer !== null) clearTimeout(retryTimer);
++  retryTimer = null;
++  const due = keysWith(OUTBOX_KEY_PREFIX).map((key) => readKey<WaitingResult>(key)?.nextAttemptAt ?? 0);
++  if (due.length) retryTimer = setTimeout(() => void sendWaitingResults(), Math.max(1000, Math.min(...due) - Date.now()));
++}
++
++/** Watch games end and send what earlier visits could not. Call once at boot; returns its cleanup. */
++export function installGameResults(): () => void {
++  const stops = [
++    useGameStore.subscribe((s) => s.gameState, observeGame),
++    useGameStore.subscribe((s) => s.waitingFor, observeGame),
++    subscribeEffectiveOffline((offline) => {
++      if (!offline) void sendWaitingResults({ retryNow: true });
++    }),
++  ];
++  void sendWaitingResults({ retryNow: true });
++  return () => {
++    stops.forEach((stop) => stop());
++    if (retryTimer !== null) clearTimeout(retryTimer);
++    retryTimer = null;
++    tracked = null;
++  };
++}
+diff --git a/client/src/services/multiplayerSession.ts b/client/src/services/multiplayerSession.ts
+index 4e258a8..c900c61 100644
+--- a/client/src/services/multiplayerSession.ts
++++ b/client/src/services/multiplayerSession.ts
+@@ -17,6 +17,8 @@ export interface HostedAiSleeveBinding {
+ export type HostedAiSleeveBindings = Partial<Record<number, HostedAiSleeveBinding>>;
+ 
+ export interface WsHostSessionData {
++  /** The host's own saved deck, for results reported on it (`services/gameResults.ts`). */
++  deckName?: string;
+   localSleeves?: { 0?: readonly string[] };
+   aiSleeves?: HostedAiSleeveBindings;
+   sleeveLayoutSize?: number;
+diff --git a/client/src/stores/multiplayerStore.ts b/client/src/stores/multiplayerStore.ts
+index 433d9e3..69c5ed0 100644
+--- a/client/src/stores/multiplayerStore.ts
++++ b/client/src/stores/multiplayerStore.ts
+@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
+ import i18n from "i18next";
+ 
+ import { deckListIdentityKey } from "../multiplayer/deckListData";
++import { trackGameResult } from "../services/gameResults";
+ import { activateGameSleeve, type GameSleeveBindings } from "../services/gameSleeves";
+ 
+ import type { PlayerAvatarIdentity } from "../services/playerAvatars.ts";
+@@ -1656,6 +1657,8 @@ export interface HostingSettings {
+   loopDetection: LoopDetectionMode;
+   aiSeats: AiSeatConfig[];
+   localSleeves?: GameSleeveBindings;
++  /** The host's own saved deck, or absent when the format supplies it. */
++  deckName?: string;
+   startWhenFull: boolean;
+   /** Optional per-match label shown in the lobby, distinct from `displayName`
+    * (the player's global identity). `null` means "use the player's name". */
+@@ -2112,6 +2115,7 @@ function captureHostSession(settings: HostingSettings, aiSeats: AiSeatConfig[]):
+     timerSeconds: settings.timerSeconds,
+     matchType: settings.matchType,
+     ...(ownSleeve?.length && { localSleeves: { 0: ownSleeve } }),
++    ...(settings.deckName && { deckName: settings.deckName }),
+   };
+   for (const seat of aiSeats) {
+     recordHostedAiSleeve(room, seat.seatIndex, seat.deck ?? aiSeatDeckChoice(seat.deckName),
+@@ -2237,6 +2241,14 @@ function bindHostedGameSleeves(
+   activateGameSleeve(gameId, bindings);
+ }
+ 
++/** The host knows which seats are AI only from a slot list; without one it says so by passing `null`. */
++function trackHostedGameResult(
++  gameId: string, room: HostSession | null, slots: readonly HostedSlot[] | undefined,
++): void {
++  trackGameResult(gameId, room?.deckName, slots ? Object.fromEntries(slots.flatMap(({ playerId, kind }) =>
++    kind.type === "Ai" ? [[playerId, { difficulty: kind.data.difficulty }]] : [])) : null);
++}
++
+ function publishP2PHostSlots(
+   adapter: P2PHostAdapter, set: (partial: Partial<MultiplayerState>) => void,
+ ): void {
+@@ -2364,6 +2376,7 @@ async function startActiveP2PHostGame(
+   await adapter.startPregameGame();
+   const gameId = activeP2PHostGameId ?? crypto.randomUUID();
+   bindHostedGameSleeves(gameId, useMultiplayerStore.getState().hostSession, adapter.getPlayerSlots());
++  trackHostedGameResult(gameId, useMultiplayerStore.getState().hostSession, adapter.getPlayerSlots());
+   saveActiveGame({ id: gameId, mode: "p2p-host", difficulty: "" });
+   useGameStore.setState({ gameId });
+   setState({
+@@ -3109,6 +3122,7 @@ function handleServerHostMessage(
+     // atomically, before there is a lobby slot publication.
+     bindHostedGameSleeves(gameId, hostSession,
+       held.publishedSlots ?? immediateStartSlots ?? (held.reconnecting ? undefined : []));
++    trackHostedGameResult(gameId, hostSession, held.publishedSlots ?? immediateStartSlots);
+     saveActiveGame({ id: gameId, mode: "online", difficulty: "" });
+     useGameStore.setState({ gameId });
+     const names = new Map<number, string>();
+diff --git a/client/src/types/feed.ts b/client/src/types/feed.ts
+index 6bce4dc..bc196b2 100644
+--- a/client/src/types/feed.ts
++++ b/client/src/types/feed.ts
+@@ -6,6 +6,8 @@ export interface FeedDeck {
+   name: string;
+   /** The format it is built for, when published on its own rather than in a feed that names one. */
+   format?: string;
++  /** Where the publisher wants results of games played with this deck, on the site that served it. */
++  resultsUrl?: string;
+   author?: string;
+   description?: string;
+   colors: string[];

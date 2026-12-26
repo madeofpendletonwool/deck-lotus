@@ -8,6 +8,9 @@
  * entry of the top-level key it was asked for ("data"), and hands back the key with its value
  * parsed on its own. Each value is a few KB, so memory stays flat however big the file is.
  *
+ * The target can also be an array of objects or arrays, whose entries get their index as the key
+ * (Phase's coverage-data.json: {"cards": [{...}, {...}]}).
+ *
  * It only tracks what it needs: nesting depth, whether it is inside a string, and the last key
  * seen at the top level. It trusts the input to be valid JSON, which MTGJSON's files are.
  */
@@ -20,8 +23,8 @@ const OPEN_BRACKET = 91;
 const CLOSE_BRACKET = 93;
 
 /**
- * @param {string} key  the top-level key whose object to split, e.g. 'data'
- * @param {(entryKey: string, value: any) => void} onEntry
+ * @param {string} key  the top-level key whose object or array to split, e.g. 'data'
+ * @param {(entryKey: string | number, value: any) => void} onEntry
  * @returns {{ write(chunk: string): void, end(): void, readonly entries: number }}
  */
 export function createEntrySplitter(key, onEntry) {
@@ -32,7 +35,8 @@ export function createEntrySplitter(key, onEntry) {
   let stringParts = null;
   let stringStart = -1;
   let lastTopKey = null;
-  let inTarget = false; // inside the target object (its entries sit at depth 2)
+  let inTarget = false; // inside the target (its entries sit at depth 2)
+  let inArray = false; // the target is an array, so entries have no keys
   let entryKey = null;
   let valueParts = null; // pieces of the current entry's value text
   let valueStart = -1;
@@ -71,8 +75,10 @@ export function createEntrySplitter(key, onEntry) {
         }
       } else if (c === OPEN_BRACE || c === OPEN_BRACKET) {
         depth++;
-        if (depth === 2 && lastTopKey === key && c === OPEN_BRACE) inTarget = true;
-        else if (inTarget && depth === 3 && !valueParts) {
+        if (depth === 2 && lastTopKey === key) {
+          inTarget = true;
+          inArray = c === OPEN_BRACKET;
+        } else if (inTarget && depth === 3 && !valueParts) {
           valueParts = [];
           valueStart = i;
         }
@@ -83,7 +89,7 @@ export function createEntrySplitter(key, onEntry) {
           const value = JSON.parse(valueParts.join(''));
           valueParts = null;
           entries++;
-          onEntry(entryKey, value);
+          onEntry(inArray ? entries - 1 : entryKey, value);
         } else if (inTarget && depth === 1) {
           inTarget = false;
         }
@@ -95,7 +101,7 @@ export function createEntrySplitter(key, onEntry) {
   }
 
   function end() {
-    if (depth !== 0 || inString) throw new Error('The price file ended early. The download may be incomplete.');
+    if (depth !== 0 || inString) throw new Error('The file ended early. The download may be incomplete.');
   }
 
   return {

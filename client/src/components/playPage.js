@@ -8,6 +8,8 @@ import { leaderboard, playgroup, DUSTY_DAYS, parseTime, ordinal } from '../../..
 import { recordLabel, isThin } from '../../../shared/winRates.js';
 import { intervalCell } from '../utils/winRateUi.js';
 import { isCubeFormat, formatLabel } from '../../../shared/formats.js';
+import { gameKindSwitch, setGameKind, shownGames, sourceMark } from '../utils/gameKinds.js';
+import { phaseEnabled } from '../utils/phase.js';
 
 const SORTS = [
   ['rating', 'Best (sample-adjusted)'],
@@ -46,7 +48,7 @@ async function load() {
   state.loading = true;
   if (!state.data) root.innerHTML = '<div class="legality-loading">Loading games…</div>';
   try {
-    state.data = await api.getAllGames();
+    state.data = await api.getAllGames({ digital: phaseEnabled() });
   } catch (error) {
     showToast('Failed to load games: ' + error.message, 'error');
     root.innerHTML = `<p class="an-note">Couldn't load games: ${escapeHtml(error.message)}</p>`;
@@ -79,7 +81,8 @@ function sortRows(rows) {
 }
 
 function render() {
-  const { decks, games } = state.data;
+  const { decks } = state.data;
+  const games = shownGames(state.data.games);
   const decksOnly = decks.filter((d) => !isCubeFormat(d.format));
   const rows = leaderboard(decksOnly, games);
   const counts = { all: rows.length, played: rows.filter((r) => !r.unlogged).length, dusty: rows.filter((r) => r.dusty).length, unlogged: rows.filter((r) => r.unlogged).length };
@@ -113,13 +116,14 @@ function render() {
       <td class="muted">${dateLabel(p.lastMet)}</td>
     </tr>`).join('');
 
-  const recentRows = recent.map((g) => `<li><span class="pl-badge" data-result="${g.result}">${RESULT_LABEL[g.result]}</span>${g.source === 'counter' ? '<i class="ph ph-heartbeat lc-source" title="Logged by the life counter" aria-label="Logged by the life counter"></i>' : ''}
+  const recentRows = recent.map((g) => `<li><span class="pl-badge" data-result="${g.result}">${RESULT_LABEL[g.result]}</span>${sourceMark(g)}
       <a href="/decks/${g.deck_id}/games" data-play-deck="${g.deck_id}">${escapeHtml(deckName.get(g.deck_id) || 'Deck')}</a>
       <span class="muted">${dateLabel(parseTime(g.played_at))} · ${g.seat ? `${ordinal(g.seat)} of ${g.players}` : `${g.players} players`}</span>
       ${(g.opponents || []).length ? `<span class="muted">vs ${g.opponents.map((o) => `${pips(o.colors)} ${escapeHtml(o.deck || o.name)}`).join(', ')}</span>` : ''}</li>`).join('');
 
   root.innerHTML = `
-    ${games.length ? '' : `<div class="grid-message"><i class="ph ph-trophy"></i><h3>No games logged yet</h3><p>Open a deck and use its Games tab to log a result. It takes a couple of taps.</p></div>`}
+    ${gameKindSwitch(state.data.games)}
+    ${state.data.games.length ? '' : `<div class="grid-message"><i class="ph ph-trophy"></i><h3>No games logged yet</h3><p>Open a deck and use its Games tab to log a result. It takes a couple of taps.</p></div>`}
     <section class="an-section an-wide">
       <h3>My decks <span class="muted">${plural(games.length, 'game')}</span></h3>
       <div class="play-controls">${filter}${sort}</div>
@@ -140,6 +144,12 @@ function onClick(e) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     window.dispatchEvent(new CustomEvent('navigate', { detail: { path: link.getAttribute('href') } }));
+    return;
+  }
+  const kind = e.target.closest('[data-game-kind]');
+  if (kind) {
+    setGameKind(kind.dataset.gameKind);
+    render();
     return;
   }
   const show = e.target.closest('[data-play-show]');

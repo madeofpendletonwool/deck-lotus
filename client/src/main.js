@@ -14,6 +14,8 @@ import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { setupNavDrawer } from './components/navDrawer.js';
 import { loadCopyFeatures } from './utils/copyFeatures.js';
+import { loadPhaseStatus } from './utils/phase.js';
+import { setupPhaseSettings } from './components/phaseSettings.js';
 import { setupNotifications } from './components/notifications.js';
 import { setupApiDocs } from './components/apiDocs.js';
 import { setupImporter } from './components/importer.js';
@@ -57,7 +59,7 @@ const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sea
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
-  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|combos|upgrades|health))?\/?$/);
+  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|simulate|combos|upgrades|health))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
   if (/^\/settings\/api\/?$/.test(pathname)) return { page: 'api-docs', deckId: null };
@@ -144,7 +146,7 @@ class App {
     document.getElementById('auth-page').classList.add('hidden');
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
-    await loadIntelFeatures();
+    await Promise.all([loadIntelFeatures(), loadPhaseStatus()]);
     loadCopyFeatures(); // Shows the drawer's Locations entry when storage locations are on
     refreshNewCardsBadge();
     this.route();
@@ -283,6 +285,7 @@ class App {
     setupExchangeSettings();
     setupCopyDetails();
     setupLifeCounter();
+    setupPhaseSettings();
   }
 }
 

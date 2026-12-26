@@ -31,6 +31,13 @@ data class ScannedCard(
     val needsReview get() = !printingCertain || confidence == "LOW"
 }
 
+/** One entry per copy, the way uploads count them. */
+fun List<ScannedCard>.asCopies(): List<ScannedCard> = flatMap { c -> List(c.count) { c.copy(count = 1) } }
+
+/** The reverse of [asCopies]: copies from the same scan become one row with a count again. */
+fun List<ScannedCard>.asRows(): List<ScannedCard> =
+    groupBy { it.key }.values.map { copies -> copies.first().copy(count = copies.sumOf { it.count }) }
+
 /** Scans survive the app being killed; this is the only copy until inventory sync exists. */
 class SessionStore(private val file: File) {
     private val json = Json { ignoreUnknownKeys = true }

@@ -9,7 +9,7 @@ router.get('/status', authenticate, (req, res) => {
 });
 
 // Proxy to POST /buyer/optimizer
-// Body: { items: [{ name, quantity, condition?, foil? }], model? }
+// Body: { items: [{ name, quantity, condition?, foil?, uuid? }], model? }
 router.post('/optimize', authenticate, async (req, res, next) => {
   try {
     const { items, model } = req.body;

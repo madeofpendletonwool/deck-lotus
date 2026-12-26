@@ -9,6 +9,7 @@
  */
 import api from '../services/api.js';
 import { showToast, openDrawer, copyText } from '../utils/ui.js';
+import { manaPoolListUrl } from '../utils/manaPool.js';
 import { splitCart, cartText, VENDOR_ENTRY_URLS } from '../../../shared/cartSplit.js';
 import { shoppingSelection } from './shopping.js';
 
@@ -173,7 +174,7 @@ function cartHtml(cart) {
       </header>
       <div class="cs-cart-actions">
         <button type="button" class="btn btn-secondary btn-sm" data-action="copy-cart"><i class="ph ph-clipboard-text"></i> Copy for ${esc(cart.name)}</button>
-        <a class="btn btn-ghost btn-sm" href="${VENDOR_ENTRY_URLS[cart.vendor]}" target="_blank" rel="noopener">Open ${cart.vendor === 'cardkingdom' ? 'deck builder' : 'mass entry'} <i class="ph ph-arrow-square-out"></i></a>
+        <a class="btn btn-ghost btn-sm" href="${cart.vendor === 'manapool' ? manaPoolListUrl(cartText(cart, { exact: prefs.printings === 'listed' }), { exact: prefs.printings === 'listed' }) : VENDOR_ENTRY_URLS[cart.vendor]}" target="_blank" rel="noopener">Open ${cart.vendor === 'cardkingdom' ? 'deck builder' : 'mass entry'} <i class="ph ph-arrow-square-out"></i></a>
       </div>
       ${open ? `<table class="cs-items">
         ${cart.items.map((i) => `<tr>

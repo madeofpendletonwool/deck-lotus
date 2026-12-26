@@ -5,6 +5,7 @@
  * browser, so a refresh in the middle of a shop keeps your place.
  */
 import api from '../services/api.js';
+import { optimizedListUrl } from '../utils/manaPool.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import '../styles/prices.css';
 import { formatMana, showToast, popover, openDrawer, copyText, confirmDialog } from '../utils/ui.js';
@@ -622,7 +623,8 @@ async function runOptimizer() {
   btn.innerHTML = '<i class="ph ph-spinner"></i> Optimizing…';
   resultsEl.innerHTML = `<p class="muted">Pricing ${plural(items.length, 'card')} across Mana Pool sellers…</p>`;
   try {
-    renderOptimizerResults(await api.manaPoolOptimize(items, model), resultsEl);
+    const result = await api.manaPoolOptimize(items, model);
+    renderOptimizerResults(result, resultsEl, optimizedListUrl(items, result.unmatched));
   } catch (err) {
     resultsEl.innerHTML = `<div class="shop-opt-error"><i class="ph ph-warning"></i> ${esc(err.message)}${err.message.includes('token') ? '<br><small>Set MANAPOOL_API_TOKEN in the server\'s environment to use the optimizer.</small>' : ''}</div>`;
   } finally {
@@ -631,7 +633,7 @@ async function runOptimizer() {
   }
 }
 
-function renderOptimizerResults(result, el) {
+function renderOptimizerResults(result, el, listUrl) {
   const totals = result.totals;
   const cart = result.cart ?? [];
   if (!totals && !cart.length) {
@@ -643,8 +645,9 @@ function renderOptimizerResults(result, el) {
   el.innerHTML = `
     <div class="shop-opt-total">
       <span><strong>${fmt(totals?.total_cents)}</strong> across ${sellers} seller${sellers !== 1 ? 's' : ''}</span>
-      <a href="https://manapool.com/cart" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Finish on Mana Pool <i class="ph ph-arrow-square-out"></i></a>
+      <a href="${listUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Open list on Mana Pool <i class="ph ph-arrow-square-out"></i></a>
     </div>
+    <p class="muted">Mana Pool's cart can't be filled from here, so this opens its Mass Entry with your list ready. Prices there can differ a little; its Optimize Price button does the same search.</p>
     ${totals ? `<table class="an-table shop-opt-table">
       <tr><th>Cards</th><td>${fmt(totals.subtotal_cents)}</td></tr>
       <tr><th>Shipping</th><td>${fmt(totals.shipping_cents)}</td></tr>

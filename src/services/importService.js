@@ -85,6 +85,7 @@ export function parseCsvDeckList(text) {
     notes: col('notes', 'note'),
     maybe: col('maybeboard'),
     board: col('board'),
+    finish: col('finish', 'foil', 'printing'),
   };
   if (idx.name < 0) return [];
 
@@ -103,7 +104,8 @@ export function parseCsvDeckList(text) {
       name,
       setCode: idx.set >= 0 && f[idx.set] ? f[idx.set].toUpperCase() : null,
       collectorNumber: idx.number >= 0 && f[idx.number] ? f[idx.number] : null,
-      isFoil: false,
+      isFoil: /^(foil|etched|true|1|yes)$/i.test(idx.finish >= 0 ? f[idx.finish] : ''),
+      ...(idx.finish >= 0 && /^etched$/i.test(f[idx.finish]) ? { finish: 'etched' } : {}),
       isSideboard: boardField === 'sideboard',
       isCommander: boardField === 'commander',
       boardType: isMaybe ? 'maybeboard' : boardField === 'sideboard' ? 'sideboard' : 'mainboard',
@@ -176,9 +178,10 @@ function parseCardLine(line) {
   const quantity = parseInt(quantityMatch[1]);
   let remainder = quantityMatch[2];
 
-  // Check for foil marker
-  const isFoil = remainder.includes('*F*');
-  remainder = remainder.replace(/\*F\*/g, '').trim();
+  // Foil and etched markers (Moxfield)
+  const isEtched = /\*E\*/i.test(remainder);
+  const isFoil = isEtched || /\*F\*/i.test(remainder);
+  remainder = remainder.replace(/\*[FE]\*/gi, '').trim();
 
   // Extract set code and collector number (Moxfield format)
   let setCode = null;
@@ -206,7 +209,8 @@ function parseCardLine(line) {
     name: cardName,
     setCode,
     collectorNumber,
-    isFoil
+    isFoil,
+    ...(isEtched ? { finish: 'etched' } : {}),
   };
 }
 
@@ -313,10 +317,12 @@ const VALID_FINISHES = new Set(['nonfoil', 'foil', 'etched']);
  *   - 'default': claim any free copies already in the user's collection (default)
  *   - 'owned':   add every mainboard/sideboard card to the user's inventory and claim them for this deck
  *   - 'proxy':   mark every mainboard/sideboard card in this deck as proxied (without touching inventory)
+ * `options.exactPrintings`: the deck only counts copies of the exact printing and finish as owned
  */
-export function importDeck(userId, deckName, format, cardList, { ownershipMode = 'default' } = {}) {
+export function importDeck(userId, deckName, format, cardList, { ownershipMode = 'default', exactPrintings = false } = {}) {
   const mode = ownershipMode === 'owned' || ownershipMode === 'proxy' ? ownershipMode : 'default';
-  const settings = isCubeFormat(format) ? JSON.stringify(DEFAULT_CUBE_SETTINGS) : null;
+  const options = { ...(isCubeFormat(format) ? DEFAULT_CUBE_SETTINGS : {}), ...(exactPrintings ? { exactPrintings: true } : {}) };
+  const settings = Object.keys(options).length ? JSON.stringify(options) : null;
   const result = db.prepare(
     `INSERT INTO decks (user_id, name, format, settings, created_at, updated_at)
      VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))`
@@ -327,8 +333,8 @@ export function importDeck(userId, deckName, format, cardList, { ownershipMode =
 
   const findRow = db.prepare(`SELECT id, board_type FROM deck_cards WHERE deck_id = ? AND printing_id = ? AND is_sideboard = ?`);
   const insertCard = db.prepare(
-    `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes, foil_quantity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   // Another printing of the same card that this board doesn't use yet
   const otherPrinting = db.prepare(
@@ -338,7 +344,7 @@ export function importDeck(userId, deckName, format, cardList, { ownershipMode =
      ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
      LIMIT 1`
   );
-  const addCopies = db.prepare(`UPDATE deck_cards SET quantity = quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`);
+  const addCopies = db.prepare(`UPDATE deck_cards SET quantity = quantity + ?, foil_quantity = foil_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`);
   const logChange = db.prepare(`INSERT INTO deck_changes (deck_id, action, card_name, quantity, board_type) VALUES (?, 'add', ?, ?, ?)`);
   const markOwnedCard = db.prepare(
     `INSERT INTO owned_cards (user_id, card_id, quantity) VALUES (?, ?, 1)
@@ -363,6 +369,8 @@ export function importDeck(userId, deckName, format, cardList, { ownershipMode =
       const boardType = cardData.boardType || (cardData.isSideboard ? 'sideboard' : 'mainboard');
       const isSideboard = boardType === 'sideboard' ? 1 : 0;
       const tags = cardData.tags?.length ? JSON.stringify([...new Set(cardData.tags)].slice(0, 30)) : null;
+      const finish = VALID_FINISHES.has(cardData.finish) ? cardData.finish : (cardData.isFoil ? 'foil' : 'nonfoil');
+      const foil = finish === 'nonfoil' ? 0 : cardData.quantity;
       let printingId = card.printing_id;
       let existing = findRow.get(deckId, printingId, isSideboard);
       if (existing && existing.board_type !== boardType) {
@@ -374,12 +382,11 @@ export function importDeck(userId, deckName, format, cardList, { ownershipMode =
         }
       }
       if (existing) {
-        addCopies.run(cardData.quantity, cardData.isCommander ? 1 : 0, existing.id);
+        addCopies.run(cardData.quantity, foil, cardData.isCommander ? 1 : 0, existing.id);
       } else {
-        insertCard.run(deckId, printingId, cardData.quantity, isSideboard, cardData.isCommander ? 1 : 0, boardType, tags, cardData.colorCategory || null, cardData.notes || null);
+        insertCard.run(deckId, printingId, cardData.quantity, isSideboard, cardData.isCommander ? 1 : 0, boardType, tags, cardData.colorCategory || null, cardData.notes || null, foil);
       }
       if (mode === 'owned' && boardType !== 'maybeboard') {
-        const finish = VALID_FINISHES.has(cardData.finish) ? cardData.finish : (cardData.isFoil ? 'foil' : 'nonfoil');
         addToStack(db, { userId, printingId, finish, quantity: cardData.quantity });
         markOwnedCard.run(userId, card.id);
         addedToInventory += cardData.quantity;

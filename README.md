@@ -200,6 +200,9 @@ docker compose up -d --build
 - **Real Legality Checks** — deck size, copy limits (basics and "any number of" cards exempt), restricted cards, sideboard size, commander eligibility per format, partners and backgrounds, color identity, Canadian Highlander points, and the Two-Headed Giant team limit. A chip in the deck header shows the result live, and one click lists every format the deck is legal in
 - **Drag & Drop** — reorder cards between boards
 - **Layout Views** — full card, compact, and ultra-compact views
+- **Foils** — mark cards foil from their row (or how many copies, in the printing picker); prices, exports and the shopping list follow
+- **Whole-deck Ownership** — mark a deck as owned or proxied in one go, filling only what's missing or changing every card. Deck tiles show Owned, Proxies, Owned + proxies or what's missing
+- **Exact Versions** — a deck can count only the exact printing and finish it lists as owned, instead of any copy of the card
 
 ### Deck Analysis and Playtesting
 Every deck (and every shared deck link) has **Analysis** and **Playtest** views next to the list, at `/decks/:id/analysis` and `/decks/:id/playtest`.

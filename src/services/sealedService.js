@@ -478,20 +478,22 @@ function createDeckFromList(userId, deckName, setCode, list) {
   const deckId = Number(db.run(`INSERT INTO decks (user_id, name, format, description) VALUES (?, ?, ?, ?)`,
     [userId, deckName.slice(0, 100), commander ? 'commander' : null, `Opened from a sealed ${setCode} precon`]).lastInsertRowid);
   const rows = new Map();
-  for (const [uuid, count, board] of list) {
+  for (const [uuid, count, board, finish] of list) {
     const printing = printingByUuid(uuid);
     if (!printing) continue;
     const isSide = board === 'sideboard' ? 1 : 0;
+    const foil = finish && finish !== 'nonfoil' ? count : 0;
     const key = `${printing.id}|${isSide}`;
     const prev = rows.get(key);
     if (prev) {
       prev.count += count;
+      prev.foil += foil;
       prev.commander ||= board === 'commander';
-    } else rows.set(key, { printing, count, isSide, commander: board === 'commander' });
+    } else rows.set(key, { printing, count, foil, isSide, commander: board === 'commander' });
   }
   for (const r of rows.values()) {
-    db.run(`INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type) VALUES (?, ?, ?, ?, ?, ?)`,
-      [deckId, r.printing.id, r.count, r.isSide, r.commander ? 1 : 0, r.isSide ? 'sideboard' : 'mainboard']);
+    db.run(`INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, foil_quantity) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [deckId, r.printing.id, r.count, r.isSide, r.commander ? 1 : 0, r.isSide ? 'sideboard' : 'mainboard', r.foil]);
   }
   claimFreeCopiesForDeck(userId, deckId);
   return deckId;

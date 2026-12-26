@@ -7,6 +7,7 @@ import db from '../db/connection.js';
 import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { resolveRules } from '../../shared/formats.js';
 import { lentByCard } from '../db/loans.js';
+import { exactFreeByCard } from './ownershipService.js';
 import { collectionReport, contestedCards, deckIdentity, binderFits, claimsCopies } from '../../shared/collection.js';
 
 const BOARD_SQL = `COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
@@ -98,7 +99,7 @@ function buildReport(userId, rows, deckId, ownDeck) {
   }
   const toPrice = cardIds.filter((id) => (held.get(id) || 0) < demand.get(id));
 
-  return collectionReport({ rows, owned, otherDecks, cheapest: cheapestPrices(toPrice), ownDeck });
+  return collectionReport({ rows, owned, otherDecks, cheapest: cheapestPrices(toPrice), ownDeck, exactFree: ownDeck ? exactFreeByCard(userId, deckId) : null });
 }
 
 /** The ownership report for one of the user's decks, or null when it isn't theirs. */

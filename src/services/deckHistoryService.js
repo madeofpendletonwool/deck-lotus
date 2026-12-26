@@ -103,7 +103,7 @@ function pickPrinting(deckId, cardId, isSideboard) {
 
 /**
  * A version's rows by printing, for the cards whose every copy can be put back exactly:
- * Map board → Map card name → [{ printingId, quantity, owned, proxy, tags, color_category, notes }].
+ * Map board → Map card name → [{ printingId, quantity, owned, proxy, foil, tags, color_category, notes }].
  * Versions saved before migration 040 have none. A card is left out when any of its printings
  * no longer resolves (then it restores by name).
  */
@@ -143,6 +143,7 @@ function savedPrintings(versionId, targets) {
       quantity: Math.max(1, Number(r.quantity) || 1),
       owned: Math.max(0, Number(r.owned) || 0),
       proxy: Math.max(0, Number(r.proxy) || 0),
+      foil: Math.max(0, Number(r.foil) || 0),
       tags: r.tags ?? null,
       color_category: r.color_category ?? null,
       notes: r.notes ?? null,
@@ -240,7 +241,7 @@ export function restoreDeckVersion(deckId, userId, versionId) {
           if (w.quantity < r.quantity) db.run(`UPDATE deck_cards SET quantity = ? WHERE id = ?`, [w.quantity, r.id]);
           else if (w.quantity > r.quantity) grow.push({ rowId: r.id, n: w.quantity - r.quantity, w });
           // Owned copies over the saved count go back to the collection now, before others are claimed
-          db.run(`UPDATE deck_cards SET owned_quantity = MIN(owned_quantity, ?) WHERE id = ?`, [w.owned, r.id]);
+          db.run(`UPDATE deck_cards SET owned_quantity = MIN(owned_quantity, ?), foil_quantity = ? WHERE id = ?`, [w.owned, w.foil, r.id]);
           settle.push({ id: r.id, w });
           wantBy.delete(r.printing_id);
         }
@@ -268,6 +269,7 @@ export function restoreDeckVersion(deckId, userId, versionId) {
       }
       // Owned copies back up to the saved count where the collection has them free; proxies as saved
       for (const { id, w } of settle) {
+        db.run(`UPDATE deck_cards SET foil_quantity = ? WHERE id = ?`, [w.foil, id]);
         const { owned_quantity: owned } = db.get(`SELECT owned_quantity FROM deck_cards WHERE id = ?`, [id]);
         if (w.owned > owned) claimFreeCopies(userId, id, w.owned - owned);
         db.run(`UPDATE deck_cards SET proxy_quantity = ? WHERE id = ?`, [w.proxy, id]);

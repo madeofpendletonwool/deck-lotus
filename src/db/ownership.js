@@ -12,11 +12,15 @@
  *   - copies out on loan aren't available to any deck: they come out of the pool before the
  *     hand-out, so lending one is like the collection shrinking (see ./loans.js)
  *
+ *   - a deck set to match exact versions (settings.exactPrintings) only holds copies of each row's own
+ *     printing and finish (see shared/finishes.js)
+ *
  * Everything takes a connection with `prepare()` (better-sqlite3 or the app's DbAdapter) so the
  * migration and the MTGJSON sync script can use it without opening the app's database.
  */
 
 import { lentByCard } from './loans.js';
+import { exactCaps } from '../../shared/finishes.js';
 
 export const BOARD_SQL =`COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
 export const HOLDS_COPIES_SQL = `${BOARD_SQL} != 'maybeboard'`;
@@ -95,6 +99,65 @@ export function copiesOf(conn, userId, cardId) {
   return { owned, assigned, free: Math.max(0, owned - assigned), decks: [...decks.values()] };
 }
 
+/** Is this deck set to only take copies of the exact printing and finish? (queries alias decks as d) */
+export const EXACT_DECK_SQL = `COALESCE(json_extract(CASE WHEN json_valid(d.settings) THEN d.settings END, '$.exactPrintings'), 0)`;
+
+/**
+ * The card's rows in decks that match exact versions, in hand-out order, and the user's copies by
+ * version: { rows, owned } for exactCaps. A version is a set and collector number, because
+ * double-faced cards have a printings row per face.
+ */
+function exactRows(conn, userId, cardId) {
+  const version = `p.set_code || '|' || COALESCE(p.collector_number, '')`;
+  const rows = conn.prepare(
+    `SELECT dc.id, dc.quantity, dc.owned_quantity, dc.foil_quantity, p.finishes, ${version} AS version
+     FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id JOIN printings p ON p.id = dc.printing_id
+     WHERE d.user_id = ? AND p.card_id = ? AND ${HOLDS_COPIES_SQL} AND ${EXACT_DECK_SQL}
+     ORDER BY ${HAND_OUT_ORDER_SQL}`
+  ).all(userId, cardId);
+  const owned = new Map();
+  if (rows.length) {
+    for (const r of conn.prepare(
+      `SELECT ${version} AS version, SUM(CASE WHEN op.finish = 'nonfoil' THEN op.quantity ELSE 0 END) AS nonfoil,
+              SUM(CASE WHEN op.finish = 'nonfoil' THEN 0 ELSE op.quantity END) AS foil
+       FROM owned_printings op JOIN printings p ON p.id = op.printing_id
+       WHERE op.user_id = ? AND p.card_id = ? GROUP BY version`
+    ).all(userId, cardId)) owned.set(r.version, r);
+  }
+  return { rows, owned };
+}
+
+/**
+ * The most copies this row can hold when its deck matches exact versions: copies of its printing
+ * and finish that no other such row has. Infinity for other decks.
+ */
+export function exactCap(conn, userId, cardId, deckCardId) {
+  const { rows, owned } = exactRows(conn, userId, cardId);
+  return exactCaps(rows, owned, { last: Number(deckCardId) }).get(Number(deckCardId)) ?? Infinity;
+}
+
+function hasExactDecks(conn, userId) {
+  return !!conn.prepare(`SELECT 1 FROM decks d WHERE d.user_id = ? AND ${EXACT_DECK_SQL} LIMIT 1`).get(userId);
+}
+
+/** Take copies out of exact-version rows that the collection has no such version for. */
+function releaseInexact(conn, userId, cardIds) {
+  if (!hasExactDecks(conn, userId)) return 0;
+  const set = conn.prepare(`UPDATE deck_cards SET owned_quantity = ? WHERE id = ?`);
+  let released = 0;
+  for (const cardId of cardIds) {
+    const { rows, owned } = exactRows(conn, userId, cardId);
+    const caps = exactCaps(rows, owned);
+    for (const r of rows) {
+      const over = r.owned_quantity - caps.get(r.id);
+      if (over <= 0) continue;
+      set.run(caps.get(r.id), r.id);
+      released += over;
+    }
+  }
+  return released;
+}
+
 /**
  * Give back copies the collection no longer has. Copies leave the newest decks first, and the
  * sideboard before the mainboard. `cardIds` null means every card the user's decks hold.
@@ -111,9 +174,9 @@ export function releaseExcess(conn, userId, cardIds = null) {
   ids = [...new Set(ids.map(Number).filter(Number.isInteger))];
   if (!ids.length) return 0;
 
+  let released = releaseInexact(conn, userId, ids);
   const owned = ownedTotals(conn, userId, ids);
   const set = conn.prepare(`UPDATE deck_cards SET owned_quantity = ? WHERE id = ?`);
-  let released = 0;
   for (const [cardId, rows] of byCard(holdingRows(conn, userId, ids))) {
     let excess = rows.reduce((s, r) => s + r.owned_quantity, 0) - (owned.get(cardId) || 0);
     for (let i = rows.length - 1; i >= 0 && excess > 0; i--) {
@@ -146,7 +209,7 @@ export function claimFree(conn, userId, deckCardId, max = Infinity) {
   ).get(deckCardId, userId);
   if (!row || row.board_type === 'maybeboard') return 0;
   const { free } = copiesOf(conn, userId, row.card_id);
-  const add = Math.max(0, Math.min(max, row.quantity - row.owned_quantity, free));
+  const add = Math.max(0, Math.min(max, row.quantity - row.owned_quantity, free, exactCap(conn, userId, row.card_id, row.id) - row.owned_quantity));
   if (add) conn.prepare(`UPDATE deck_cards SET owned_quantity = owned_quantity + ? WHERE id = ?`).run(add, row.id);
   return add;
 }

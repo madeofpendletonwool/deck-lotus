@@ -2,8 +2,9 @@ import db from '../db/connection.js';
 import crypto from 'crypto';
 import { validateDeck, FORMATS, isCubeFormat, DEFAULT_CUBE_SETTINGS, parsePointsList } from '../../shared/formats.js';
 import { getSettings } from './settingsService.js';
-import { PRINTING_PRICE_SQL, CHEAPEST_PRINTING_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
-import { claimFreeCopies, claimFreeCopiesForDeck } from './ownershipService.js';
+import { PRINTING_PRICE_SQL, DECK_ROW_PRICE_SQL, CHEAPEST_PRINTING_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { claimFreeCopies, claimFreeCopiesForDeck, deckReadiness, isExactDeck, rematchDeck } from './ownershipService.js';
+import { foilCopies } from '../../shared/finishes.js';
 import { HOLDS_COPIES_SQL } from '../db/ownership.js';
 import { annotateLoans } from './loanService.js';
 import { groupDeckTokens } from '../utils/relatedCards.js';
@@ -84,6 +85,7 @@ export function getUserDecks(userId) {
   );
 
   const totals = deckTotals(userId);
+  const readiness = deckReadiness(userId);
 
   // Cover image: the commander if there is one, otherwise the highest mana value creature.
   // Stable on purpose, so a deck's tile doesn't change every time the page loads.
@@ -106,6 +108,8 @@ export function getUserDecks(userId) {
     return {
       ...deck,
       total_price: totals.get(deck.id) ?? 0,
+      ready: readiness.get(deck.id)?.ready ?? null,
+      missing_count: readiness.get(deck.id)?.missing ?? null,
       preview_image: randomCard?.image_url || null
     };
   });
@@ -118,7 +122,7 @@ export function getUserDecks(userId) {
 function deckTotals(userId) {
   const rows = db.all(
     `SELECT dc.deck_id, dc.quantity,
-      COALESCE(${PRINTING_PRICE_SQL}, ${CHEAPEST_PRINTING_SQL}) as price
+      COALESCE(${DECK_ROW_PRICE_SQL}, ${CHEAPEST_PRINTING_SQL}) as price
      FROM deck_cards dc
      JOIN decks d ON d.id = dc.deck_id
      JOIN printings p ON dc.printing_id = p.id
@@ -181,6 +185,8 @@ export function getDeckById(deckId, userId) {
       dc.notes,
       dc.owned_quantity,
       dc.proxy_quantity,
+      dc.foil_quantity,
+      p.finishes,
       (SELECT COALESCE(SUM(op.quantity), 0) FROM owned_printings op JOIN printings op_p ON op.printing_id = op_p.id WHERE op.user_id = ? AND op_p.card_id = c.id) as collection_quantity,
       (SELECT COALESCE(SUM(dc2.owned_quantity), 0) FROM deck_cards dc2 JOIN decks d2 ON d2.id = dc2.deck_id JOIN printings p2 ON p2.id = dc2.printing_id WHERE d2.user_id = ? AND p2.card_id = c.id) as assigned_quantity
      FROM deck_cards dc
@@ -203,8 +209,37 @@ export function getDeckById(deckId, userId) {
     ...deck,
     settings: parseSettings(deck.settings),
     // Copies out on loan aren't free, and a row they left short says who has them
-    cards: annotateLoans(userId, deck.id, cards).map(withOwnership),
+    cards: annotateLoans(userId, deck.id, annotateVersions(userId, deck.id, cards)).map(withOwnership),
   };
+}
+
+/**
+ * For each row: foil_quantity (its foil copies, given the finishes the printing comes in),
+ * version_quantity (copies you own of that exact printing and finish) and, in a deck that matches
+ * exact versions, exact: 1.
+ */
+function annotateVersions(userId, deckId, cards) {
+  const version = (c) => `${c.card_id}|${c.set_code}|${c.collector_number ?? ''}`;
+  const owned = new Map(db.all(
+    `SELECT p.card_id, p.set_code, p.collector_number,
+            SUM(CASE WHEN op.finish = 'nonfoil' THEN op.quantity ELSE 0 END) AS nonfoil,
+            SUM(CASE WHEN op.finish = 'nonfoil' THEN 0 ELSE op.quantity END) AS foil
+     FROM owned_printings op JOIN printings p ON p.id = op.printing_id
+     WHERE op.user_id = ? AND p.card_id IN (SELECT p2.card_id FROM deck_cards dc JOIN printings p2 ON p2.id = dc.printing_id WHERE dc.deck_id = ?)
+     GROUP BY p.card_id, p.set_code, p.collector_number`,
+    [userId, deckId]
+  ).map((r) => [version(r), r]));
+  const exact = isExactDeck(deckId);
+  return cards.map((c) => {
+    const have = owned.get(version(c)) || { foil: 0, nonfoil: 0 };
+    const foil = foilCopies(c);
+    return {
+      ...c,
+      foil_quantity: foil,
+      version_quantity: Math.min(foil, have.foil) + Math.min(c.quantity - foil, have.nonfoil),
+      ...(exact ? { exact: 1 } : {}),
+    };
+  });
 }
 
 /**
@@ -213,12 +248,15 @@ export function getDeckById(deckId, userId) {
  * its copies are in the deck. Maybeboard rows hold none, so they count as owned when free copies
  * would cover them.
  *
+ * In a deck that matches exact versions, free_quantity only counts copies of the row's version.
+ *
  * proxy_quantity is the copies that are proxies. A row is covered (is_covered) when real copies
  * and proxies between them fill it, so it isn't missing; is_proxied when some of those are proxies.
  */
 function withOwnership(card) {
   const { assigned_quantity, ...rest } = card;
-  const free = Math.max(0, (card.collection_quantity || 0) - (assigned_quantity || 0) - (card.lent_quantity || 0));
+  let free = Math.max(0, (card.collection_quantity || 0) - (assigned_quantity || 0) - (card.lent_quantity || 0));
+  if (card.exact) free = Math.min(free, Math.max(0, card.version_quantity - card.owned_quantity));
   const maybe = card.board_type === 'maybeboard';
   const covered = maybe ? free : card.owned_quantity;
   const proxies = maybe ? 0 : Math.max(0, Number(card.proxy_quantity) || 0);
@@ -269,6 +307,7 @@ export function updateDeck(deckId, userId, updates) {
     throw new Error('Deck not found or access denied');
   }
 
+  const wasExact = isExactDeck(deckId);
   const fields = [];
   const params = [];
 
@@ -302,6 +341,8 @@ export function updateDeck(deckId, userId, updates) {
     `UPDATE decks SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
     params
   );
+  // Copies that no longer count go back to the collection, and ones that now do come in
+  if (settings !== undefined && isExactDeck(deckId) !== wasExact) db.transaction(() => rematchDeck(userId, deckId));
 
   return getDeckById(deckId, userId);
 }
@@ -432,7 +473,7 @@ export function addScannedPrintingToDeck(deck, printingId, quantity, board = 'ma
  */
 function mergeIntoExistingPrinting(deckId, deckCardId, printingId) {
   const row = db.get(
-    `SELECT id, quantity, owned_quantity, proxy_quantity, is_sideboard, is_commander, board_type FROM deck_cards WHERE id = ? AND deck_id = ?`,
+    `SELECT id, quantity, owned_quantity, proxy_quantity, foil_quantity, is_sideboard, is_commander, board_type FROM deck_cards WHERE id = ? AND deck_id = ?`,
     [deckCardId, deckId]
   );
   if (!row) return false;
@@ -454,8 +495,8 @@ function mergeIntoExistingPrinting(deckId, deckCardId, printingId) {
 
   db.transaction(() => {
     db.run(
-      `UPDATE deck_cards SET quantity = quantity + ?, owned_quantity = owned_quantity + ?, proxy_quantity = proxy_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`,
-      [row.quantity, row.owned_quantity, row.proxy_quantity, row.is_commander, other.id]
+      `UPDATE deck_cards SET quantity = quantity + ?, owned_quantity = owned_quantity + ?, proxy_quantity = proxy_quantity + ?, foil_quantity = foil_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`,
+      [row.quantity, row.owned_quantity, row.proxy_quantity, row.foil_quantity, row.is_commander, other.id]
     );
     db.run(`DELETE FROM deck_cards WHERE id = ?`, [row.id]);
   });
@@ -470,7 +511,7 @@ function mergeIntoExistingPrinting(deckId, deckCardId, printingId) {
  */
 function mergeIntoBoard(deckId, deckCardId, boardType) {
   const row = db.get(
-    `SELECT id, printing_id, quantity, owned_quantity, proxy_quantity, is_commander, ${BOARD_TYPE_SQL} AS board_type
+    `SELECT id, printing_id, quantity, owned_quantity, proxy_quantity, foil_quantity, is_commander, ${BOARD_TYPE_SQL} AS board_type
      FROM deck_cards WHERE id = ? AND deck_id = ?`,
     [deckCardId, deckId]
   );
@@ -487,8 +528,8 @@ function mergeIntoBoard(deckId, deckCardId, boardType) {
   const before = deckCardInfo(deckId, row.id);
   db.transaction(() => {
     db.run(
-      `UPDATE deck_cards SET quantity = quantity + ?, owned_quantity = owned_quantity + ?, proxy_quantity = proxy_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`,
-      [row.quantity, row.owned_quantity, row.proxy_quantity, row.is_commander, other.id]
+      `UPDATE deck_cards SET quantity = quantity + ?, owned_quantity = owned_quantity + ?, proxy_quantity = proxy_quantity + ?, foil_quantity = foil_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`,
+      [row.quantity, row.owned_quantity, row.proxy_quantity, row.foil_quantity, row.is_commander, other.id]
     );
     db.run(`DELETE FROM deck_cards WHERE id = ?`, [row.id]);
     if (before) {
@@ -504,7 +545,7 @@ function mergeIntoBoard(deckId, deckCardId, boardType) {
  */
 export function updateDeckCard(deckId, userId, deckCardId, updates) {
   ownedDeck(deckId, userId);
-  const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes } = updates;
+  const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes, foilQuantity } = updates;
   const before = deckCardInfo(deckId, deckCardId);
 
   const fields = [];
@@ -516,6 +557,17 @@ export function updateDeckCard(deckId, userId, deckCardId, updates) {
       return removeCardFromDeck(deckId, userId, deckCardId);
     }
     fields.push('quantity = ?');
+    params.push(quantity);
+  }
+  // More copies of an all-foil row are foil too
+  const row = db.get(`SELECT quantity, foil_quantity FROM deck_cards WHERE id = ? AND deck_id = ?`, [deckCardId, deckId]);
+  if (foilQuantity !== undefined) {
+    const foil = Number(foilQuantity);
+    if (!Number.isInteger(foil) || foil < 0) throw Object.assign(new Error('foilQuantity must be a whole number of copies'), { statusCode: 400 });
+    fields.push('foil_quantity = ?');
+    params.push(foil);
+  } else if (quantity > row?.quantity && row.foil_quantity === row.quantity) {
+    fields.push('foil_quantity = ?');
     params.push(quantity);
   }
   if (boardType !== undefined && mergeIntoBoard(deckId, deckCardId, boardType)) {
@@ -553,6 +605,7 @@ export function updateDeckCard(deckId, userId, deckCardId, updates) {
   }
   if (printingId !== undefined) {
     if (mergeIntoExistingPrinting(deckId, deckCardId, printingId)) {
+      if (isExactDeck(deckId)) rematchDeck(userId, deckId);
       db.run(`UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [deckId]);
       return getDeckById(deckId, userId);
     }
@@ -574,7 +627,8 @@ export function updateDeckCard(deckId, userId, deckCardId, updates) {
 
   const after = deckCardInfo(deckId, deckCardId);
   if (before) logRowChange(deckId, before, after);
-  claimForGrowth(userId, before, after);
+  if ((printingId !== undefined || foilQuantity !== undefined) && isExactDeck(deckId)) rematchDeck(userId, deckId);
+  else claimForGrowth(userId, before, after);
 
   // Update deck timestamp
   db.run(`UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [deckId]);
@@ -608,14 +662,15 @@ function logRowChange(deckId, before, after) {
 }
 
 /**
- * Change many cards at once: add or remove tags, set a color category, move boards or remove.
+ * Change many cards at once: add or remove tags, set a color category, move boards, make them
+ * foil (or not), or remove them.
  * Used by the cube editor's multi-select.
  */
 export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
   ownedDeck(deckId, userId);
   if (!Array.isArray(deckCardIds) || deckCardIds.length === 0) return getDeckById(deckId, userId);
   if (deckCardIds.length > 2000) throw Object.assign(new Error('Too many cards at once'), { statusCode: 400 });
-  const { addTags = [], removeTags = [], colorCategory, boardType, remove } = changes;
+  const { addTags = [], removeTags = [], colorCategory, boardType, foil, remove } = changes;
 
   db.transaction(() => {
     for (const id of deckCardIds) {
@@ -640,6 +695,7 @@ export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
       if (colorCategory !== undefined) {
         db.run(`UPDATE deck_cards SET color_category = ? WHERE id = ?`, [COLOR_CATEGORY_IDS.has(colorCategory) ? colorCategory : null, id]);
       }
+      if (typeof foil === 'boolean') db.run(`UPDATE deck_cards SET foil_quantity = ${foil ? 'quantity' : '0'} WHERE id = ?`, [id]);
       if (boardType && ['mainboard', 'sideboard', 'maybeboard'].includes(boardType)) {
         try {
           db.run(`UPDATE deck_cards SET board_type = ?, is_sideboard = ? WHERE id = ?`, [boardType, boardType === 'sideboard' ? 1 : 0, id]);
@@ -652,6 +708,7 @@ export function bulkUpdateDeckCards(deckId, userId, deckCardIds, changes = {}) {
         claimForGrowth(userId, before, after);
       }
     }
+    if (typeof foil === 'boolean' && isExactDeck(deckId)) rematchDeck(userId, deckId);
     db.run(`UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [deckId]);
   });
 
@@ -722,12 +779,12 @@ export function deckSnapshot(deckId) {
 
 /**
  * The deck's mainboard and sideboard rows by printing, for a version to restore exactly:
- * [{ board, uuid, name, quantity, owned, proxy, tags, color_category, notes }]
+ * [{ board, uuid, name, quantity, owned, proxy, foil, tags, color_category, notes }]
  */
 export function deckPrintings(deckId) {
   return db.all(
     `SELECT COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) as board,
-            p.uuid, c.name, dc.quantity, dc.owned_quantity as owned, dc.proxy_quantity as proxy, dc.tags, dc.color_category, dc.notes
+            p.uuid, c.name, dc.quantity, dc.owned_quantity as owned, dc.proxy_quantity as proxy, dc.foil_quantity as foil, dc.tags, dc.color_category, dc.notes
      FROM deck_cards dc JOIN printings p ON dc.printing_id = p.id JOIN cards c ON p.card_id = c.id
      WHERE dc.deck_id = ? ORDER BY dc.id`,
     [deckId]
@@ -967,8 +1024,10 @@ export function getDeckByShareToken(shareToken) {
       dc.tags,
       dc.color_category,
       dc.notes,
+      dc.foil_quantity,
+      p.finishes,
       -- So the export's price filters work for anyone proxying a shared deck
-      COALESCE(${PRINTING_PRICE_SQL}, ${CHEAPEST_PRINTING_SQL}) as price
+      COALESCE(${DECK_ROW_PRICE_SQL}, ${CHEAPEST_PRINTING_SQL}) as price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
@@ -982,7 +1041,7 @@ export function getDeckByShareToken(shareToken) {
   return {
     ...deck,
     settings: parseSettings(deck.settings),
-    cards,
+    cards: cards.map((c) => ({ ...c, foil_quantity: foilCopies(c) })),
     is_shared: true,
   };
 }
@@ -1031,7 +1090,8 @@ export function importSharedDeck(shareToken, userId) {
 
   // Create new deck for the user
   // A teammate deck belongs to the original owner, so it doesn't carry over
-  const { teammateDeckId, ...settings } = sharedDeck.settings || {};
+  // (nor does matching exact versions, which is about the owner's collection)
+  const { teammateDeckId, exactPrintings, ...settings } = sharedDeck.settings || {};
   const newDeck = createDeck(
     userId,
     `${sharedDeck.name} (imported)`,
@@ -1043,9 +1103,9 @@ export function importSharedDeck(shareToken, userId) {
   // Copy all cards to the new deck
   for (const card of sharedDeck.cards) {
     db.run(
-      `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [newDeck.id, card.printing_id, card.quantity, card.is_sideboard, card.is_commander, card.board_type, card.tags, card.color_category, card.notes]
+      `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes, foil_quantity)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [newDeck.id, card.printing_id, card.quantity, card.is_sideboard, card.is_commander, card.board_type, card.tags, card.color_category, card.notes, card.foil_quantity]
     );
   }
   claimFreeCopiesForDeck(userId, newDeck.id);

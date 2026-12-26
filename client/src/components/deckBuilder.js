@@ -1,4 +1,5 @@
 import api from '../services/api.js';
+import { manaPoolUrl, manaPoolListUrl, optimizedListUrl } from '../utils/manaPool.js';
 import { showLoading, hideLoading, debounce, formatMana, showToast, hideModal, copyText } from '../utils/ui.js';
 import { showCardDetail } from './cards.js';
 import { setupExportModal, openExportModal } from './exportModal.js';
@@ -350,12 +351,12 @@ export function setupDeckBuilder() {
       ? cards.flatMap((c) => {
         const foil = foilCopies(c);
         return [{ quantity: foil, foil: true }, { quantity: c.quantity - foil }]
-          .filter((i) => i.quantity > 0).map((i) => ({ name: c.name, uuid: c.uuid, ...i }));
+          .filter((i) => i.quantity > 0).map((i) => ({ name: c.name, uuid: c.uuid, set: c.set_code, number: c.collector_number, ...i }));
       })
       : cards.map(c => ({ name: c.name, quantity: c.quantity ?? 1 }));
     try {
       const result = await api.manaPoolOptimize(items, model);
-      renderOptimizerResults(result, resultsEl);
+      renderOptimizerResults(result, resultsEl, optimizedListUrl(items, result.unmatched));
     } catch (err) {
       resultsEl.innerHTML = `<div style="color:#f87171;padding:1rem;border-radius:6px;background:rgba(248,113,113,0.1);">
         <i class="ph ph-warning"></i> ${err.message}
@@ -1456,7 +1457,7 @@ function renderCardItem(card) {
                 ${card.board_type !== 'maybeboard' ? `<div class="move-submenu-item" data-deck-card-id="${card.deck_card_id}" data-board-type="maybeboard">Maybeboard</div>` : ''}
               </div>
             </div>
-            <a class="card-actions-menu-item" href="https://manapool.com/search?q=${encodeURIComponent(card.name)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
+            <a class="card-actions-menu-item" href="${manaPoolUrl(card.name, card.set_code, card.collector_number)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
               <i class="ph ph-shopping-cart-simple"></i>
               Buy on Mana Pool
             </a>
@@ -2239,9 +2240,10 @@ function exportToManapool() {
         showToast('Copy the deck list below and paste into Manapool', 'warning', 4000);
         return;
       }
-      window.open('https://manapool.com/add-deck', '_blank');
+      const url = manaPoolListUrl(deckText);
+      window.open(url, '_blank');
       document.getElementById('buy-deck-modal').classList.add('hidden');
-      showToast('Deck list copied! Paste it into Manapool Mass Entry.', 'success', 4000);
+      showToast(url.includes('deck=') ? 'Opened Mana Pool with your list' : 'Deck list copied! Paste it into Mana Pool Mass Entry.', 'success', 4000);
     });
   } catch (error) {
     showToast('Failed to export', 'error');
@@ -2292,7 +2294,7 @@ async function showCardModal(printingId) {
   try {
     const card = currentDeck.cards.find(c => c.printing_id == printingId);
     if (card && card.card_id) {
-      await showCardDetail(card.card_id);
+      await showCardDetail(card.card_id, { printingId: card.printing_id });
     } else {
       console.error('Card not found or missing card_id:', { printingId, card, currentDeck: currentDeck?.cards?.length });
       showToast('Card details not available', 'warning');
@@ -3106,7 +3108,7 @@ function updateHandStats() {
   statsContainer.innerHTML = `Average lands in an opening hand: <strong>${expectedLands}</strong> · 2 to 5 lands: <strong>${Math.round(keepable * 100)}%</strong>`;
 }
 
-function renderOptimizerResults(result, el) {
+function renderOptimizerResults(result, el, listUrl) {
   // API response: { cart: [{ inventory_id, quantity_selected }], totals: { subtotal_cents, shipping_cents, buyer_fee_cents, total_cents, seller_count } }
   const totals = result.totals;
   const cart = result.cart ?? [];
@@ -3127,8 +3129,8 @@ function renderOptimizerResults(result, el) {
       <span style="font-size:1.1rem;font-weight:700;color:#16a34a;">
         <i class="ph ph-check-circle"></i> Optimized — ${fmt(totalCents)} across ${sellerCount} seller${sellerCount !== 1 ? 's' : ''}
       </span>
-      <a href="https://manapool.com/cart" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
-        Complete on Mana Pool <i class="ph ph-arrow-square-out"></i>
+      <a href="${listUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+        Open list on Mana Pool <i class="ph ph-arrow-square-out"></i>
       </a>
     </div>
     ${totals ? `
@@ -3149,7 +3151,7 @@ function renderOptimizerResults(result, el) {
       </div>
     ` : ''}
     <div style="font-size:0.8rem;color:var(--text-secondary);text-align:center;">
-      ${cart.length} item${cart.length !== 1 ? 's' : ''} selected — click "Complete on Mana Pool" to review and checkout.
+      ${cart.length} item${cart.length !== 1 ? 's' : ''} priced. Mana Pool's cart can't be filled from here, so this opens its Mass Entry with your list ready. Prices there can differ a little; its Optimize Price button does the same search.
     </div>
     ${result.unmatched?.length ? `<div style="font-size:0.8rem;color:var(--text-secondary);text-align:center;">Left out, no card data: ${escapeHtml(result.unmatched.join(', '))}</div>` : ''}
   `;

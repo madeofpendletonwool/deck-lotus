@@ -8,6 +8,7 @@
  */
 import { openLendDialog } from './lendDialog.js';
 import api from '../services/api.js';
+import { manaPoolUrl } from '../utils/manaPool.js';
 import { formatMana, showToast, popover } from '../utils/ui.js';
 import { uniquePrintings, sortPrintings, printingMatches, formatPrice } from '../utils/printings.js';
 import { mountCardPrices } from './cardPrices.js';
@@ -282,7 +283,7 @@ function renderPrinting() {
     p.tcgplayer_url && ['TCGplayer', p.tcgplayer_url],
     p.cardkingdom_url && ['Card Kingdom', p.cardkingdom_url],
     p.cardmarket_url && ['Cardmarket', p.cardmarket_url],
-    ['Mana Pool', `https://manapool.com/search?q=${encodeURIComponent(state.card.name)}`],
+    ['Mana Pool', manaPoolUrl(state.card.name, p.set_code, p.collector_number)],
   ].filter(Boolean);
 
   el.innerHTML = `
@@ -820,7 +821,7 @@ function bindEvents(el) {
  * @param {number} cardId
  * @param {{ tab?: string }} options
  */
-export async function showCardDetail(cardId, { tab } = {}) {
+export async function showCardDetail(cardId, { tab, printingId } = {}) {
   const seq = ++openSeq;
   const el = modal();
   // Only show a placeholder if the card takes a moment, so quick loads don't flash.
@@ -841,14 +842,17 @@ export async function showCardDetail(cardId, { tab } = {}) {
     const allPrintings = card.printings || [];
     const ownedIds = new Set((ownership?.ownedPrintings || []).map((op) => op.printing_id));
     const printings = uniquePrintings(allPrintings);
-    // Show the printing you own the most of, else the default (cheapest) printing.
+    // Show the printing asked for (a deck's), else the one you own the most of, else the default.
+    // Double-faced cards list a printing once per face, so match it by set and number.
+    const wanted = printingId && allPrintings.find((p) => p.id === printingId);
+    const asked = wanted && printings.find((p) => p.set_code === wanted.set_code && p.collector_number === wanted.collector_number);
     const mostOwned = [...(ownership?.ownedPrintings || [])].sort((a, b) => b.quantity - a.quantity)[0];
     state = {
       card,
       allPrintings,
       printings,
       ownership,
-      selectedId: mostOwned?.printing_id ?? printings[0]?.id ?? null,
+      selectedId: asked?.id ?? mostOwned?.printing_id ?? printings[0]?.id ?? null,
       tab: tab || (ownedIds.size ? 'collection' : 'printings'),
       flipped: false,
       printQuery: '',

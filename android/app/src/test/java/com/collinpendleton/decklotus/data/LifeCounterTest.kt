@@ -118,7 +118,7 @@ class LifeCounterTest {
 
     @Test
     fun turnsCountRoundsAndSkipPlayersWhoAreOut() {
-        var g = game(n = 3).act(CounterAction.FirstPlayer(1), at = t0)
+        var g = game(n = 3).copy(chessMs = 1_500_000).act(CounterAction.FirstPlayer(1), at = t0)
         assertEquals(1, g.active)
         assertEquals(1, g.round)
         g = g.act(CounterAction.PassTurn, at = t0 + 60_000)
@@ -140,7 +140,7 @@ class LifeCounterTest {
 
     @Test
     fun theFirstSeatGoingOutStillEndsRounds() {
-        var g = game(n = 3).act(CounterAction.FirstPlayer(0))
+        var g = game(n = 3).copy(chessMs = 1_500_000).act(CounterAction.FirstPlayer(0))
         g = g.act(CounterAction.Concede(0))
         assertEquals(1, g.active)
         g = g.act(CounterAction.PassTurn, CounterAction.PassTurn)
@@ -151,9 +151,9 @@ class LifeCounterTest {
 
     @Test
     fun stormResetsEachTurn() {
-        val g = game().act(CounterAction.FirstPlayer(0), CounterAction.Storm(3))
-        assertEquals(3, g.storm)
-        assertEquals(0, g.act(CounterAction.PassTurn).storm)
+        val g = game().copy(chessMs = 1_500_000).act(CounterAction.FirstPlayer(0), CounterAction.Count(1, CounterKind.STORM, 3))
+        assertEquals(3, g.players[1].counter(CounterKind.STORM))
+        assertEquals(0, g.act(CounterAction.PassTurn).players[1].counter(CounterKind.STORM))
     }
 
     @Test
@@ -204,7 +204,7 @@ class LifeCounterTest {
 
     @Test
     fun pausedTimeDoesNotCount() {
-        var t = Table(game(n = 2)).apply(CounterAction.FirstPlayer(0), t0)
+        var t = Table(game(n = 2).copy(chessMs = 1_500_000)).apply(CounterAction.FirstPlayer(0), t0)
         t = t.pause(t0 + 10_000).resume(t0 + 70_000)
         assertEquals(t0 + 60_000, t.game.turnStartedAt)
         assertEquals(10_000, turnTime(t.game, t0 + 70_000))
@@ -244,17 +244,51 @@ class LifeCounterTest {
             val area = seats.sumOf { (it.w * it.h).toDouble() }
             assertEquals("area for $n", 1.0, area, 0.001)
         }
-        // Four: top left, top right, bottom right, bottom left, facing the long sides
+        // Four: from the bottom left up, then down the right, as on the web
         val four = tableLayout(4)
-        assertEquals(listOf(90, 270, 270, 90), four.map { it.rotation })
-        assertEquals(0f, four[0].y); assertEquals(0f, four[0].x)
-        assertEquals(0.5f, four[1].x); assertEquals(0f, four[1].y)
-        assertEquals(0.5f, four[2].y); assertEquals(0.5f, four[3].y)
-        // Odd counts put the first player at the top
-        assertEquals(180, tableLayout(5)[0].rotation)
-        assertEquals(listOf(180, 0), tableLayout(2).map { it.rotation })
-        // Six: one at each end, two down each side, clockwise from the top
-        assertEquals(listOf(180, 270, 270, 0, 90, 90), tableLayout(6).map { it.rotation })
+        assertEquals(listOf(90, 90, 270, 270), four.map { it.rotation })
+        assertEquals(listOf(0.5f, 0f, 0f, 0.5f), four.map { it.y })
+        assertEquals(listOf(0f, 0f, 0.5f, 0.5f), four.map { it.x })
+        assertEquals(listOf(90, 90, 180, 270, 270), tableLayout(5).map { it.rotation })
+        // Two: you're at the bottom
+        assertEquals(listOf(0, 180), tableLayout(2).map { it.rotation })
+        assertEquals(listOf(90, 90, 90, 270, 270, 270), tableLayout(6).map { it.rotation })
+    }
+
+    @Test
+    fun withoutTheChessClockNobodyHasATurn() {
+        var g = game().act(CounterAction.FirstPlayer(2))
+        assertEquals(2, g.first)
+        assertNull(g.active)
+        assertEquals(0, g.round)
+        assertTrue(g.untouched)
+        assertSame(g, reduce(g, CounterAction.PassTurn, t0 + 20_000))
+        // A game saved with turns loses them, undo steps included; a chess game keeps them
+        val old = Table(g.copy(active = 2, round = 4, turnStartedAt = t0)).apply(CounterAction.Life(0, -1), t0 + 1000).withoutTurns()
+        assertNull(old.game.active)
+        assertNull(old.undo().game.active)
+        assertEquals(0, old.undo().game.round)
+        val chess = Table(game().copy(chessMs = 60_000).act(CounterAction.FirstPlayer(2)))
+        assertEquals(chess, chess.withoutTurns())
+        g = g.act(CounterAction.End(0, "alt-win"))
+        assertEquals("Won with an alternate win.", summarize(g)!!.how)
+        assertEquals(listOf("alt-win"), summarize(g)!!.tags)
+        assertNull(summarize(g)!!.turns)
+    }
+
+    @Test
+    fun knockedOutByHandAndBroughtBack() {
+        var g = game().act(CounterAction.KnockOut(1))
+        assertEquals(OutReason.MANUAL, g.players[1].out)
+        g = g.act(CounterAction.Revive(1), CounterAction.CommanderDamage(1, from = 0, delta = 45))
+        assertEquals(OutReason.COMMANDER, g.players[1].out)
+        g = g.act(CounterAction.Revive(1))
+        assertNull(g.players[1].out)
+        assertEquals(1, g.players[1].life)
+        assertEquals(20, g.players[1].damageFrom(0))
+        assertEquals(listOf("out", "back", "out", "back"), g.log.filter { it.delta == 0 }.map { it.kind })
+        val ev = lifeLog(40, g.players.map { it.name }, g.log).events.first().toString()
+        assertEquals("[10,1,\"out\",\"manual\",null]", ev)
     }
 
     @Test
@@ -262,7 +296,7 @@ class LifeCounterTest {
         assertEquals(0.5f, hubY(2), 0.001f)
         assertEquals(0.34f, hubY(3), 0.001f)
         assertEquals(0.5f, hubY(4), 0.001f)
-        assertEquals(0.5f, hubY(6), 0.001f)
+        assertEquals(1f / 3, hubY(6), 0.001f)
         assertEquals(0.5f, hubY(8), 0.001f)
         for (n in MIN_SEATS..MAX_SEATS) assertTrue(hubY(n) in 0.3f..0.65f)
     }
@@ -278,10 +312,10 @@ class LifeCounterTest {
         assertEquals(4, s.players)
         // Player 1 went first, so seat 0 is fourth
         assertEquals(4, s.seat)
-        assertEquals(1, s.turns)
+        assertNull(s.turns)
         assertEquals(600, s.durationSeconds)
         assertEquals(listOf("commander-damage", "poison", "concede"), s.tags)
-        assertEquals("Won on turn 1. Player 2: commander damage (Collin, Atraxa); Player 3: poison; Player 4 conceded.", s.how)
+        assertEquals("Won. Player 2: commander damage (Collin, Atraxa); Player 3: poison; Player 4 conceded.", s.how)
         assertEquals("commander", s.format)
         assertEquals("and-$t0", s.clientRef)
         // Seats nobody named go without a name
@@ -296,7 +330,7 @@ class LifeCounterTest {
 
     @Test
     fun summaryForALoss() {
-        var g = game(n = 3).act(CounterAction.FirstPlayer(0), CounterAction.PassTurn, CounterAction.PassTurn, CounterAction.PassTurn)
+        var g = game(n = 3).copy(chessMs = 1_500_000).act(CounterAction.FirstPlayer(0), CounterAction.PassTurn, CounterAction.PassTurn, CounterAction.PassTurn)
         assertEquals(2, g.round)
         g = g.act(CounterAction.CommanderDamage(0, from = 2, delta = 21))
         assertFalse(g.over)
@@ -331,8 +365,9 @@ class LifeCounterTest {
         assertEquals("20", log["start"]!!.jsonPrimitive.content)
         assertEquals(2, log["players"]!!.jsonArray.size)
         val events = log["events"]!!.jsonArray
-        assertEquals(2, events.size)
         assertEquals("[60,1,\"life\",-13,0]", events[1].toString())
+        assertEquals("[60,1,\"out\",\"life\",null]", events[2].toString())
+        assertEquals(3, events.size)
         assertEquals("and-$t0", o["client_ref"]!!.jsonPrimitive.content)
         assertEquals(java.time.Instant.ofEpochMilli(t0).toString(), o["played_at"]!!.jsonPrimitive.content)
         assertFalse("match_id" in o)

@@ -1,5 +1,5 @@
 /**
- * Life counter rules: one game's state, the actions that change it, knock-outs, turn counting,
+ * Life counter rules: one game's state, the actions that change it, knock-outs, the chess clock,
  * best-of-three matches, undo, and the summary a finished game is logged with. Pure functions
  * with no DOM or storage, shared by the web counter (client/src/components/lifeCounter.js) and
  * mirrored by the Android app, so keep the two in step.
@@ -53,18 +53,17 @@
  *   initiative: playerId | null,
  *   dayNight: null | 'day' | 'night',
  *   firstPlayer: playerId | null,    // seat 1; null until someone is picked to start
- *   active: playerId | null,         // whose turn it is
+ *   active: playerId | null,         // whose turn it is; only with the chess clock (see tracksTurns)
  *   turn: number,                    // the table's turn (round) number: goes up when play passes back
- *                                    // round to the first player; 0 before the first player is picked
+ *                                    // round to the first player; 0 without the chess clock
  *   startedAt: number, endedAt: number | null,
  *   idleMs?: number,                 // time the counter sat unseen (a tab left open overnight): not game time
- *   clock: { mode: 'off' | 'turn' | 'chess', budgetMs: number,  // chess: each player's total time
+ *   clock: { mode: 'off' | 'chess', budgetMs: number,  // chess: each player's total time
  *            incrementMs?: number,      // chess: time given back to a player each time they pass (blitz)
  *            timeout?: boolean,         // chess: running out of time knocks you out ('timeout' action)
  *            used: { [playerId]: ms },  // time spent on finished turns (less increments)
  *            since: number | null,      // when the running turn's time started (null: paused or off)
- *            paused: boolean,
- *            turnStartedAt: number | null },  // when the current turn began (turn timer)
+ *            paused: boolean },
  *   log: [{ t, p, k, d, v, s?, i? }],  // the history, oldest first (see LOG below)
  *   result: null | { winner: playerId | null, draw: boolean, how: string, manual: boolean,
  *                    winners?: [playerId] },  // winners: a whole side won (Archenemy's team); winner is one of them
@@ -72,7 +71,7 @@
  *   match: null | { bestOf: 3, games: [{ n: number, id: string, winner: playerId | null }] },  // finished earlier games
  *   planechase?: null | { deck: [cardId], pos: number,  // the shuffled plane deck (card ids from
  *                                    // GET /api/cards/variant/planes); deck[pos] is the plane in play
- *                  rolls: number,    // planar die rolls this turn: the next roll costs that much mana
+ *                  rolls: number,    // planar die rolls this turn: the next roll costs that much mana ('planar-reset')
  *                  last: null | 'blank' | 'chaos' | 'planeswalk' },  // the last roll
  *   schemes?: null | { deck: [cardId], pos: number,  // the archenemy's shuffled scheme deck; deck[pos] was
  *                                    // set in motion last (-1: none yet)
@@ -82,7 +81,7 @@
  * LOG entries: t = ms since startedAt, p = player id the change is about, k = kind, d = change,
  * v = value after, s = source player id (commander damage), i = commander index (0 or 1).
  * Kinds: 'life', 'poison', 'energy', 'experience', 'rad', 'tax', 'tax2', 'storm', 'ring' (counters),
- * 'cmd' (commander damage), 'out' (d: reason), 'back' (revived), 'turn' (p: new active player,
+ * 'first' (p goes first), 'cmd' (commander damage), 'out' (d: reason), 'back' (revived), 'turn' (p: new active player,
  * v: turn number), 'monarch', 'initiative' (p: new holder or null), 'daynight' (d: 'day' | 'night' | null),
  * 'blessing' (v: true/false), 'roll' (d: result, v: sides; 2 = coin, 0 heads 1 tails), 'end' (d: how),
  * 'planar' (d: 'blank' | 'chaos' | 'planeswalk', v: mana paid), 'plane' (d: card id now in play, v: pos),
@@ -102,9 +101,9 @@
  *   { type: 'monarch' | 'initiative', p }     p becomes the holder (null: nobody)
  *   { type: 'daynight', value }               'day' | 'night' | null
  *   { type: 'blessing', p, on }
- *   { type: 'first', p }                      p goes first: seat 1, their turn, turn 1
- *   { type: 'pass' }                          the active player passes the turn to the next player still in
- *   { type: 'active', p }                     fix whose turn it is without counting a turn
+ *   { type: 'first', p }                      p goes first: seat 1 (chess clock: their turn, turn 1)
+ *   { type: 'pass' }                          chess clock: the turn passes to the next player still in
+ *   { type: 'active', p }                     chess clock: fix whose turn it is without counting a turn
  *   { type: 'ko', p, reason }                 knock out by hand: reason 'concede' | 'manual'
  *   { type: 'revive', p }
  *   { type: 'end', winner, how }              end by hand: winner a player id, or null for a draw;
@@ -118,6 +117,7 @@
  *   { type: 'swap', p, with }                 two players change seats (turn order follows the seats)
  *   { type: 'deck', kind, cards }             kind 'planes' | 'schemes': a new shuffled deck of card ids
  *   { type: 'planar', value }                 a planar die roll ('blank' | 'chaos' | 'planeswalk'; see rollPlanarDie)
+ *   { type: 'planar-reset' }                  a new turn: the next planar die roll is free again
  *   { type: 'planeswalk' }                    move to the next plane without a roll
  *   { type: 'scheme', ongoing }               the archenemy sets the next scheme in motion (ongoing: it stays)
  *   { type: 'abandon', card }                 an ongoing scheme is abandoned
@@ -131,8 +131,8 @@
  *   players: number,                 // people at the table (player entries × teamSize)
  *   seat: number | null,             // 1-based turn order, null when no first player was picked
  *   opponents: [{ name, deck, colors }],  // the other entries in seat order (2HG: the other teams)
- *   turns: number | null,            // the turn the game ended on
- *   how: string,                     // e.g. "Won on turn 9. Bob: commander damage (Alice); Cy: poison."
+ *   turns: number | null,            // the turn the game ended on; null without the chess clock
+ *   how: string,                     // e.g. "Won. Bob: commander damage (Alice); Cy: poison."
  *   tags: string[],                  // GAME_TAGS ids: 'commander-damage' | 'poison' | 'concede' | 'alt-win' | 'time'
  *   format: string | null,
  *   played_at: string,               // ISO time the game started
@@ -317,11 +317,11 @@ export function newGame(setup, { at, id, rand = Math.random } = {}) {
     startedAt: at,
     endedAt: null,
     clock: {
-      mode: setup.clock?.mode || 'off',
+      mode: setup.clock?.mode === 'chess' ? 'chess' : 'off',
       budgetMs: Math.max(60000, int(setup.clock?.budgetMs, 25 * 60000)),
       incrementMs: Math.max(0, int(setup.clock?.incrementMs, 0)),
       timeout: !!setup.clock?.timeout,
-      used: {}, since: null, paused: false, turnStartedAt: null,
+      used: {}, since: null, paused: false,
     },
     log: [],
     result: null,
@@ -452,10 +452,13 @@ export function clockTimes(state, at) {
   return out;
 }
 
-/** How long the current turn has run, in ms (paused time excluded only for chess). */
-export function turnElapsed(state, at) {
-  if (state.clock.turnStartedAt == null) return 0;
-  return Math.max(0, (state.endedAt ?? at) - state.clock.turnStartedAt);
+/** Turns are only followed with the chess clock on: its players tap it anyway. Nobody ends a turn on a phone otherwise. */
+export const tracksTurns = (state) => state.clock.mode === 'chess';
+
+/** A game saved when every game had turns (and a turn timer), as it is now. Undo steps too. */
+export function withoutTurns(state) {
+  if (!state?.clock || tracksTurns(state)) return state;
+  return { ...state, active: null, turn: 0, clock: { ...state.clock, mode: 'off', since: null, paused: false } };
 }
 
 /** Seconds from the start to the end (or to `at` while playing). */
@@ -632,17 +635,22 @@ export function reduce(prev, action) {
     }
     case 'first': {
       if (!player || player.out) return prev;
+      if (!tracksTurns(state)) {
+        if (state.firstPlayer === player.id) return prev;
+        state.firstPlayer = player.id;
+        addLog(state, { p: player.id, k: 'first', d: null, v: null }, at);
+        break;
+      }
       endClock(state, at);
       state.firstPlayer = player.id;
       state.active = player.id;
       state.turn = 1;
-      state.clock.turnStartedAt = at;
       resumeClock(state, at);
       addLog(state, { p: player.id, k: 'turn', d: null, v: 1 }, at);
       break;
     }
     case 'pass': {
-      if (state.result) return prev;
+      if (state.result || !tracksTurns(state)) return prev;
       if (!state.firstPlayer) {
         // Nobody was picked to start: whoever passes first was first
         const first = state.players.find((p) => !p.out);
@@ -664,7 +672,6 @@ export function reduce(prev, action) {
       }
       if (state.planechase) state.planechase.rolls = 0;
       state.active = next.id;
-      state.clock.turnStartedAt = at;
       resumeClock(state, at);
       // Storm counts spells this turn
       for (const p of state.players) p.counters.storm = 0;
@@ -672,14 +679,13 @@ export function reduce(prev, action) {
       break;
     }
     case 'active': {
-      if (!player || player.out || state.active === player.id) return prev;
+      if (!player || player.out || state.active === player.id || !tracksTurns(state)) return prev;
       if (!state.firstPlayer) {
         state.firstPlayer = player.id;
         state.turn = 1;
       }
       endClock(state, at);
       state.active = player.id;
-      state.clock.turnStartedAt = at;
       resumeClock(state, at);
       break;
     }
@@ -693,7 +699,6 @@ export function reduce(prev, action) {
         if (next && next.id !== player.id) {
           endClock(state, at);
           state.active = next.id;
-          state.clock.turnStartedAt = at;
           resumeClock(state, at);
         }
       }
@@ -741,9 +746,8 @@ export function reduce(prev, action) {
     }
     case 'clock': {
       const c = state.clock;
-      if (action.mode && ['off', 'turn', 'chess'].includes(action.mode)) {
+      if (action.mode && ['off', 'chess'].includes(action.mode)) {
         endClock(state, at);
-        if (c.mode === 'off' && action.mode !== 'off' && state.active) c.turnStartedAt = at;
         c.mode = action.mode;
         c.paused = false;
         if (action.budgetMs) c.budgetMs = Math.max(60000, int(action.budgetMs));
@@ -767,7 +771,6 @@ export function reduce(prev, action) {
       state.idleMs = (state.idleMs || 0) + ms;
       // The clocks stood still too
       if (state.clock.since != null) state.clock.since += ms;
-      if (state.clock.turnStartedAt != null) state.clock.turnStartedAt += ms;
       return state;
     }
     case 'player': {
@@ -805,7 +808,6 @@ export function reduce(prev, action) {
       const next = nextAlive(state, active.id);
       if (next && next.id !== active.id) {
         state.active = next.id;
-        c.turnStartedAt = at;
         resumeClock(state, at);
       }
       break;
@@ -842,6 +844,11 @@ export function reduce(prev, action) {
         pc.pos = (pc.pos + 1) % pc.deck.length;
         addLog(state, { p: state.active, k: 'plane', d: pc.deck[pc.pos], v: pc.pos }, at);
       }
+      return state;
+    }
+    case 'planar-reset': {
+      if (!state.planechase?.rolls) return prev;
+      state.planechase.rolls = 0;
       return state;
     }
     case 'planeswalk': {
@@ -1018,6 +1025,9 @@ export function lifeLog(state) {
   return log;
 }
 
+/** "Player 3" is a seat nobody named, not a name to remember. */
+export const placeholderName = (name) => /^(Player|Team) \d+$/.test(name);
+
 function whoOut(state, p) {
   const by = p.out.by ? playerById(state, p.out.by) : null;
   if (p.out.reason === 'commander') return `${p.name}: commander damage${by ? ` (${by.name}${by.deck?.name ? `, ${by.deck.name}` : ''})` : ''}`;
@@ -1041,7 +1051,7 @@ export function summarize(state, { format } = {}) {
     ? Array.from({ length: n }, (_, k) => state.players[(indexOf(state, state.firstPlayer) + k) % n])
     : state.players.map((_, k) => state.players[(meIdx + k) % n]);
   // Archenemy: the opponents are the other side, not teammates
-  const opponents = order.filter((p) => !sameSide(state, p.id, me.id)).map((p) => ({ name: p.name, deck: p.deck?.name || '', colors: p.deck?.colors || '' }));
+  const opponents = order.filter((p) => !sameSide(state, p.id, me.id)).map((p) => ({ name: placeholderName(p.name) ? '' : p.name, deck: p.deck?.name || '', colors: p.deck?.colors || '' }));
 
   const turns = state.turn > 0 ? state.turn : null;
   const tags = new Set();
@@ -1057,7 +1067,7 @@ export function summarize(state, { format } = {}) {
     for (const p of outs) if (OUT_TAGS[p.out.reason]) tags.add(OUT_TAGS[p.out.reason]);
   } else if (result === 'loss') {
     if (me.out) {
-      parts.push(me.out.reason === 'concede' ? `Conceded${when}.` : `Lost${when} to ${REASON_TEXT[me.out.reason] || 'the table'}.`);
+      parts.push(me.out.reason === 'concede' ? `Conceded${when}.` : me.out.reason === 'manual' ? `Lost${when}.` : `Lost${when} to ${REASON_TEXT[me.out.reason] || 'the table'}.`);
       if (OUT_TAGS[me.out.reason]) tags.add(OUT_TAGS[me.out.reason]);
     } else {
       parts.push(`Lost${when}${r.manual && r.how === 'alt-win' ? ' to an alternate win' : ''}.`);

@@ -85,13 +85,13 @@ class TableModesTest {
     }
 
     @Test
-    fun planechaseRollsCostMoreEachTurnAndResetOnPass() {
+    fun planechaseRollsCostMoreUntilANewTurn() {
         val plane = TableCard(1, "Academy at Tolaria West", "Plane — Dominaria")
         var g = newGame(Setup(count = 2, planechase = true), t0).act(CounterAction.FirstPlayer(0), CounterAction.Planeswalk(plane))
         assertEquals("Academy at Tolaria West", g.plane!!.name)
         g = g.act(CounterAction.PlanarRoll(PlanarFace.BLANK), CounterAction.PlanarRoll(PlanarFace.CHAOS))
         assertEquals(2, g.planarRolls)
-        g = g.act(CounterAction.PassTurn)
+        g = g.act(CounterAction.ResetPlanar)
         assertEquals(0, g.planarRolls)
         // A die face is one in six chaos, one in six planeswalk
         val faces = (0 until 6000).map { rollPlanar(kotlin.random.Random(it)) }.groupingBy { it }.eachCount()
@@ -120,7 +120,7 @@ class TableModesTest {
         assertEquals(0, g.monarch)
         // Player 2's damage now comes from seat 2
         assertEquals(5, g.players[1].damageFrom(2))
-        assertEquals(2, g.log.first().from)
+        assertEquals(2, g.log.first { it.kind == "commander" }.from)
     }
 
     @Test

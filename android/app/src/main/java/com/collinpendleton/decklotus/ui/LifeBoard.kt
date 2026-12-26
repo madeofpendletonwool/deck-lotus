@@ -1,5 +1,7 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.COMMANDER_OUT
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -123,7 +125,14 @@ fun Rotated(rotation: Int, modifier: Modifier = Modifier, content: @Composable (
 
 /** A die roll or coin flip shown in the roller's panel. */
 @Immutable
-data class Roll(val kind: String, val result: String, val id: Long)
+data class Roll(val kind: String, val result: String, val id: Long, /** The highest when everyone rolled. */ val best: Boolean = false)
+
+/** Where a roll that's nobody's in particular shows: the middle of the table. */
+const val TABLE_ROLL = -1
+
+/** Commander damage being entered: this panel's commander is hitting [target]. */
+@Immutable
+data class CmdSource(val target: Int, val targetName: String, val damage: Int, val which: Int)
 
 /** What the board's controls do. */
 class BoardActions(
@@ -137,6 +146,10 @@ class BoardActions(
     val pickFirst: () -> Unit,
     val plane: () -> Unit,
     val scheme: () -> Unit,
+    /** Starts entering commander damage to this player, or stops. */
+    val cmd: (Int) -> Unit,
+    /** Which of a partner pair (0 or 1) this player hits with. */
+    val cmdWhich: (Int, Int) -> Unit,
 )
 
 /** Everything one panel draws, so a panel whose player didn't change skips recomposing. */
@@ -162,13 +175,14 @@ data class PanelModel(
     val poisonOut: Int,
     val canRevive: Boolean,
     val turnStartedAt: Long?,
-    val clock: Boolean,
     val chessMs: Long?,
     val timeout: Boolean,
     val paused: Boolean,
-    val firstPicked: Boolean,
     val team: Boolean,
     val mine: Boolean,
+    /** Commander damage is being entered: from this player, or to them. */
+    val cmd: CmdSource?,
+    val cmdTarget: Boolean,
 )
 
 /** "Choose commander": a quiet pill under an empty seat's name, opening the picker. */
@@ -184,7 +198,7 @@ private fun ChooseHint(label: String, icon: TI, small: Boolean) {
     }
 }
 
-fun panelModels(table: Table): List<PanelModel> {
+fun panelModels(table: Table, hitting: Int? = null, which: Map<Int, Int> = emptyMap()): List<PanelModel> {
     val g = table.game
     val seats = tableLayout(g.players.size)
     val before = table.undo.lastOrNull()?.game
@@ -200,8 +214,10 @@ fun panelModels(table: Table): List<PanelModel> {
             ko = koLine(g, i),
             commander = g.commander, poisonOut = g.poisonOut,
             canRevive = !p.alive && before?.players?.getOrNull(i)?.alive == true,
-            turnStartedAt = g.turnStartedAt, clock = g.clock, chessMs = g.chessMs, timeout = g.timeout,
-            paused = table.pausedAt != null, firstPicked = g.round > 0, team = g.teamSize > 1, mine = g.me == i,
+            turnStartedAt = g.turnStartedAt, chessMs = g.chessMs, timeout = g.timeout,
+            paused = table.pausedAt != null, team = g.teamSize > 1, mine = g.me == i,
+            cmd = hitting?.takeIf { it != i }?.let { t -> (which[i] ?: 0).let { w -> CmdSource(t, g.players[t].name, g.players[t].damageFrom(i, w), w) } },
+            cmdTarget = hitting == i,
         )
     }
 }
@@ -213,13 +229,14 @@ private val Ink = Color(0xFF09090B)
 /**
  * The table: one panel per player, each facing its seat, with the hub in the middle. [highlight]
  * lights one panel (picking who goes first); [rolls] are dice and coins shown in their roller's panel.
+ * While commander damage to [hitting] is entered, the other panels are the commanders to hit with.
  */
 @Composable
-fun LifeBoard(table: Table, highlight: Int?, rolls: Map<Int, Roll>, reduced: Boolean, a: BoardActions) {
+fun LifeBoard(table: Table, highlight: Int?, rolls: Map<Int, Roll>, reduced: Boolean, a: BoardActions, hitting: Int? = null, which: Map<Int, Int> = emptyMap()) {
     val g = table.game
     val n = g.players.size
     val seats = remember(n) { tableLayout(n) }
-    val models = panelModels(table)
+    val models = panelModels(table, hitting, which)
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
         val density = LocalDensity.current
         val w = constraints.maxWidth.toFloat()
@@ -256,6 +273,7 @@ fun LifeBoard(table: Table, highlight: Int?, rolls: Map<Int, Roll>, reduced: Boo
             g, table.canUndo, a,
             Modifier.offset { IntOffset(0, (hubCenter.y - with(density) { HUB.toPx() } / 2).toInt()) }.align(Alignment.TopCenter),
         )
+        rolls[TABLE_ROLL]?.let { RollShow(it, reduced, Modifier.align(Alignment.Center)) }
     }
 }
 
@@ -315,7 +333,7 @@ private fun Flight(holder: Int?, centers: List<Offset>, hub: Offset, icon: TI?, 
 
 private val HUB = 64.dp
 
-/** The round hub in the middle: the round (or the menu), with undo and who-goes-first beside it. */
+/** The round hub in the middle: the menu, with undo and who-goes-first beside it. */
 @Composable
 private fun Hub(g: GameState, canUndo: Boolean, a: BoardActions, modifier: Modifier) {
     Box(modifier.size(HUB * 3 + 24.dp, HUB), Alignment.Center) {
@@ -323,21 +341,14 @@ private fun Hub(g: GameState, canUndo: Boolean, a: BoardActions, modifier: Modif
             Modifier.size(HUB).clip(CircleShape).background(Ink).border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape).clickable(onClick = a.menu),
             Alignment.Center,
         ) {
-            if (g.round > 0 && !g.over) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${g.round}", color = Color.White, fontSize = 26.sp, lineHeight = 26.sp, style = LifeDigits.copy(shadow = null))
-                    Text("ROUND", color = Color.White.copy(alpha = 0.5f), fontSize = 9.sp, lineHeight = 10.sp, letterSpacing = 1.sp, style = TableName.copy(shadow = null))
-                }
-            } else {
-                TableIcon(TI.Menu, "Table menu", Color.White, Modifier.size(26.dp))
-            }
+            TableIcon(TI.Menu, "Table menu", Color.White, Modifier.size(26.dp))
         }
         if (canUndo && !g.over) HubButton(TI.Undo, "Undo", a.undo, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
         val right = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
         val dn = g.dayNight
         when {
             g.over -> Unit
-            g.round == 0 -> HubButton(TI.FirstPlayer, "Pick who goes first", a.pickFirst, right, tint = Color(0xFFFFD36B))
+            g.first == null -> HubButton(TI.FirstPlayer, "Pick who goes first", a.pickFirst, right, tint = Color(0xFFFFD36B))
             g.planechase -> HubButton(TI.Planechase, "Planechase", a.plane, right, badge = g.planarRolls.takeIf { it > 0 }?.let { "{$it}" })
             g.archenemy != null -> HubButton(TI.Scheme, "Schemes", a.scheme, right)
             dn != null -> HubButton(
@@ -396,19 +407,26 @@ private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boole
         if (lit) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f)))
 
         // Life, with the tap halves under everything else
-        LifeTouch(m.i, enabled = p.alive && !m.over, act = a.act)
+        val cmd = m.cmd
+        LifeTouch(m.i, enabled = !m.over && !m.cmdTarget && (p.alive || cmd != null)) { d ->
+            a.act(if (cmd != null) CounterAction.CommanderDamage(cmd.target, m.i, cmd.which, d) else CounterAction.Life(m.i, d))
+        }
         CommanderFlash(m.hit, m.startedAt, hitFrom, reduced)
-        LifeNumber(m, Modifier.align(Alignment.Center), maxWidth, maxHeight, reduced)
+        // Entering commander damage, this panel shows the damage instead
+        if (cmd == null) LifeNumber(m, Modifier.align(Alignment.Center), maxWidth, maxHeight, reduced)
         if (p.alive && !m.over) {
             TableIcon(TI.Minus, null, Color.White.copy(alpha = 0.32f), Modifier.align(Alignment.CenterStart).padding(start = 12.dp).size(if (small) 20.dp else 26.dp))
             TableIcon(TI.Plus, null, Color.White.copy(alpha = 0.32f), Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(if (small) 20.dp else 26.dp))
         }
-        if (!small && m.history.isNotEmpty() && p.alive) {
+        if (m.cmdTarget) CmdTarget(small) { a.cmd(m.i) }
+        if (cmd != null) CmdPanel(m, cmd, small, a)
+        val entering = m.cmdTarget || cmd != null
+        if (!small && m.history.isNotEmpty() && p.alive && !entering) {
             History(m.history, Modifier.align(Alignment.CenterStart).padding(start = 46.dp))
         }
 
         // Name (tap: name, deck and art) and the counters button along the top
-        Row(
+        if (!entering) Row(
             // A side panel's top edge is the middle of the table: both ends stay clear of the hub
             Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = if (sideways) 48.dp else 10.dp, end = if (sideways) 44.dp else 6.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -437,14 +455,14 @@ private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boole
             }
         }
 
-        // Counters that aren't zero in the corner; the turn along the bottom
-        Row(
+        // Commander damage and counters that aren't zero in the corner; the chess clock along the bottom
+        if (!entering) Row(
             Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Counters(m, small, Modifier.weight(1f)) { a.counters(m.i) }
+            Counters(m, small, Modifier.weight(1f), onCmd = { a.cmd(m.i) }) { a.counters(m.i) }
             if (m.active) TurnPill(m, small, a.act)
-            else if (m.chessMs != null && m.firstPicked) ClockText(m.chessMs - p.clockMs, warn = m.chessMs - p.clockMs < 30_000)
+            else if (m.chessMs != null) ClockText(m.chessMs - p.clockMs, warn = m.chessMs - p.clockMs < 60_000)
         }
 
         // Turn light round the edge
@@ -452,7 +470,7 @@ private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boole
 
         roll?.let { RollShow(it, reduced, Modifier.align(Alignment.Center)) }
 
-        AnimatedVisibility(out && !m.over, enter = fadeIn(tween(if (reduced) 0 else 220)), exit = fadeOut(tween(120))) {
+        AnimatedVisibility(out && !m.over && !entering, enter = fadeIn(tween(if (reduced) 0 else 220)), exit = fadeOut(tween(120))) {
             KnockedOut(m, small, a)
         }
         if (m.won) Winner(reduced, small)
@@ -461,10 +479,10 @@ private fun PlayerPanel(m: PanelModel, lit: Boolean, roll: Roll?, reduced: Boole
 
 /** The tap halves: left takes a life, right gives one, holding repeats by ten. */
 @Composable
-private fun LifeTouch(i: Int, enabled: Boolean, act: (CounterAction) -> Unit) {
+private fun LifeTouch(i: Int, enabled: Boolean, step: (Int) -> Unit) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val current by rememberUpdatedState(act)
+    val current by rememberUpdatedState(step)
     Box(
         Modifier.fillMaxSize().pointerInput(i, enabled) {
             if (!enabled) return@pointerInput
@@ -476,7 +494,7 @@ private fun LifeTouch(i: Int, enabled: Boolean, act: (CounterAction) -> Unit) {
                     delay(420)
                     held = true
                     while (isActive) {
-                        current(CounterAction.Life(i, 10 * sign))
+                        current(10 * sign)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         delay(520)
                     }
@@ -490,7 +508,7 @@ private fun LifeTouch(i: Int, enabled: Boolean, act: (CounterAction) -> Unit) {
                 }
                 if (up != null && !held) {
                     up.consume()
-                    current(CounterAction.Life(i, sign))
+                    current(sign)
                     haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 }
             }
@@ -631,19 +649,27 @@ private fun Badge(icon: TI, label: String, tint: Color) {
 
 /** A pill per counter that isn't zero (icon and number), in the panel's corner. */
 @Composable
-private fun Counters(m: PanelModel, small: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun Counters(m: PanelModel, small: Boolean, modifier: Modifier, onCmd: () -> Unit, onClick: () -> Unit) {
     val p = m.p
     val items = buildList {
         if (p.poison > 0) add(Triple(TI.PoisonOn, "${p.poison}", p.poison >= m.poisonOut - 3))
-        if (m.commander && p.worstCommander > 0) add(Triple(TI.CommanderOn, "${p.worstCommander}", p.worstCommander >= 15))
         if (p.counter(CounterKind.TAX) > 0) add(Triple(TI.Tax, "+${p.counter(CounterKind.TAX) * 2}", false))
         if (p.counter(CounterKind.TAX2) > 0) add(Triple(TI.Partner, "+${p.counter(CounterKind.TAX2) * 2}", false))
-        listOf(CounterKind.ENERGY, CounterKind.EXPERIENCE, CounterKind.RAD).forEach { k -> p.counter(k).takeIf { it > 0 }?.let { add(Triple(k.icon(), "$it", false)) } }
+        listOf(CounterKind.ENERGY, CounterKind.EXPERIENCE, CounterKind.RAD, CounterKind.STORM).forEach { k -> p.counter(k).takeIf { it > 0 }?.let { add(Triple(k.icon(), "$it", false)) } }
         if (p.ring > 0) add(Triple(TI.RingOn, "${p.ring.coerceAtMost(4)}", false))
         if (p.blessing) add(Triple(TI.BlessingOn, "", false))
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        val max = if (small) 3 else 5
+        // Always there: tapping it is how commander damage goes in
+        if (m.commander && !m.over) Row(
+            Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (p.worstCommander >= COMMANDER_OUT - 5) Color(0xCC9A1F1F) else Color.Black.copy(alpha = 0.38f))
+                .clickable(onClick = onCmd).padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TableIcon(if (p.worstCommander > 0) TI.CommanderOn else TI.Commander, "Commander damage to ${p.name}", Color.White, Modifier.size(18.dp))
+            if (p.worstCommander > 0) Text("${p.worstCommander}", color = Color.White, fontSize = 15.sp, style = LifeDigits.copy(shadow = null), modifier = Modifier.padding(start = 3.dp))
+        }
+        val max = if (small) 2 else 4
         items.take(max).forEach { (icon, text, warn) ->
             Row(
                 Modifier.height(26.dp).clip(RoundedCornerShape(13.dp)).background(if (warn) Color(0xCC9A1F1F) else Color.Black.copy(alpha = 0.38f))
@@ -658,11 +684,11 @@ private fun Counters(m: PanelModel, small: Boolean, modifier: Modifier, onClick:
     }
 }
 
-/** Whose turn it is: their clock and the button to pass. Ticks on its own, so the board doesn't. */
+/** With the chess clock: the time left and the button to pass it on. Ticks on its own, so the board doesn't. */
 @Composable
 private fun TurnPill(m: PanelModel, small: Boolean, act: (CounterAction) -> Unit) {
     val haptic = LocalHapticFeedback.current
-    val now = rememberNow(running = !m.paused && (m.clock || m.chessMs != null))
+    val now = rememberNow(running = !m.paused)
     val turn = m.turnStartedAt?.let { (now - it).coerceAtLeast(0) } ?: 0
     val chessLeft = m.chessMs?.let { it - m.p.clockMs - turn }
     // Out of time: out of the game, when the table plays with timeouts
@@ -678,12 +704,8 @@ private fun TurnPill(m: PanelModel, small: Boolean, act: (CounterAction) -> Unit
         val ink = Color(0xFF141519)
         when {
             chessLeft != null -> {
-                TableIcon(TI.ChessClock, null, if (chessLeft < 30_000) Color(0xFFC62828) else ink, Modifier.size(16.dp))
-                Text(clockText(chessLeft.coerceAtLeast(0)), color = if (chessLeft < 30_000) Color(0xFFC62828) else ink, fontSize = 17.sp, style = LifeDigits.copy(shadow = null), modifier = Modifier.padding(start = 4.dp))
-                Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(14.dp).background(ink.copy(alpha = 0.2f)))
-            }
-            m.clock -> {
-                Text(clockText(turn), color = ink, fontSize = 17.sp, style = LifeDigits.copy(shadow = null))
+                TableIcon(TI.ChessClock, null, if (chessLeft < 60_000) Color(0xFFC62828) else ink, Modifier.size(16.dp))
+                Text(clockText(chessLeft.coerceAtLeast(0)), color = if (chessLeft < 60_000) Color(0xFFC62828) else ink, fontSize = 17.sp, style = LifeDigits.copy(shadow = null), modifier = Modifier.padding(start = 4.dp))
                 Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(14.dp).background(ink.copy(alpha = 0.2f)))
             }
         }
@@ -706,6 +728,46 @@ private fun ClockText(left: Long, warn: Boolean) {
     }
 }
 
+/** The player commander damage is going to: what to do, and the way out. */
+@Composable
+private fun CmdTarget(small: Boolean, onDone: () -> Unit) {
+    // Taps between the words do nothing; the total stays readable behind
+    Column(Modifier.fillMaxSize().background(Color(0x66801616)).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            "Tap the panel that hit you", color = Color.White, fontSize = if (small) 14.sp else 16.sp,
+            textAlign = TextAlign.Center, style = TableName, maxLines = 1, modifier = Modifier.padding(top = 4.dp, start = 36.dp, end = 36.dp),
+        )
+        PillButton("Done", TI.Check, onDone)
+    }
+}
+
+/** A commander to hit with: the damage it has done to the target so far; tap left and right to change it. */
+@Composable
+private fun BoxWithConstraintsScope.CmdPanel(m: PanelModel, cmd: CmdSource, small: Boolean, a: BoardActions) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.66f)))
+    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("to ${cmd.targetName}", color = Color.White.copy(alpha = 0.8f), fontSize = if (small) 14.sp else 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
+        Text("${cmd.damage}", color = if (cmd.damage >= COMMANDER_OUT - 5) Color(0xFFFF8A8A) else Color.White, fontSize = if (small) 48.sp else 72.sp, lineHeight = if (small) 50.sp else 74.sp, style = LifeDigits)
+        if (m.p.partner) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0, 1).forEach { w ->
+                    val on = cmd.which == w
+                    Text(
+                        m.p.commanderName(w)?.substringBefore(',') ?: if (w == 0) "First" else "Partner", color = if (on) Color(0xFF15171D) else Color.White,
+                        fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName.copy(shadow = null),
+                        modifier = Modifier.widthIn(max = 104.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Color.White else Color.White.copy(alpha = 0.18f))
+                            .clickable { a.cmdWhich(m.i, w) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        } else {
+            Text(m.p.commanderName(0)?.substringBefore(',') ?: m.p.name, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
+        }
+    }
+    TableIcon(TI.Minus, null, Color.White.copy(alpha = 0.7f), Modifier.align(Alignment.CenterStart).padding(start = 12.dp).size(26.dp))
+    TableIcon(TI.Plus, null, Color.White.copy(alpha = 0.7f), Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(26.dp))
+}
+
 /** Out of the game: a cheeky line, and the way back in reach. */
 @Composable
 private fun KnockedOut(m: PanelModel, small: Boolean, a: BoardActions) {
@@ -722,8 +784,8 @@ private fun KnockedOut(m: PanelModel, small: Boolean, a: BoardActions) {
             )
             Text(m.p.name, color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TableName)
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (m.p.out == OutReason.CONCEDED) PillButton("Back in", null) { a.act(CounterAction.Concede(m.i, false)) }
-                else if (m.canRevive) PillButton("Undo", TI.Undo, a.undo)
+                if (m.canRevive) PillButton("Undo", TI.Undo, a.undo)
+                else PillButton("Bring back", TI.Undo) { a.act(CounterAction.Revive(m.i)) }
                 PillButton("Counters", null) { a.counters(m.i) }
             }
         }
@@ -775,10 +837,12 @@ private fun Winner(reduced: Boolean, small: Boolean) {
 /** A die or coin tumbling in the roller's panel, then the result, facing them. */
 @Composable
 private fun RollShow(roll: Roll, reduced: Boolean, modifier: Modifier) {
-    var face by remember(roll.id) { mutableStateOf(if (reduced) roll.result else "") }
-    val spin = remember(roll.id) { Animatable(if (reduced) 1f else 0f) }
+    // Who goes first shows as it is; the light has already run round the table
+    val still = reduced || roll.kind == "first"
+    var face by remember(roll.id) { mutableStateOf(if (still) roll.result else "") }
+    val spin = remember(roll.id) { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(roll.id) {
-        if (reduced) return@LaunchedEffect
+        if (still) return@LaunchedEffect
         launch { spin.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
         val faces = when (roll.kind) {
             "d6" -> (1..6).map { "$it" }
@@ -788,7 +852,7 @@ private fun RollShow(roll: Roll, reduced: Boolean, modifier: Modifier) {
         repeat(8) { face = faces.random(); delay(40L + it * 10) }
         face = roll.result
     }
-    val icon = when (roll.kind) { "d6" -> TI.D6; "d20" -> TI.D20; else -> TI.Coin }
+    val icon = when (roll.kind) { "d6" -> TI.D6; "d20" -> TI.D20; "first" -> TI.FirstPlayer; else -> TI.Coin }
     Box(
         modifier.widthIn(min = 150.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 22.dp, vertical = 12.dp),
         Alignment.Center,
@@ -802,7 +866,7 @@ private fun RollShow(roll: Roll, reduced: Boolean, modifier: Modifier) {
                     if (roll.kind == "coin") scaleX = abs(cos(spin.value * Math.PI.toFloat() * 4))
                 },
             )
-            Text(face, color = Color.White, fontSize = if (face.length > 2) 34.sp else 56.sp, style = LifeDigits, lineHeight = 58.sp)
+            Text(face, color = if (roll.best) Color(0xFFFFD36B) else Color.White, maxLines = 1, fontSize = if (face.length > 6) 26.sp else if (face.length > 2) 34.sp else 56.sp, style = LifeDigits, lineHeight = 58.sp)
         }
     }
 }

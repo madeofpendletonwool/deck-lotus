@@ -13,6 +13,7 @@
 #   ENGINE_SHA256    printed by the build when it doesn't match
 #   CARD_DATA_FILE   "card-data-<hash>.json" in the image's /usr/share/nginx/html/assets/*.js
 # Run the phase-server image published with it, so their protocols match.
+# An upgraded phase-server keeps its old card data until you delete it; the README says how.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ "${1:-}" = "--help" ]; then sed -n '2,/^set /p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 0; fi

@@ -72,6 +72,7 @@ fun CounterKind.icon(): TI = when (this) {
     CounterKind.EXPERIENCE -> TI.Experience
     CounterKind.RAD -> TI.Rad
     CounterKind.TAX, CounterKind.TAX2 -> TI.Tax
+    CounterKind.STORM -> TI.Storm
 }
 
 /** A panel's tones with no art: its deck's identity tones (the web's identityTones). */

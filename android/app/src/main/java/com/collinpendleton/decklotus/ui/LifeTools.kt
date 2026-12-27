@@ -58,7 +58,10 @@ import com.collinpendleton.decklotus.data.CLOCK_PRESETS
 import com.collinpendleton.decklotus.data.CounterAction
 import com.collinpendleton.decklotus.data.CounterKind
 import com.collinpendleton.decklotus.data.DayNight
+import com.collinpendleton.decklotus.data.END_HOWS
 import com.collinpendleton.decklotus.data.GameState
+import com.collinpendleton.decklotus.data.OutReason
+import com.collinpendleton.decklotus.data.key
 import com.collinpendleton.decklotus.data.LifeEvent
 import com.collinpendleton.decklotus.data.MAX_SEATS
 import com.collinpendleton.decklotus.data.MIN_SEATS
@@ -153,7 +156,7 @@ fun PlayerSheet(i: Int, g: GameState, rotation: Int, onAction: (CounterAction) -
                         icon = TI.Commander,
                         label = o.name + if (o.partner && o.commanderName(which) == null) (if (which == 0) " · first" else " · partner") else "",
                         sub = o.commanderName(which),
-                        value = v, tint = accentFor(if (which == 1 && o.partnerColors.isNotEmpty()) o.partnerColors else o.deckColors), warn = v >= 15,
+                        value = v, tint = accentFor(if (which == 1 && o.partnerColors.isNotEmpty()) o.partnerColors else o.deckColors), warn = v >= 16,
                     ) { d -> onAction(CounterAction.CommanderDamage(i, from, which, d, lifeToo)) }
                 }
             }
@@ -170,12 +173,14 @@ fun PlayerSheet(i: Int, g: GameState, rotation: Int, onAction: (CounterAction) -
                 label = k.label,
                 sub = when (k) {
                     CounterKind.POISON -> "${g.poisonOut} is lethal"
+                    CounterKind.STORM -> "Spells cast this turn"
                     CounterKind.TAX, CounterKind.TAX2 -> if (v > 0) "Cast $v · costs {${v * 2}} more" else "Times cast from the command zone"
                     else -> null
                 },
                 value = if (k == CounterKind.TAX || k == CounterKind.TAX2) v * 2 else v, warn = k == CounterKind.POISON && v >= g.poisonOut - 3,
             ) { d -> onAction(CounterAction.Count(i, k, d)) }
         }
+        p.counter(CounterKind.STORM).takeIf { it > 0 }?.let { v -> LotusChip(false, "Reset storm", { onAction(CounterAction.Count(i, CounterKind.STORM, -v)) }, leading = TI.Storm.vector) }
         CountRow(TI.Ring, "The Ring tempts you", if (p.ring > 0) "Level ${p.ring.coerceAtMost(4)}" else "Times tempted", p.ring) { d -> onAction(CounterAction.Ring(i, d)) }
 
         SheetLabel("Status")
@@ -184,14 +189,18 @@ fun PlayerSheet(i: Int, g: GameState, rotation: Int, onAction: (CounterAction) -
                 StatusTile(if (g.monarch == i) TI.MonarchOn else TI.Monarch, "The Monarch", g.monarch == i) { onAction(CounterAction.Monarch(if (g.monarch == i) null else i)); onClose() }
                 StatusTile(if (g.initiative == i) TI.InitiativeOn else TI.Initiative, "The Initiative", g.initiative == i) { onAction(CounterAction.Initiative(if (g.initiative == i) null else i)); onClose() }
             }
+            if (p.alive && !g.over && !g.tracksTurns) StatusTile(TI.FirstPlayer, "Went first", g.first == i) { onAction(CounterAction.FirstPlayer(i)) }
             StatusTile(if (p.blessing) TI.BlessingOn else TI.Blessing, "City's blessing", p.blessing) { onAction(CounterAction.Blessing(i, !p.blessing)) }
         }
         Spacer(Modifier.height(16.dp))
         if (!g.over) {
-            if (p.conceded) {
-                WideButton("Back in the game", TI.Play, Lotus.text) { onAction(CounterAction.Concede(i, false)) }
-            } else if (p.alive) {
-                WideButton("Concede", TI.Concede, Lotus.danger) { onAction(CounterAction.Concede(i)); onClose() }
+            if (!p.alive) {
+                WideButton("Bring back", TI.Undo, Lotus.text) { onAction(CounterAction.Revive(i)) }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WideButton("Concede", TI.Concede, Lotus.danger, modifier = Modifier.weight(1f)) { onAction(CounterAction.Concede(i)); onClose() }
+                    WideButton("Knock out", TI.Ko, Lotus.danger, modifier = Modifier.weight(1f)) { onAction(CounterAction.KnockOut(i)); onClose() }
+                }
             }
         }
     }
@@ -284,7 +293,9 @@ class TableMenuActions(
     val undo: () -> Unit,
     val act: (CounterAction) -> Unit,
     val pickFirst: () -> Unit,
-    val setClock: (Boolean) -> Unit,
+    /** A die or coin for the table ("d6", "d20", "coin"), or "everyone" for a d20 each. */
+    val roll: (String) -> Unit,
+    val setRandomFirst: (Boolean) -> Unit,
     val rematch: () -> Unit,
     /** Deals a fresh table from a changed setup (players, format, clock, variants). */
     val deal: (Setup) -> Unit,
@@ -298,9 +309,10 @@ fun TableMenu(table: Table, setup: Setup, a: TableMenuActions) {
     val g = table.game
     val now = rememberNow(running = true)
     var confirmEnd by rememberSaveable { mutableStateOf(false) }
+    var how by rememberSaveable { mutableStateOf("alt-win") }
     // The table as it'll be dealt next; changes deal a fresh game when applied
-    var draft by remember(setup) { mutableStateOf(setup.copy(count = if (setup.format == TableFormat.TWO_HEADED) setup.count else g.players.size)) }
-    val changed = draft.normalized() != setup.normalized()
+    var draft by remember(setup.copy(randomFirst = true)) { mutableStateOf(setup.copy(count = if (setup.format == TableFormat.TWO_HEADED) setup.count else g.players.size)) }
+    val changed = draft.normalized().copy(randomFirst = setup.randomFirst) != setup.normalized()
     Column(Modifier.fillMaxSize().background(Lotus.bg).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -309,7 +321,6 @@ fun TableMenu(table: Table, setup: Setup, a: TableMenuActions) {
                     listOfNotNull(
                         g.format.label,
                         "${g.players.size * g.teamSize} players",
-                        g.round.takeIf { it > 0 }?.let { "round $it" },
                         durationText(g.playedMs(g.endedAt ?: now) / 1000),
                         g.match?.let { "game ${it.game} of ${it.bestOf}" },
                     ).joinToString(" · "),
@@ -324,34 +335,29 @@ fun TableMenu(table: Table, setup: Setup, a: TableMenuActions) {
             // Quick tools
             FlowRow(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tile(TI.Undo, if (table.canUndo) "Undo" else "Nothing to undo", enabled = table.canUndo, onClick = a.undo)
-                if (!g.over) Tile(TI.FirstPlayer, if (g.round > 0) "New first player" else "Who goes first", onClick = a.pickFirst)
-                Tile(TI.Timer, if (g.clock) "Turn timer on" else "Turn timer", selected = g.clock) { a.setClock(!g.clock) }
+                if (!g.over) Tile(TI.FirstPlayer, if (g.first != null) "New first player" else "Who goes first", onClick = a.pickFirst)
+                Tile(TI.Random, "Random first player", selected = setup.randomFirst) { a.setRandomFirst(!setup.randomFirst) }
+                if (!g.over) {
+                    Tile(TI.D6, "Roll d6") { a.roll("d6") }
+                    Tile(TI.D20, "Roll d20") { a.roll("d20") }
+                    Tile(TI.Coin, "Flip a coin") { a.roll("coin") }
+                    Tile(TI.D20, "Everyone d20") { a.roll("everyone") }
+                }
                 Tile(
                     when (g.dayNight) { DayNight.NIGHT -> TI.NightOn; DayNight.DAY -> TI.DayOn; null -> TI.Day },
                     when (g.dayNight) { null -> "Day / night"; DayNight.DAY -> "It's day"; DayNight.NIGHT -> "It's night" },
                     selected = g.dayNight != null,
                 ) { a.act(CounterAction.SetDayNight(when (g.dayNight) { null -> DayNight.DAY; DayNight.DAY -> DayNight.NIGHT; DayNight.NIGHT -> null })) }
             }
-            if (!g.over) {
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(Lotus.surface).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TableIcon(TI.Storm, null, Lotus.text2, Modifier.size(22.dp))
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text("Storm count", color = Lotus.text, fontSize = 15.sp)
-                        Text("Spells this turn; resets when the turn passes", color = Lotus.muted, fontSize = 12.sp, maxLines = 2)
-                    }
-                    Stepper(g.storm, { a.act(CounterAction.Storm(it - g.storm)) }, removable = false, min = 0)
-                }
-            }
-
             TableSettings(draft, g.players.size) { draft = it }
             if (changed) {
                 WideButton(
-                    if (g.log.isEmpty() || g.over) "Deal this table" else "Deal this table (ends this game)", TI.Players, Lotus.gold, filled = true,
+                    if (g.untouched || g.over) "Deal this table" else "Deal this table (ends this game)", TI.Players, Lotus.gold, filled = true,
                     modifier = Modifier.padding(top = 12.dp),
-                ) { a.deal(draft) }
+                ) { a.deal(draft.copy(randomFirst = setup.randomFirst)) }
             }
 
-            SheetLabel("Life history")
+            SheetLabel("History")
             History(g)
 
             if (!g.over) {
@@ -359,9 +365,12 @@ fun TableMenu(table: Table, setup: Setup, a: TableMenuActions) {
                 if (!confirmEnd) {
                     WideButton("Pick a winner or call a draw", TI.EndGame, Lotus.text) { confirmEnd = true }
                 } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        END_HOWS.forEach { (id, label) -> LotusChip(how == id, label, { how = id }) }
+                    }
                     Text("Who won?", color = Lotus.text2, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        g.players.forEachIndexed { idx, p -> if (p.alive) LotusChip(false, p.name, { a.act(CounterAction.End(idx)); a.resume() }) }
+                        g.players.forEachIndexed { idx, p -> LotusChip(false, p.name, { a.act(CounterAction.End(idx, how)); a.resume() }) }
                         LotusChip(false, "Draw", { a.act(CounterAction.End(null)); a.resume() })
                     }
                 }
@@ -386,7 +395,7 @@ private fun TableSettings(s: Setup, current: Int, onChange: (Setup) -> Unit) {
     val twoHg = s.format == TableFormat.TWO_HEADED
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (twoHg) {
-            LotusChip(true, "2 teams of 2", {}, leading = TI.Team.vector)
+            (2..4).forEach { n -> LotusChip(s.count == n, "$n teams of 2", { onChange(s.copy(count = n)) }, leading = TI.Team.vector) }
         } else {
             (MIN_SEATS..MAX_SEATS).forEach { n -> LotusChip(s.count == n, "$n", { onChange(s.copy(count = n)) }) }
         }
@@ -402,7 +411,7 @@ private fun TableSettings(s: Setup, current: Int, onChange: (Setup) -> Unit) {
     }
     SheetLabel("Clock")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LotusChip(s.chessMinutes == null, "No chess clock", { onChange(s.copy(chessMinutes = null, chessIncrementSec = 0)) })
+        LotusChip(s.chessMinutes == null, "No clock", { onChange(s.copy(chessMinutes = null, chessIncrementSec = 0)) })
         CLOCK_PRESETS.forEach { c ->
             val on = s.chessMinutes == c.minutes && s.chessIncrementSec == c.incrementSec
             LotusChip(on, c.label, { onChange(s.copy(chessMinutes = c.minutes, chessIncrementSec = c.incrementSec)) }, leading = (if (c.minutes <= 5) TI.Blitz else TI.ChessClock).vector)
@@ -460,7 +469,7 @@ private fun Tile(icon: TI, label: String, enabled: Boolean = true, selected: Boo
     }
 }
 
-/** The life changes so far, newest first. */
+/** What has happened so far, newest first. */
 @Composable
 private fun History(g: GameState) {
     if (g.log.isEmpty()) {
@@ -475,11 +484,12 @@ private fun History(g: GameState) {
 
 @Composable
 private fun HistoryRow(g: GameState, e: LifeEvent) {
-    val p = g.players.getOrNull(e.player) ?: return
+    val p = g.players.getOrNull(e.player)
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(clockText(e.at), color = Lotus.muted, fontSize = 13.sp, style = LifeDigits.copy(shadow = null), modifier = Modifier.width(48.dp))
-        Box(Modifier.size(8.dp).clip(CircleShape).background(accentFor(p.deckColors)))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(accentFor(p?.deckColors.orEmpty())))
         Text(eventText(g, e), color = Lotus.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        if (e.delta == 0) return@Row
         val good = if (e.kind == "life") e.delta > 0 else e.delta < 0
         Text(
             (if (e.delta > 0) "+" else "−") + kotlin.math.abs(e.delta), color = if (good) Lotus.success else Lotus.danger,
@@ -491,7 +501,17 @@ private fun HistoryRow(g: GameState, e: LifeEvent) {
 /** "Bob · life 35", "Bob · from Alice's commander, 12 total". */
 fun eventText(g: GameState, e: LifeEvent): String {
     val who = g.players.getOrNull(e.player)?.name ?: "Player ${e.player + 1}"
+    fun held(what: String, nobody: String) = if (e.player < 0) nobody else "$who $what"
     return when (e.kind) {
+        "first" -> "$who goes first"
+        "out" -> "$who is out: ${OutReason.entries.firstOrNull { it.key == e.note }?.let { if (it == OutReason.MANUAL) "knocked out" else it.label } ?: e.note}"
+        "back" -> "$who is back in"
+        "monarch" -> held("became the Monarch", "Nobody is the Monarch")
+        "initiative" -> held("took the Initiative", "Nobody has the Initiative")
+        "blessing" -> "$who ${if (e.value == 1) "got" else "lost"} the city's blessing"
+        "daynight" -> e.note?.let { "It became $it" } ?: "Day and night ended"
+        "swap" -> "$who and ${e.from?.let { g.players.getOrNull(it) }?.name} swapped seats"
+        "end" -> if (e.player < 0) "Game ended in a draw" else "Game ended: $who won"
         "life" -> "$who · life ${e.value}"
         "commander" -> {
             val from = e.from?.let { g.players.getOrNull(it) }

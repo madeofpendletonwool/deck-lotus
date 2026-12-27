@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   configFor, newGame, reduce, dispatch, undo, newTable, canUndo, seatOf, lossReason, summarize, nextGame, rematch,
   matchScore, seatLayout, clockTimes, randomPlayer, rollDie, flipCoin, lifeLog, durationSeconds, alivePlayers, COALESCE_MS,
-  koLine, KO_LINES, commanderNames, lifeHistory, lifeSeries, rollPlanarDie, currentPlane, planarCost, currentScheme, archenemyOf, shuffle,
+  koLine, KO_LINES, commanderNames, lifeHistory, lifeSeries, rollPlanarDie, currentPlane, planarCost, currentScheme, archenemyOf, shuffle, withoutTurns,
 } from './lifeCounter.js';
 
 const T0 = Date.UTC(2026, 11, 6, 19, 0, 0);
@@ -114,8 +114,36 @@ test('manual end: a winner, or a draw', () => {
   assert.equal(g.result.draw, true);
 });
 
-test('turns count rounds from the first player and skip players who are out', () => {
+const CHESS = { clock: { mode: 'chess', budgetMs: 25 * 60000 } };
+
+test('without the chess clock nobody has a turn: only who goes first is kept', () => {
   let g = play(commanderGame(), { type: 'first', p: 'p3' });
+  assert.deepEqual([g.firstPlayer, g.active, g.turn], ['p3', null, 0]);
+  assert.equal(seatOf(g, 'p1'), 3);
+  assert.equal(play(g, { type: 'pass' }), g);
+  assert.equal(play(g, { type: 'active', p: 'p1' }), g);
+  g = play(g, { type: 'end', winner: 'p1' });
+  assert.equal(summarize(g).turns, null);
+  assert.equal(summarize(g).seat, 3);
+  assert.equal(summarize(g).how, 'Won.');
+});
+
+test('a game saved with turns and a turn timer loses them; a chess game keeps them', () => {
+  const g = play(commanderGame(CHESS), { type: 'first', p: 'p2' });
+  assert.equal(withoutTurns(g), g);
+  const old = withoutTurns({ ...g, clock: { ...g.clock, mode: 'turn' } });
+  assert.deepEqual([old.active, old.turn, old.clock.mode, old.clock.since, old.firstPlayer], [null, 0, 'off', null, 'p2']);
+});
+
+test('a new turn makes the planar die free again', () => {
+  let g = newGame({ config: configFor('commander', { planechase: true }), players: [{}, {}], planes: [1, 2] }, { at: T0 });
+  g = play(g, { type: 'planar', value: 'blank' }, { type: 'planar', value: 'chaos' });
+  assert.equal(g.planechase.rolls, 2);
+  assert.equal(play(g, { type: 'planar-reset' }).planechase.rolls, 0);
+});
+
+test('turns count rounds from the first player and skip players who are out', () => {
+  let g = play(commanderGame(CHESS), { type: 'first', p: 'p3' });
   assert.equal(g.turn, 1);
   assert.equal(seatOf(g, 'p3'), 1);
   assert.equal(seatOf(g, 'p1'), 3);
@@ -136,14 +164,14 @@ test('turns count rounds from the first player and skip players who are out', ()
 });
 
 test('passing without a first player makes the first player in seat one', () => {
-  const g = play(commanderGame(), { type: 'pass' });
+  const g = play(commanderGame(CHESS), { type: 'pass' });
   assert.equal(g.firstPlayer, 'p1');
   assert.equal(g.active, 'p2');
   assert.equal(g.turn, 1);
 });
 
 test('storm resets when the turn passes', () => {
-  let g = play(commanderGame(), { type: 'first', p: 'p1' }, { type: 'counter', p: 'p1', key: 'storm', d: 4 });
+  let g = play(commanderGame(CHESS), { type: 'first', p: 'p1' }, { type: 'counter', p: 'p1', key: 'storm', d: 4 });
   g = play(g, { type: 'pass' });
   assert.equal(g.players[0].counters.storm, 0);
 });
@@ -217,7 +245,7 @@ test('clock: chess time counts down for the active player only, and pauses', () 
 });
 
 test('summary of a four-player win: seat, opponents in turn order, tags and how', () => {
-  let g = play(commanderGame(), { type: 'first', p: 'p2' });
+  let g = play(commanderGame(CHESS), { type: 'first', p: 'p2' });
   g = play(g, { type: 'pass' }, { type: 'pass' }, { type: 'pass' }, { type: 'pass' }); // round 2, Ana
   g = play(g,
     { type: 'cmd', p: 'p3', from: 'p1', i: 0, d: 21 },
@@ -297,7 +325,7 @@ test('best of three: two game wins take the match; the loser plays first next ga
   assert.equal(g2.gameNumber, 2);
   assert.equal(g2.players[1].life, 20);
   assert.equal(g2.firstPlayer, 'p2', 'the loser of game one goes first');
-  assert.equal(g2.active, 'p2');
+  assert.equal(g2.active, null);
   g2 = play(g2, { type: 'life', p: 'p1', d: -20 });
   assert.deepEqual(matchScore(g2).wins, { p1: 1, p2: 1 });
 
@@ -362,7 +390,7 @@ test('the life log is compact and indexes players', () => {
   assert.equal(log.v, 1);
   assert.equal(log.start, 40);
   assert.deepEqual(log.players, ['Me', 'Ana', 'Ben', 'Cy']);
-  assert.deepEqual(log.events[0], [1, 0, 'turn', null, 1]);
+  assert.deepEqual(log.events[0], [1, 0, 'first', null, null]);
   assert.deepEqual(log.events[1], [2, 1, 'cmd', 4, 4, 2, 1]);
   assert.deepEqual(log.events[2], [2, 1, 'life', -4, 36]);
   assert.ok(JSON.stringify(log).length < 200);
@@ -438,7 +466,7 @@ test('planechase: a shuffled plane deck, planar die costs and planeswalking', ()
   assert.notEqual(currentPlane(g), first);
   assert.equal(g.log.at(-2).v, 1); // that roll cost one mana
   assert.equal(g.log.at(-1).k, 'plane');
-  g = play(g, { type: 'pass' });
+  g = play(g, { type: 'planar-reset' });
   assert.equal(planarCost(g), 0);
   g = play(g, { type: 'planeswalk' }, { type: 'planeswalk' });
   assert.equal(currentPlane(g), first);

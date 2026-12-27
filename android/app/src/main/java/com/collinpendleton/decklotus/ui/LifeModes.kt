@@ -76,7 +76,7 @@ private fun CardFace(card: TableCard, sideways: Boolean, modifier: Modifier = Mo
 
 /** Planechase: the plane you're on, the planar die (and what the next roll costs), planeswalking. */
 @Composable
-fun PlaneSheet(g: GameState, reduced: Boolean, onRoll: (PlanarFace) -> Unit, onPlaneswalk: () -> Unit, onClose: () -> Unit) {
+fun PlaneSheet(g: GameState, reduced: Boolean, onRoll: (PlanarFace) -> Unit, onNewTurn: () -> Unit, onPlaneswalk: () -> Unit, onClose: () -> Unit) {
     var face by remember { mutableStateOf<PlanarFace?>(null) }
     var rolling by remember { mutableIntStateOf(0) }
     val spin = remember { Animatable(0f) }
@@ -127,11 +127,12 @@ fun PlaneSheet(g: GameState, reduced: Boolean, onRoll: (PlanarFace) -> Unit, onP
                     color = Color.White, fontSize = 22.sp, style = TableName,
                 )
                 Text(
-                    if (g.planarRolls == 0) "This turn's first roll is free" else "The next roll costs {${g.planarRolls}}",
+                    if (g.planarRolls == 0) "The first roll each turn is free" else "The next roll costs {${g.planarRolls}}",
                     color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp,
                 )
             }
         }
+        if (g.planarRolls > 0) WideButton("New turn: free roll", TI.Redo, Color.White, modifier = Modifier.padding(top = 12.dp)) { face = null; onNewTurn() }
         WideButton(if (plane == null) "Reveal the first plane" else "Planeswalk", TI.Planeswalk, Lotus.gold, filled = true, modifier = Modifier.padding(top = 16.dp), onClick = onPlaneswalk)
     }
 }

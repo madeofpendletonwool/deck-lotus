@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -48,8 +49,9 @@ fun lifeLog(start: Int, players: List<String>, events: List<LifeEvent>, starts: 
             add(JsonPrimitive((e.at + 500) / 1000))
             add(JsonPrimitive(e.player))
             add(JsonPrimitive(if (e.kind == "commander") "cmd" else e.kind))
-            add(JsonPrimitive(e.delta))
-            add(JsonPrimitive(e.value))
+            // Something that happened, rather than a number changing, says what in place of the change
+            add(if (e.delta != 0) JsonPrimitive(e.delta) else e.note?.let(::JsonPrimitive) ?: JsonNull)
+            add(if (e.delta != 0) JsonPrimitive(e.value) else if (e.kind == "blessing") JsonPrimitive(e.value == 1) else JsonNull)
             if (e.from != null) {
                 add(JsonPrimitive(e.from))
                 add(JsonPrimitive(e.which ?: 0))

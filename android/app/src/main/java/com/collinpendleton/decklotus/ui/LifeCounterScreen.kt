@@ -65,7 +65,7 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    // In the background the game's clock stops (its length, the turn and chess clocks), and picks up
+    // In the background the game's clock stops (its length and the chess clock), and picks up
     // where it was on the way back; a pause the players chose themselves stays theirs to end
     var backgrounded by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
@@ -106,7 +106,23 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
     var highlight by remember { mutableStateOf<Int?>(null) }
     var rolls by remember { mutableStateOf(mapOf<Int, Roll>()) }
     val paused = table.pausedAt != null
+    // Commander damage being entered: to whom, and which partner each player hits with
+    var hitting by remember { mutableStateOf<Int?>(null) }
+    var which by remember { mutableStateOf(mapOf<Int, Int>()) }
+    val target = hitting?.takeIf { !g.over && g.players.getOrNull(it)?.alive == true }
+    LaunchedEffect(target) { if (target == null) hitting = null }
+    // A new table picks who goes first by itself
+    LaunchedEffect(g.startedAt, paused) {
+        if (!paused && g.first == null && g.untouched && st.setup.randomFirst) picking = true
+    }
 
+    fun show(shown: Map<Int, Roll>, ms: Long = 3_200) {
+        rolls = rolls + shown
+        scope.launch {
+            delay(ms)
+            rolls = rolls.filterNot { (i, r) -> shown[i] == r }
+        }
+    }
     // Who goes first: a light runs round the table, slowing, and stops on someone. At most a
     // second and a half; a tap skips to the answer
     LaunchedEffect(picking) {
@@ -130,6 +146,7 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
         highlight = target
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         store.dispatch(CounterAction.FirstPlayer(target))
+        show(mapOf(target to Roll("first", "Goes first", System.nanoTime())), 2_000)
         delay(if (reduced) 300 else 550)
         highlight = null
         picking = false
@@ -141,6 +158,7 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
             seatFor != null -> seatFor = null
             planes -> planes = false
             schemes -> schemes = false
+            hitting != null -> hitting = null
             paused -> store.resume()
             else -> store.pause()
         }
@@ -157,10 +175,12 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
             pickFirst = { if (!picking) picking = true },
             plane = { planes = true },
             scheme = { schemes = true },
+            cmd = { i -> hitting = if (hitting == i) null else i; which = emptyMap() },
+            cmdWhich = { i, w -> which = which + (i to w) },
         )
     }
     Box(Modifier.fillMaxSize().background(Color(0xFF09090B))) {
-        LifeBoard(table, highlight, rolls, reduced, board)
+        LifeBoard(table, highlight, rolls, reduced, board, target, which)
         if (picking) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { skip = true })
         }
@@ -172,17 +192,8 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
                 i, g, seats.getOrNull(i)?.rotation ?: 0, store::dispatch,
                 onRoll = { kind ->
                     countersFor = null
-                    val result = when (kind) {
-                        "d6" -> "${Random.nextInt(1, 7)}"
-                        "d20" -> "${Random.nextInt(1, 21)}"
-                        else -> if (Random.nextBoolean()) "Heads" else "Tails"
-                    }
-                    val roll = Roll(kind, result, System.nanoTime())
-                    rolls = rolls + (i to roll)
-                    scope.launch {
-                        delay(3_200)
-                        if (rolls[i] == roll) rolls = rolls - i
-                    }
+                    val result = rollResult(kind)
+                    show(mapOf(i to Roll(kind, result, System.nanoTime())))
                 },
                 onClose = { countersFor = null },
             )
@@ -204,7 +215,7 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
                 onClose = { seatFor = null },
             )
         }
-        if (planes) PlaneSheet(g, reduced, onRoll = { store.dispatch(CounterAction.PlanarRoll(it)) }, onPlaneswalk = { store.planeswalk() }, onClose = { planes = false })
+        if (planes) PlaneSheet(g, reduced, onRoll = { store.dispatch(CounterAction.PlanarRoll(it)) }, onNewTurn = { store.dispatch(CounterAction.ResetPlanar) }, onPlaneswalk = { store.planeswalk() }, onClose = { planes = false })
         if (schemes) SchemeSheet(g, onNext = { store.nextScheme() }, onAbandon = { store.dispatch(CounterAction.Abandon(it)) }, onClose = { schemes = false })
 
         if (g.over && !paused) {
@@ -234,7 +245,16 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
                     undo = store::undo,
                     act = store::dispatch,
                     pickFirst = { store.resume(); if (!picking) picking = true },
-                    setClock = store::setClock,
+                    roll = { kind ->
+                        store.resume()
+                        val id = System.nanoTime()
+                        if (kind == "everyone") {
+                            val each = g.alive.associateWith { Random.nextInt(1, 21) }
+                            val top = each.values.max()
+                            show(each.mapValues { (i, v) -> Roll("d20", "$v", id + i, best = v == top && each.values.count { it == top } == 1) })
+                        } else show(mapOf(TABLE_ROLL to Roll(kind, rollResult(kind), id)))
+                    },
+                    setRandomFirst = { on -> store.updateSetup(st.setup.copy(randomFirst = on)) },
                     rematch = store::nextGame,
                     deal = { store.deal(it, myName) },
                     leave = store::close,
@@ -242,6 +262,12 @@ fun LifeCounterScreen(onOpenDeck: (Int, String) -> Unit) {
             )
         }
     }
+}
+
+private fun rollResult(kind: String) = when (kind) {
+    "d6" -> "${Random.nextInt(1, 7)}"
+    "d20" -> "${Random.nextInt(1, 21)}"
+    else -> if (Random.nextBoolean()) "Heads" else "Tails"
 }
 
 /** Hides the status and navigation bars while the table shows; a swipe brings them back for a moment. */

@@ -8,10 +8,12 @@
  */
 import api from '../services/api.js';
 import { showToast, confirmDialog, formatMana } from '../utils/ui.js';
-import { deckPlayStats, GAME_TAGS, ordinal, parseTime } from '../../../shared/playStats.js';
+import { deckPlayStats, GAME_TAGS, ordinal, parseTime, durationLabel } from '../../../shared/playStats.js';
 import { recordLabel, isThin } from '../../../shared/winRates.js';
 import { intervalCell } from '../utils/winRateUi.js';
 import { formatLabel } from '../../../shared/formats.js';
+import { gameKindSwitch, setGameKind, shownGames, sourceMark } from '../utils/gameKinds.js';
+import { phaseEnabled } from '../utils/phase.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G'];
 const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
@@ -111,7 +113,7 @@ export class PlayLog {
     const deckId = this.host.getDeckId();
     if (!this.data || this.deckId !== deckId) this.el.innerHTML = '<div class="legality-loading">Loading games…</div>';
     try {
-      const data = await api.getDeckGames(deckId);
+      const data = await api.getDeckGames(deckId, { digital: phaseEnabled() });
       if (String(deckId) !== String(this.host.getDeckId())) return;
       this.data = data;
       if (this.deckId !== deckId || !this.form) this.form = this.freshForm();
@@ -125,11 +127,13 @@ export class PlayLog {
 
   render() {
     if (!this.visible || !this.data) return;
-    const stats = deckPlayStats(this.data.games, this.data.versions);
+    const games = shownGames(this.data.games);
+    const stats = deckPlayStats(games, this.data.versions);
     this.el.innerHTML = `<div class="pl">
       ${this.renderEntry()}
-      ${this.data.games.length ? this.renderStats(stats) : '<p class="an-note pl-empty">No games logged yet. Tap Win or Loss above after your next game; everything else is optional.</p>'}
-      ${this.data.games.length ? this.renderGames() : ''}
+      ${gameKindSwitch(this.data.games)}
+      ${games.length ? this.renderStats(stats) : `<p class="an-note pl-empty">${this.data.games.length ? 'No games of this kind yet.' : 'No games logged yet. Tap Win or Loss above after your next game; everything else is optional.'}</p>`}
+      ${games.length ? this.renderGames(games) : ''}
     </div>
     <datalist id="pl-deck-suggest"></datalist><datalist id="pl-name-suggest"></datalist><datalist id="pl-card-names">${this.cardNames().map((n) => `<option value="${escapeHtml(n)}">`).join('')}</datalist>`;
     this.loadNameSuggestions();
@@ -157,7 +161,7 @@ export class PlayLog {
         <input type="text" list="pl-card-names" data-pl-card-add="${field}" placeholder="Add a card, Enter" autocomplete="off" aria-label="${label}"></div>`;
     const editing = this.editing != null;
     return `<section class="an-section an-wide pl-entry${editing ? ' editing' : ''}">
-      <h3>${editing ? 'Edit game' : 'Log a game'}${editing ? ' <button type="button" class="btn btn-ghost btn-sm" data-pl-cancel>Cancel</button>' : ''}</h3>
+      <h3>${editing ? 'Edit game' : 'Log a game'}${editing ? ' <button type="button" class="btn btn-ghost btn-sm" data-pl-cancel>Cancel</button>' : ` <a href="/table?deck=${encodeURIComponent(this.host.getDeckId())}" class="btn btn-ghost btn-sm pl-counter-link" data-nav-link title="Play with the life counter; the game logs itself"><i class="ph ph-heartbeat"></i> Life counter</a>`}</h3>
       <div class="pl-row"><span class="pl-label">Players</span>${seg('players', [2, 3, 4, 5, 6].map((n) => [n, n]), f.players)}</div>
       <div class="pl-row"><span class="pl-label">You went</span>${seg('seat', [['', '?'], ...Array.from({ length: f.players }, (_, i) => [i + 1, ordinal(i + 1)])], f.seat ?? '')}</div>
       <div class="pl-opps">${opponents}</div>
@@ -346,12 +350,16 @@ export class PlayLog {
         <div class="an-tile ${o.verdict === 'above' ? 'pl-up' : o.verdict === 'below' ? 'pl-down' : ''}"><span class="an-tile-label">Win rate</span><span class="an-tile-value">${pct(o.rate)}</span><span class="an-tile-sub">95%: ${pct(o.low)}–${pct(o.high)} · par ${pct(o.par)}</span></div>
         <div class="an-tile"><span class="an-tile-label">Mulligans</span><span class="an-tile-value">${m.known ? pct(m.rate) : '–'}</span><span class="an-tile-sub">${m.known ? `of ${plural(m.known, 'game')} recorded` : 'not recorded yet'}</span></div>
         <div class="an-tile"><span class="an-tile-label">Games end</span><span class="an-tile-value">${s.turns.win ? `T${s.turns.win.toFixed(1)}` : '–'}</span><span class="an-tile-sub">average winning turn${s.turns.loss ? ` · losses T${s.turns.loss.toFixed(1)}` : ''}</span></div>
+        ${s.length.games ? `<div class="an-tile"><span class="an-tile-label">Game length</span><span class="an-tile-value">${durationLabel(s.length.avg)}</span><span class="an-tile-sub">average of ${plural(s.length.games, 'timed game')}${s.length.win && s.length.loss ? ` · wins ${durationLabel(s.length.win)}, losses ${durationLabel(s.length.loss)}` : ''}</span></div>` : ''}
+        ${s.matches.matches ? `<div class="an-tile"><span class="an-tile-label">Best of three</span><span class="an-tile-value">${s.matches.won}–${s.matches.lost}</span><span class="an-tile-sub">matches won–lost${s.matches.unfinished ? ` · ${s.matches.unfinished} unfinished` : ''}</span></div>` : ''}
       </div>
+      ${s.fromCounter ? `<p class="an-note"><i class="ph ph-heartbeat lc-source"></i> ${plural(s.fromCounter, 'game')} logged by the <a href="/table" data-nav-link>life counter</a>, which records turn order, how each game ended and how long it took.</p>` : ''}
       <p class="an-note">The bar is the 95% interval and the tick is par: ${multi ? 'the chance of winning by luck alone, 1 in the number of players (25% in a four-player pod)' : '50%, a coin flip'}. A green rate's whole interval clears par; a red one sits under it. Grey rows have too few games to read anything into.</p>
       <div class="an-grid">
         <div class="an-sub an-wide"><h4>By version</h4>${verdict}
           <table class="an-table pl-table"><thead><tr><th>Version</th><th class="num">Record</th><th>Win rate</th></tr></thead>
           <tbody>${versionRows.map((r) => `<tr class="${isThin(r) ? 'pl-thin' : ''}"><th scope="row">${r.labelHtml}</th><td class="num">${recordLabel(r)}</td>${cell(r)}</tr>`).join('')}</tbody></table></div>
+        ${table('Digital games', '', s.byDigital, 'Against')}
         ${table('Turn order', '', s.bySeat, 'Went')}
         ${table('Pod size', '', s.byPlayers, 'Players')}
         ${table('Against', 'Each opponent deck at the table counts the game once.', byOpponent, 'Opponent deck')}
@@ -371,15 +379,18 @@ export class PlayLog {
 
   // ---- Games ----
 
-  renderGames() {
-    const games = this.showAll ? this.data.games : this.data.games.slice(0, GAMES_SHOWN);
+  renderGames(all) {
+    const games = this.showAll ? all : all.slice(0, GAMES_SHOWN);
     const rows = games.map((g) => {
       const opp = (g.opponents || []).map((o) => `<span class="pl-opp-chip">${o.colors ? pips(o.colors) : ''} ${escapeHtml(o.deck || o.name)}${o.deck && o.name ? ` <span class="muted">(${escapeHtml(o.name)})</span>` : ''}</span>`).join('');
       return `<tr>
         <td class="muted pl-date">${dateLabel(parseTime(g.played_at))}</td>
-        <td><span class="pl-badge" data-result="${g.result}">${RESULT_LABEL[g.result]}</span></td>
+        <td><span class="pl-badge" data-result="${g.result}">${RESULT_LABEL[g.result]}</span>${sourceMark(g)}</td>
         <td class="num">${g.seat ? `${ordinal(g.seat)} of ${g.players}` : `${g.players} players`}</td>
-        <td class="pl-opps-cell">${opp || '<span class="muted">–</span>'}${g.tags.length ? `<div class="muted pl-game-tags">${g.tags.map((t) => escapeHtml(TAG_LABEL[t] || t)).join(' · ')}${g.turns ? ` · turn ${g.turns}` : ''}</div>` : g.turns ? `<div class="muted pl-game-tags">turn ${g.turns}</div>` : ''}</td>
+        <td class="pl-opps-cell">${opp || '<span class="muted">–</span>'}${(() => {
+          const bits = [...g.tags.map((t) => escapeHtml(TAG_LABEL[t] || t)), g.turns ? `turn ${g.turns}` : '', g.duration_seconds ? durationLabel(g.duration_seconds) : '', g.match_id && g.game_number ? `game ${g.game_number} of a match` : ''].filter(Boolean);
+          return bits.length ? `<div class="muted pl-game-tags">${bits.join(' · ')}</div>` : '';
+        })()}</td>
         <td class="muted pl-ver">${escapeHtml(g.version_name || '')}</td>
         <td class="hist-actions">
           <button type="button" class="icon-btn" data-pl-edit="${g.id}" title="Edit" aria-label="Edit game"><i class="ph ph-pencil-simple"></i></button>
@@ -387,9 +398,9 @@ export class PlayLog {
         </td></tr>`;
     }).join('');
     return `<section class="an-section an-wide">
-      <h3>Games <span class="muted">${this.data.games.length}</span></h3>
+      <h3>Games <span class="muted">${all.length}</span></h3>
       <div class="table-scroll"><table class="an-table pl-games"><thead><tr><th>Date</th><th>Result</th><th class="num">Seat</th><th>Opponents</th><th>Version</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-      ${this.data.games.length > GAMES_SHOWN && !this.showAll ? `<button type="button" class="btn btn-ghost btn-sm" data-pl-more>Show all ${this.data.games.length} games</button>` : ''}
+      ${all.length > GAMES_SHOWN && !this.showAll ? `<button type="button" class="btn btn-ghost btn-sm" data-pl-more>Show all ${all.length} games</button>` : ''}
     </section>`;
   }
 
@@ -403,6 +414,10 @@ export class PlayLog {
       // Let <details> toggle, and remember it across re-renders
       setTimeout(() => { this.moreOpen = this.el.querySelector('.pl-more')?.open; }, 0);
       return;
+    }
+    if (t.dataset.gameKind) {
+      setGameKind(t.dataset.gameKind);
+      return this.render();
     }
     if (t.dataset.plResult) return this.logGame(t.dataset.plResult);
     if (t.matches('[data-pl-save]')) return this.saveEdit();

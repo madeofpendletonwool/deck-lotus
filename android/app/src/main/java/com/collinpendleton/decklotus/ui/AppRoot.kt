@@ -124,9 +124,15 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
     val upload by scan.upload.collectAsStateWithLifecycle()
     val index by scan.indexStatus.collectAsStateWithLifecycle()
     val session by scan.session.collectAsStateWithLifecycle()
+    val tableState by deps.table.state.collectAsStateWithLifecycle()
+    val counterOpen = tableState.open
 
     // Signing back in finishes uploads that stalled on an expired session.
-    LaunchedEffect(account.username, account.serverUrl) { if (pending > 0) scan.retryUploads() }
+    LaunchedEffect(account.username, account.serverUrl) {
+        if (pending > 0) scan.retryUploads()
+        // Games logged at the table without a connection
+        deps.table.flush()
+    }
     // Freshly uploaded cards should be there when you look; they may have gone into a deck too.
     LaunchedEffect(upload) {
         if (upload is UploadState.Sent) {
@@ -166,7 +172,8 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
         entry<Route.Card> { CardScreen(it) }
         entry<Route.Deck> { DeckScreen(it) }
         entry<Route.CardSearch> { CardSearchScreen() }
-        entry<Route.DeckForm> { DeckFormScreen(it) }
+        entry<Route.DeckForm> { if (it.deckId == 0) NewDeckScreen(it.cube) else DeckFormScreen(it) }
+        entry<Route.AddList> { AddListScreen(it) }
         entry<Route.AddCards> { AddCardsScreen(it) }
         entry<Route.PullList> { PullListScreen(it) }
         entry<Route.Sets> { SetsScreen() }
@@ -188,7 +195,7 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
     val current = Tab.entries[tab]
     val stack = stacks.getValue(current)
     // At the root of another tab, back goes to Decks before it leaves the app.
-    BackHandler(enabled = stack.size == 1 && current != Tab.DECKS && !scanning) { tab = Tab.DECKS.ordinal }
+    BackHandler(enabled = stack.size == 1 && current != Tab.DECKS && !scanning && !counterOpen) { tab = Tab.DECKS.ordinal }
 
     CompositionLocalProvider(LocalSnacks provides snacks, LocalTabs provides tabs, LocalScanner provides scanner) {
         Box(Modifier.fillMaxSize().background(Lotus.bg)) {
@@ -257,6 +264,19 @@ private fun MainShell(account: Account, onSignOut: () -> Unit) {
                 CompositionLocalProvider(LocalNav provides navs.getValue(current)) {
                     ScanScreen(scan, onClose = { scanning = false })
                 }
+            }
+
+            // The life counter, over everything, the same way. It reopens with the app when a
+            // game was showing.
+            AnimatedVisibility(
+                visible = counterOpen,
+                enter = slideInVertically(tween(280, easing = Emphasized)) { it },
+                exit = slideOutVertically(tween(220, easing = Emphasized)) { it },
+            ) {
+                LifeCounterScreen(onOpenDeck = { id, name ->
+                    tab = Tab.DECKS.ordinal
+                    navs.getValue(Tab.DECKS).push(Route.Deck(id, name))
+                })
             }
         }
     }

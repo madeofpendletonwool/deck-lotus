@@ -28,14 +28,20 @@ import intelRoutes from './routes/intel.js';
 import { cartSplitRouter, newCardsRouter } from './routes/smartShopping.js';
 import sealedRoutes from './routes/sealed.js';
 import exchangeRoutes from './routes/exchange.js';
+import phaseRoutes from './routes/phase.js';
+import { phaseConfig, phaseConfigProblems } from './utils/phaseConfig.js';
+import { setupPhaseCoverage } from './services/phaseCoverageService.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
 import { setupPriceMonitoringSchedule } from './services/priceMonitoringService.js';
 import { setupLoanReminders } from './services/loanService.js';
+import { setupSimulations } from './services/simService.js';
 import priceHistoryRoutes from './routes/priceHistory.js';
 import copiesRoutes from './routes/copies.js';
 import healthRoutes from './routes/health.js';
 import { setupPriceHistory } from './services/priceHistoryService.js';
 import bracketRoutes from './routes/brackets.js';
+import mcpRoutes from './routes/mcp.js';
+import { getInternalSecret } from './services/mcpService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -57,6 +63,7 @@ app.use(helmet({
 })); // Security headers
 app.use(cors()); // CORS
 app.use(compression()); // Gzip compression
+app.use('/api/phase/results', express.json({ limit: '32kb' })); // open to anyone with a results address
 app.use(express.json({ limit: '10mb' })); // JSON body parser with increased limit for backups
 // Express 5 leaves req.body undefined when a request has no JSON body; routes destructure it
 app.use((req, res, next) => {
@@ -117,6 +124,8 @@ app.use('/api/price-history', priceHistoryRoutes);
 app.use('/api/copies', copiesRoutes);
 app.use('/api/health', healthRoutes);
 app.use('/api/brackets', bracketRoutes);
+app.use('/api/phase', phaseRoutes);
+app.use('/api/mcp', mcpRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', playLogRoutes);
 
@@ -139,6 +148,11 @@ async function start() {
     console.log('Initializing database...');
     await runMigrations();
     console.log('✓ Database initialized');
+
+    for (const problem of phaseConfigProblems()) console.warn(`⚠️  Phase: ${problem}`);
+    if (phaseConfig().enabled) console.log(`✓ Phase integration on (${phaseConfig().url})`);
+    // The secret the MCP sidecar presents; written beside the database on first start
+    if (getInternalSecret()) console.log('✓ MCP internal secret ready');
 
     // Deck photos whose event, cube or account is gone
     try {
@@ -263,7 +277,9 @@ async function start() {
     setupDailySync();
     setupPriceMonitoringSchedule();
     setupLoanReminders();
+    setupSimulations();
     setupPriceHistory();
+    setupPhaseCoverage();
 
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`\n🚀 Deck Lotus server running on port ${PORT}`);

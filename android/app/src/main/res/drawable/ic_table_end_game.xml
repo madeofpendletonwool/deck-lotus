@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from shared/icons/table/end-game.svg (the web's table icon set). Do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5.5 21V3.75M5.5 4h13.75v9.25H5.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M5.5,4h3.44v3.08h-3.44z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M12.38,4h3.44v3.08h-3.44z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M8.94,7.08h3.44v3.08h-3.44z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M15.81,7.08h3.44v3.08h-3.44z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M5.5,10.17h3.44v3.08h-3.44z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M12.38,10.17h3.44v3.08h-3.44z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

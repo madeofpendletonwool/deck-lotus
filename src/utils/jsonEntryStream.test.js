@@ -40,3 +40,18 @@ test('a truncated document is an error', () => {
   splitter.write('{"data":{"a":{"b":1}');
   assert.throws(() => splitter.end(), /ended early/);
 });
+
+test('splits an array target too, keyed by index', () => {
+  const cards = [{ name: 'A', list: [[1], { x: ']' }] }, { name: 'B }' }, { name: 'C' }];
+  const text = JSON.stringify({ stats: { cards: 3 }, cards, after: [{ no: 1 }] });
+  const pretty = JSON.stringify({ stats: [{ cards: 3 }], cards }, null, 2);
+  for (const size of [1, 7, text.length]) {
+    const seen = [];
+    const splitter = createEntrySplitter('cards', (key, value) => seen.push([key, value]));
+    for (const doc of size === 7 ? [pretty] : [text]) {
+      for (let i = 0; i < doc.length; i += size) splitter.write(doc.slice(i, i + size));
+    }
+    splitter.end();
+    assert.deepEqual(seen, cards.map((c, i) => [i, c]), `chunk size ${size}`);
+  }
+});

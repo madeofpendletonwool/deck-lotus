@@ -207,4 +207,81 @@ object LotusIcons {
     val Sort = icon("Sort") {
         stroke { moveTo(4f, 7f); lineTo(20f, 7f); moveTo(4f, 12f); lineTo(15f, 12f); moveTo(4f, 17f); lineTo(10f, 17f) }
     }
+
+    // ---- Life counter ----
+
+    val Heart = icon("Heart") {
+        stroke {
+            moveTo(12f, 20f); lineTo(4.6f, 12.6f); arcTo(4.2f, 4.2f, 0f, false, true, 12f, 6.8f)
+            arcTo(4.2f, 4.2f, 0f, false, true, 19.4f, 12.6f); close()
+        }
+    }
+
+    val Die = icon("Die") {
+        stroke { roundRect(4f, 4f, 16f, 16f, 3f) }
+        fill { circle(8.5f, 8.5f, 1.4f) }
+        fill { circle(12f, 12f, 1.4f) }
+        fill { circle(15.5f, 15.5f, 1.4f) }
+    }
+
+    val Coin = icon("Coin") {
+        stroke { circle(12f, 12f, 8.5f) }
+        stroke { circle(12f, 12f, 5f) }
+    }
+
+    val Crown = icon("Crown") {
+        stroke { moveTo(4f, 17f); lineTo(3f, 7.5f); lineTo(8f, 11f); lineTo(12f, 5f); lineTo(16f, 11f); lineTo(21f, 7.5f); lineTo(20f, 17f); close() }
+        stroke { moveTo(4.5f, 20f); lineTo(19.5f, 20f) }
+    }
+
+    /** The Initiative: a dungeon door. */
+    val Door = icon("Door") {
+        stroke { moveTo(6f, 21f); lineTo(6f, 9f); arcTo(6f, 6f, 0f, false, true, 18f, 9f); lineTo(18f, 21f) }
+        stroke { moveTo(3.5f, 21f); lineTo(20.5f, 21f); moveTo(14.5f, 14.5f); lineTo(14.5f, 15.5f) }
+    }
+
+    val Ring = icon("Ring") {
+        stroke { circle(12f, 13.5f, 6.5f) }
+        stroke { moveTo(9.5f, 5.5f); lineTo(12f, 3f); lineTo(14.5f, 5.5f) }
+    }
+
+    val Sun = icon("Sun") {
+        stroke { circle(12f, 12f, 4f) }
+        stroke {
+            moveTo(12f, 2.5f); lineTo(12f, 4.5f); moveTo(12f, 19.5f); lineTo(12f, 21.5f)
+            moveTo(2.5f, 12f); lineTo(4.5f, 12f); moveTo(19.5f, 12f); lineTo(21.5f, 12f)
+            moveTo(5.3f, 5.3f); lineTo(6.7f, 6.7f); moveTo(17.3f, 17.3f); lineTo(18.7f, 18.7f)
+            moveTo(5.3f, 18.7f); lineTo(6.7f, 17.3f); moveTo(17.3f, 6.7f); lineTo(18.7f, 5.3f)
+        }
+    }
+
+    val Moon = icon("Moon") {
+        stroke { moveTo(19.5f, 14.5f); arcTo(8f, 8f, 0f, true, true, 9.5f, 4.5f); arcTo(6.5f, 6.5f, 0f, false, false, 19.5f, 14.5f); close() }
+    }
+
+    val Timer = icon("Timer") {
+        stroke { circle(12f, 13.5f, 7.5f) }
+        stroke { moveTo(12f, 13.5f); lineTo(12f, 9.5f); moveTo(9.5f, 2.5f); lineTo(14.5f, 2.5f) }
+    }
+
+    val History = icon("History") {
+        stroke { moveTo(4f, 12f); arcTo(8f, 8f, 0f, true, false, 6.4f, 6.3f); lineTo(4f, 8.5f) }
+        stroke { moveTo(4f, 4.5f); lineTo(4f, 8.5f); lineTo(8f, 8.5f) }
+        stroke { moveTo(12f, 8f); lineTo(12f, 12f); lineTo(14.8f, 14.8f) }
+    }
+
+    val Menu = icon("Menu") {
+        stroke { moveTo(5f, 7f); lineTo(19f, 7f); moveTo(5f, 12f); lineTo(19f, 12f); moveTo(5f, 17f); lineTo(19f, 17f) }
+    }
+
+    val Flag = icon("Flag") {
+        stroke { moveTo(5f, 21f); lineTo(5f, 4f) }
+        stroke { moveTo(5f, 4.5f); lineTo(18f, 4.5f); lineTo(15f, 8.5f); lineTo(18f, 12.5f); lineTo(5f, 12.5f) }
+    }
+
+    val More = icon("More") {
+        fill { circle(5.5f, 12f, 1.8f) }
+        fill { circle(12f, 12f, 1.8f) }
+        fill { circle(18.5f, 12f, 1.8f) }
+    }
 }

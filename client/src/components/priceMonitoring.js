@@ -1,4 +1,5 @@
 import api from '../services/api.js';
+import { manaPoolUrl } from '../utils/manaPool.js';
 import { themeColor } from '../utils/theme.js';
 import { showToast, debounce, confirmDialog, openDrawer, closeDrawer } from '../utils/ui.js';
 import '../styles/prices.css';
@@ -59,7 +60,7 @@ function renderWatches(watches) {
           <div style="flex:1;">
             <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; flex-wrap:wrap;">
               <strong style="font-size: 1rem;">${w.card_name}</strong>
-              <a href="https://manapool.com/card/${w.card_name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" title="View on Mana Pool" style="padding:0.15rem 0.4rem;"><i class="ph ph-arrow-square-out"></i></a>
+              <a href="${manaPoolUrl(w.card_name)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" title="View on Mana Pool" style="padding:0.15rem 0.4rem;"><i class="ph ph-arrow-square-out"></i></a>
               ${statusBadge(w)}
             </div>
             <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.2rem;">

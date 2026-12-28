@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus.ui
 
+import com.collinpendleton.decklotus.data.deckRefOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import com.collinpendleton.decklotus.data.DeckState
 import com.collinpendleton.decklotus.data.DeckToken
 import com.collinpendleton.decklotus.data.FormatLegality
 import com.collinpendleton.decklotus.data.deckStats
+import com.collinpendleton.decklotus.data.hasCommander
 import java.util.Locale
 
 /** A deck's curve, colours, types, price and where it's legal. */
@@ -55,6 +57,8 @@ fun DeckStatsView(deck: DeckState, onOpen: (DeckCard) -> Unit) {
     var tokens by remember(detail.id) { mutableStateOf<List<DeckToken>?>(null) }
     LaunchedEffect(detail.id, cardIds) { runCatching { api.deckTokens(detail.id) }.onSuccess { tokens = it } }
 
+    val table = appDeps().table
+    val myName = appDeps().auth.account?.username
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         item(key = "summary") {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -62,6 +66,12 @@ fun DeckStatsView(deck: DeckState, onOpen: (DeckCard) -> Unit) {
                 Tile("Lands", "${stats.lands}", "${stats.spells} spells", Modifier.weight(1f))
                 Tile("Avg. mana value", stats.averageManaValue?.let { String.format(Locale.US, "%.2f", it) } ?: "–", "spells only", Modifier.weight(1f))
             }
+        }
+        // Below the tiles: it loads after them, and the list keeps the top in place
+        item(key = "games") {
+            DeckGamesCard(detail.id, onPlay = {
+                table.playDeck(deckRefOf(detail), myName)
+            })
         }
         if (stats.spells > 0) item(key = "curve") {
             Card("Mana curve", "spells by mana value") { Curve(stats.curve) }

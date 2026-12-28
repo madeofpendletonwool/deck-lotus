@@ -1,10 +1,11 @@
 import api from '../services/api.js';
-import { showLoading, hideLoading, showToast, confirmDialog } from '../utils/ui.js';
-import { formatOptionsHtml, fillFormatSelect } from '../utils/formatUi.js';
+import { showToast, confirmDialog } from '../utils/ui.js';
 import { formatLabel, isCubeFormat, CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } from '../../../shared/formats.js';
 import { filterDecks, formatsInUse, DECK_SORTS } from '../utils/deckList.js';
 import { bracketTag } from './deckBracket.js';
+import { loadPhaseTags, phaseTag } from './phaseCoverage.js';
 import { BRACKETS } from '../../../shared/brackets.js';
+import { openNewDeck } from './newDeck.js';
 
 let decks = [];
 let kindFilter = 'all';
@@ -21,15 +22,8 @@ try {
 
 export function setupDecks() {
   const newDeckBtn = document.getElementById('new-deck-btn');
-  const importDeckBtn = document.getElementById('import-deck-btn');
 
-  newDeckBtn.addEventListener('click', () => {
-    showNewDeckModal();
-  });
-
-  importDeckBtn.addEventListener('click', () => {
-    showImportModal();
-  });
+  newDeckBtn.addEventListener('click', () => openNewDeck());
 
   document.getElementById('new-cube-btn').addEventListener('click', showNewCubeModal);
 
@@ -69,8 +63,6 @@ export function setupDecks() {
     deckQuery = e.target.value;
     renderDecks();
   });
-
-  fillFormatSelect(document.getElementById('import-deck-format'), { noneLabel: 'No format' });
 
   // Load decks when page is shown
   window.addEventListener('page:decks', loadDecks);
@@ -122,7 +114,7 @@ function showNewCubeModal() {
         </div>
       </div>
       <label class="checkbox-row"><input type="checkbox" id="new-cube-singleton" checked> Singleton</label>
-      <p class="modal-lede">Draft settings (players, packs, pack size) default to 8 × 3 × 15 and can be changed any time in Cube settings. To bring over a cube from CubeCobra, use Import Deck with its CSV export.</p>
+      <p class="modal-lede">Draft settings (players, packs, pack size) default to 8 × 3 × 15 and can be changed any time in Cube settings. To bring over a cube from CubeCobra, use New Deck → List or link with its CSV export.</p>
       <div style="display: flex; gap: 0.5rem; margin-top: 1.5rem;">
         <button type="submit" class="btn btn-primary" style="flex: 1;">Create Cube</button>
         <button type="button" class="btn btn-secondary" data-close>Cancel</button>
@@ -151,55 +143,6 @@ function showNewCubeModal() {
   });
 }
 
-function showNewDeckModal() {
-  const modal = document.getElementById('modal');
-  const modalBody = document.getElementById('modal-body');
-
-  modalBody.innerHTML = `
-    <h2>Create New Deck</h2>
-    <form id="new-deck-form" style="margin-top: 1.5rem;">
-      <div class="form-group">
-        <label for="new-deck-name">Deck Name</label>
-        <input type="text" id="new-deck-name" required autofocus>
-      </div>
-      <div class="form-group">
-        <label for="new-deck-format">Format (Optional)</label>
-        <select id="new-deck-format">${formatOptionsHtml({ noneLabel: 'No format', includeCube: false })}</select>
-      </div>
-      <div style="display: flex; gap: 0.5rem; margin-top: 1.5rem;">
-        <button type="submit" class="btn btn-primary" style="flex: 1;">Create Deck</button>
-        <button type="button" class="btn btn-secondary" id="cancel-new-deck">Cancel</button>
-      </div>
-    </form>
-  `;
-
-  modal.classList.remove('hidden');
-
-  // Handle form submission
-  document.getElementById('new-deck-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = document.getElementById('new-deck-name').value;
-    const format = document.getElementById('new-deck-format').value;
-
-    try {
-      modal.classList.add('hidden');
-      const result = await api.createDeck(name, format, '');
-      if (result.deck?.id) {
-        openDeckBuilder(result.deck.id); // A new deck is empty, so go straight to adding cards
-      } else {
-        await loadDecks();
-      }
-    } catch (error) {
-      showToast('Failed to create deck: ' + error.message, 'error');
-    }
-  });
-
-  // Handle cancel
-  document.getElementById('cancel-new-deck').addEventListener('click', () => {
-    modal.classList.add('hidden');
-  });
-}
-
 async function loadDecks() {
   const decksList = document.getElementById('decks-list');
   decksList.classList.add('is-loading');
@@ -208,6 +151,7 @@ async function loadDecks() {
     decks = result.decks;
     renderDecks();
     loadHealthScores();
+    loadPhaseTags().then((any) => any && renderDecks());
   } catch (error) {
     showToast('Failed to load decks: ' + error.message, 'error');
   } finally {
@@ -233,6 +177,17 @@ function healthBadge(deckId) {
   const band = s.global >= 85 ? 'strength' : s.global >= 65 ? 'adequate' : s.global >= 35 ? 'caution' : 'weakness';
   const parts = [s.power != null ? `power ${s.power}${s.powerTier ? ` (${s.powerTier})` : ''}` : null, `mana base ${s.manabase}`, `deck health ${s.health}`].filter(Boolean);
   return `<span class="deck-health-badge${s.stale ? ' is-stale' : ''}" data-band="${band}" title="Health ${s.global}: ${parts.join(', ')}${s.stale ? '. Deck changed since; open Health to rescore' : ''}"><i class="ph ph-heartbeat"></i>${s.global}</span>`;
+}
+
+/** Is the deck ready to play in paper? Shown once some of its copies are marked as yours or proxies. */
+function readyBadge(deck) {
+  if (deck.missing_count == null) return '';
+  const [label, icon, title] = {
+    owned: ['Owned', 'ph-fill ph-check-circle', 'Every card is in this deck from your collection'],
+    proxy: ['Proxies', 'ph-fill ph-printer', 'Every card is a proxy'],
+    mixed: ['Owned + proxies', 'ph-fill ph-circle-half', 'Every card is yours or a proxy'],
+  }[deck.ready] || [`${deck.missing_count} missing`, 'ph ph-circle-half', 'Cards that are neither yours nor proxies'];
+  return `<span class="deck-ready-badge" data-ready="${deck.ready || 'missing'}" title="${title}. Basic lands aren't counted."><i class="${icon}"></i>${label}</span>`;
 }
 
 function escapeHtml(text) {
@@ -308,10 +263,13 @@ function renderDecks() {
               ${bracketTag(deck.bracket)}
               <span>${deck.mainboard_count || 0}${target ? ` / ${target}` : ''} cards${sideboard}</span>
               ${cube ? '' : healthBadge(deck.id)}
+              ${phaseTag(deck.id)}
+              ${readyBadge(deck)}
               ${deck.total_price > 0 ? `<span class="deck-card-value" title="Estimated value">$${Number(deck.total_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
             </div>
           </div>
         </a>
+        ${cube ? '' : `<a class="deck-card-play" href="/table?deck=${deck.id}" data-nav-link title="Play: open the life counter with this deck" aria-label="Play ${escapeHtml(deck.name)}"><i class="ph-fill ph-play"></i></a>`}
         <button class="icon-btn btn-delete" data-deck-id="${deck.id}" title="Delete ${cube ? 'cube' : 'deck'}" aria-label="Delete ${escapeHtml(deck.name)}">
           <i class="ph ph-trash"></i>
         </button>
@@ -351,55 +309,4 @@ function renderDecks() {
 
 function openDeckBuilder(deckId) {
   window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${deckId}` } }));
-}
-
-function showImportModal() {
-  const modal = document.getElementById('import-deck-modal');
-  modal.classList.remove('hidden');
-
-  // Clear form
-  document.getElementById('import-deck-name').value = '';
-  document.getElementById('import-deck-format').value = '';
-  document.getElementById('import-deck-list').value = '';
-
-  // Handle close
-  document.getElementById('import-modal-close').onclick = () => {
-    modal.classList.add('hidden');
-  };
-
-  document.getElementById('cancel-import').onclick = () => {
-    modal.classList.add('hidden');
-  };
-
-  // Handle form submission
-  const form = document.getElementById('import-deck-form');
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-
-    const name = document.getElementById('import-deck-name').value;
-    let format = document.getElementById('import-deck-format').value;
-    const deckList = document.getElementById('import-deck-list').value;
-    // A CubeCobra export is a cube even if no format was picked
-    if (!format && /color category/i.test(deckList.split('\n')[0] || '')) format = 'cube';
-
-    try {
-      showLoading();
-      modal.classList.add('hidden');
-
-      const result = await api.importDeck(name, format, deckList);
-
-      hideLoading();
-      showToast(`Successfully imported ${result.imported} cards!`, 'success', 3000);
-
-      if (result.deck?.id) {
-        openDeckBuilder(result.deck.id);
-      } else {
-        await loadDecks();
-      }
-    } catch (error) {
-      hideLoading();
-      modal.classList.remove('hidden');
-      showToast('Failed to import deck: ' + error.message, 'error');
-    }
-  };
 }

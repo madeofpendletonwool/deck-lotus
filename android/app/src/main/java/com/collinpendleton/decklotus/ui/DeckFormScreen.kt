@@ -42,20 +42,17 @@ import com.collinpendleton.decklotus.data.deckFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Make a deck (empty, or from a pasted list), or change one's name, format and description. */
+/** Change a deck's name, format and description. NewDeckScreen makes them. */
 @Composable
 fun DeckFormScreen(route: Route.DeckForm) {
     val store = appDeps().decks
     val nav = nav
-    val snacks = LocalSnacks.current
-    val editing = route.deckId != 0
-    val existing = if (editing) remember(route.deckId) { store.observe(route.deckId) }.collectAsStateWithLifecycle().value.detail else null
+    val existing = remember(route.deckId) { store.observe(route.deckId) }.collectAsStateWithLifecycle().value.detail
 
     var name by rememberSaveable { mutableStateOf("") }
-    var format by rememberSaveable { mutableStateOf(if (route.cube) "cube" else "") }
+    var format by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
-    var list by rememberSaveable { mutableStateOf("") }
-    var filled by rememberSaveable { mutableStateOf(!editing) }
+    var filled by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -78,27 +75,8 @@ fun DeckFormScreen(route: Route.DeckForm) {
         error = null
         scope.launch {
             try {
-                when {
-                    editing -> {
-                        store.update(route.deckId, name.trim(), format, description.trim())
-                        nav.back()
-                    }
-                    list.isNotBlank() -> {
-                        val r = store.import(name.trim(), format, list)
-                        nav.replace(Route.Deck(r.deck.id, r.deck.name))
-                        snacks.show(
-                            buildString {
-                                append("Added ${r.imported} cards")
-                                if (r.notFound > 0) append(". Not found: ${r.missing.take(5).joinToString()}${if (r.notFound > 5) " and ${r.notFound - 5} more" else ""}")
-                            },
-                            long = r.notFound > 0,
-                        )
-                    }
-                    else -> {
-                        val id = store.create(name.trim(), format, description.trim())
-                        nav.replace(Route.Deck(id, name.trim()))
-                    }
-                }
+                store.update(route.deckId, name.trim(), format, description.trim())
+                nav.back()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -108,8 +86,8 @@ fun DeckFormScreen(route: Route.DeckForm) {
         }
     }
 
-    LotusScaffold(if (editing) "Edit $noun" else "New $noun", onBack = nav::back) {
-        if (editing && !filled) {
+    LotusScaffold("Edit $noun", onBack = nav::back) {
+        if (!filled) {
             SkeletonPage()
             return@LotusScaffold
         }
@@ -125,28 +103,11 @@ fun DeckFormScreen(route: Route.DeckForm) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
-            if (!editing) {
-                Text("Cards", color = Lotus.text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp, bottom = 2.dp))
-                Text(
-                    "Optional. Paste a list from another site or app, one card per line: \"4 Lightning Bolt\". Lines after \"Sideboard\" go in the sideboard.",
-                    color = Lotus.muted, fontSize = 12.sp,
-                )
-                OutlinedTextField(
-                    value = list, onValueChange = { list = it }, placeholder = { Text("4 Lightning Bolt\n4 Counterspell\n\nSideboard\n2 Blood Moon", color = Lotus.muted.copy(alpha = 0.6f)) },
-                    minLines = 6, modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(top = 8.dp),
-                )
-            }
             error?.let { Text(it, color = Lotus.danger, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
         }
         Button(onClick = ::save, enabled = name.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp)) {
             if (saving) CircularProgressIndicator(Modifier.padding(end = 10.dp).heightIn(max = 18.dp), strokeWidth = 2.dp)
-            Text(
-                when {
-                    editing -> "Save"
-                    list.isNotBlank() -> "Make $noun from list"
-                    else -> "Make $noun"
-                },
-            )
+            Text("Save")
         }
     }
 }

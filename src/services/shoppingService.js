@@ -1,6 +1,7 @@
 import db from '../db/connection.js';
 import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { isBinderSet } from '../../shared/binders.js';
+import { exactFreeByCard } from './ownershipService.js';
 
 const BOARD_SQL = `COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
 const MAX_PARAMS = 900;
@@ -37,7 +38,7 @@ export function getShoppingList(userId, deckIds = null) {
   if (!deckList.length) return { decks: [], cards: [] };
 
   const rows = allInChunks(deckList.map((d) => d.id), (ph, ids) => [
-    `SELECT dc.deck_id, ${BOARD_SQL} as board_type, dc.is_commander, dc.quantity, dc.proxy_quantity,
+    `SELECT dc.deck_id, ${BOARD_SQL} as board_type, dc.is_commander, dc.quantity, dc.proxy_quantity, dc.owned_quantity,
             p.id as printing_id, p.set_code, p.collector_number, p.rarity, p.image_url,
             s.name as set_name, s.release_date,
             c.id as card_id, c.name, c.mana_cost, c.cmc, c.colors, c.color_identity, c.type_line,
@@ -50,6 +51,9 @@ export function getShoppingList(userId, deckIds = null) {
      WHERE dc.deck_id IN (${ph})`,
     ids,
   ]);
+
+  // Decks that only take exact versions: copies they still need, whatever other versions you own
+  const exactDecks = new Map(deckList.map((d) => [d.id, exactFreeByCard(userId, d.id)]).filter(([, free]) => free));
 
   const byCard = new Map();
   for (const r of rows) {
@@ -68,6 +72,7 @@ export function getShoppingList(userId, deckIds = null) {
         power: r.power,
         toughness: r.toughness,
         owned: 0,
+        exactShort: 0,
         cheapest: null,
         printings: new Map(),
         decks: new Map(),
@@ -100,6 +105,7 @@ export function getShoppingList(userId, deckIds = null) {
       card.decks.set(r.deck_id, deck);
     }
     deck.proxied += proxied;
+    if (exactDecks.has(r.deck_id) && r.board_type !== 'maybeboard') card.exactShort += Math.max(0, wanted - r.owned_quantity);
     if (r.board_type === 'maybeboard') deck.maybe += wanted;
     else if (r.board_type === 'sideboard') deck.side += wanted;
     else deck.main += wanted;
@@ -120,7 +126,17 @@ export function getShoppingList(userId, deckIds = null) {
   // The cheapest printing's price, as a fallback and a hint, only for cards that may need buying.
   const cheapest = db.prepare(`SELECT ${PRINTING_PRICE_SQL} as price FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`);
   const cards = [];
-  for (const card of byCard.values()) {
+  for (const [deckId, free] of exactDecks) {
+    for (const [cardId, n] of free) if (byCard.get(cardId)?.decks.has(deckId)) byCard.get(cardId).exactShort -= n;
+  }
+  for (const { exactShort, ...card } of byCard.values()) {
+    if (exactShort > 0) {
+      // What to buy is worked out as demand less owned, so copies no deck can use don't count
+      const played = [...card.decks.values()].reduce((n, d) => n + d.main + d.side, 0);
+      const usable = Math.max(0, Math.min(card.owned, played - exactShort));
+      card.other_versions = card.owned - usable;
+      card.owned = usable;
+    }
     const demand = [...card.decks.values()].reduce((n, d) => n + d.main + d.side + d.maybe, 0);
     if (demand <= card.owned) continue; // Owned enough for everything, maybeboards included
     card.cheapest = cheapest.get(card.card_id)?.price ?? null;

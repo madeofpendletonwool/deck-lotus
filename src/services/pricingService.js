@@ -46,6 +46,12 @@ export const DEFAULT_PRINTING_ORDER_SQL = `
   ${PRINTING_PRICE_SQL},
   p.set_code, p.collector_number, p.id`;
 
+// One copy of a deck row (deck_cards as dc, printings as p), on average: foil copies at the foil price.
+export const DECK_ROW_PRICE_SQL = `(CASE WHEN dc.foil_quantity <= 0 OR dc.quantity <= 0 THEN ${PRINTING_PRICE_SQL}
+  WHEN dc.foil_quantity >= dc.quantity THEN COALESCE(${FOIL_PRICE_SQL}, ${ETCHED_PRICE_SQL}, ${PRINTING_PRICE_SQL})
+  ELSE (${PRINTING_PRICE_SQL} * (dc.quantity - dc.foil_quantity)
+    + COALESCE(${FOIL_PRICE_SQL}, ${ETCHED_PRICE_SQL}, ${PRINTING_PRICE_SQL}) * dc.foil_quantity) / dc.quantity END)`;
+
 // Digital printings can't be bought, so they have no price. The card's cheapest paper price is
 // a fair stand-in, and callers must show it as an estimate.
 export const CHEAPEST_PRINTING_SQL = `(SELECT MIN(pr.price)
@@ -87,7 +93,7 @@ export function getDeckPrice(deckId) {
       c.name,
       p.image_url,
       dc.quantity,
-      ${PRINTING_PRICE_SQL} as printing_price,
+      ${DECK_ROW_PRICE_SQL} as printing_price,
       ${CHEAPEST_PRINTING_SQL} as cheapest_price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id

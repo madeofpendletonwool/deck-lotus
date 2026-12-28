@@ -19,7 +19,8 @@
     <a href="#-a-quick-tour">Tour</a> ·
     <a href="#-everything-it-does">All features</a> ·
     <a href="#-configuration">Configuration</a> ·
-    <a href="#-api">API</a>
+    <a href="#-api">API</a> ·
+    <a href="#-mcp-server">MCP</a>
   </p>
 
   <br>
@@ -199,12 +200,27 @@ docker compose up -d --build
 - **Real Legality Checks** — deck size, copy limits (basics and "any number of" cards exempt), restricted cards, sideboard size, commander eligibility per format, partners and backgrounds, color identity, Canadian Highlander points, and the Two-Headed Giant team limit. A chip in the deck header shows the result live, and one click lists every format the deck is legal in
 - **Drag & Drop** — reorder cards between boards
 - **Layout Views** — full card, compact, and ultra-compact views
+- **Foils** — mark cards foil from their row (or how many copies, in the printing picker); prices, exports and the shopping list follow
+- **Whole-deck Ownership** — mark a deck as owned or proxied in one go, filling only what's missing or changing every card. Deck tiles show Owned, Proxies, Owned + proxies or what's missing
+- **Exact Versions** — a deck can count only the exact printing and finish it lists as owned, instead of any copy of the card
 
 ### Deck Analysis and Playtesting
 Every deck (and every shared deck link) has **Analysis** and **Playtest** views next to the list, at `/decks/:id/analysis` and `/decks/:id/playtest`.
 - **Mana Base Check** — for each colored cost, the chance of having enough sources of that color by the turn you'd cast it, following Frank Karsten's method: on curve, given you hit your land drops, London mulligans, a 90% target. Shows the fewest sources that would reach 90% for your deck's size and land count, on the play or the draw. Fetch lands count for the colors they can actually find in your deck, double-faced lands and "any color" lands (Command Tower follows your commander) count too, and a breakdown shows how each land was counted
 - **Draw Odds** — "at least 3 lands and a 2-drop by turn 3": combine lands, mana values, creatures, color sources, specific cards or any search (`t:creature mv<=2`), on the play or draw, with or without a London mulligan rule, and see the chance for every turn
 - **Goldfish Playtester** — London mulligans (choose what to bottom; first one free in Commander), turns that untap and draw, a battlefield you tap by clicking, counters, tokens, graveyard, exile, command zone with commander tax, scry/surveil, library search, mill, life total, a game log, undo, and keyboard shortcuts
+
+### Play in Phase (optional)
+Needs your own [Phase](https://github.com/phase-rs/phase) and `PHASE_URL`. Without them it doesn't show.
+- **Play in Phase button** — opens the deck in Phase from its page. With the [patched client](#one-click-play-and-automatic-logs) it lands on game setup with the deck selected; the client Phase publishes opens its import box with the list filled in
+- **Games log themselves** — with the patched client, a finished game is added to the deck's Games tab once, tied to the version you played: result, seat, turns, mulligans, how it ended and what you played against. Conceding counts as a loss. Turn it off in Settings
+- **Kept apart from paper** — your record counts paper games. A Paper / Digital / All switch shows the rest, and games against the AI are marked with its difficulty
+
+### Simulations (optional, with Phase)
+Needs your own [Phase](https://github.com/phase-rs/phase) and the [simulation runner](#simulation-runner). Without them it doesn't show.
+- **Simulate tab** — Phase's AI plays your deck against your other decks or against metagame decks, in a four-player pod or one on one, while you do something else
+- **Honest results** — win rate with a 95% interval, turn order, game length and who you lost to; draws, cut-off and crashed games are counted apart, and cards Phase can't play fully are listed
+- **Did this change help?** — two saved versions of a deck play the same games (same opponents, seats and shuffles), and it says plainly when they can't be told apart
 
 ### Building From Your Collection
 Every deck has a **Collection** view at `/decks/:id/collection` that checks it against the cards you own (any printing counts; maybeboards and basic lands don't).
@@ -271,7 +287,8 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **Hover Previews** — full card image on hover throughout the app
 
 ### Deck Import & Export
-- **Import from** Moxfield, MTG Arena, MTGO, plain text, and CSV (including CubeCobra)
+- **One New Deck dialog** — start empty, from a list, file or link (Moxfield, MTG Arena, MTGO, plain text, CSV including CubeCobra), or from an official Commander precon
+- **Add a List** — paste many cards into a deck that's already open
 - **Export to** Moxfield (with set codes), Arena, MTGO, plain text, CSV, and CubeCobra
 - **Smart Parser** — auto-detects set codes in brackets or parentheses
 - **Shared Deck Import** — one-click import of any publicly shared deck
@@ -281,10 +298,21 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **No Account Required** — anyone with the link can view the deck
 - **Import Shared Decks** — viewers can save a copy to their own account
 
+### Phase
+
+[Phase](https://github.com/phase-rs/phase) is an open source Magic rules engine and client you can host yourself. Set `PHASE_URL` to connect it; without it, nothing here shows up.
+
+- Play your decks in Phase: Settings → Phase makes a private link to add there as a feed. It follows your edits, and you can replace it or turn it off at any time
+- One link for all your decks, or one per format (`?format=commander`), which Phase lists right away on its Play page
+- See on each deck page which cards Phase doesn't fully support, with the rules text it misses. The list is downloaded from Phase's project (about 6 MB, only when it changes) and checked daily
+
+Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lotus on https too. Oathbreaker decks are in the link but Phase can't tell which card is the signature spell.
+
 ### User Management
 - **Multi-User** — each user has their own decks, inventory, and price watches
 - **JWT Authentication** — secure token-based auth with refresh tokens
 - **API Keys** — generate named API keys for external integrations
+- **MCP Server** — let AI assistants (Claude, ChatGPT, IDE agents) search cards, read and edit decks, and check lists against your collection, with an MCP token from Settings (see [MCP server](#-mcp-server))
 - **Gravatar Support** — profile pictures via Gravatar with colorful initials fallback
 - **User Statistics** — deck count, card count, shared decks, and API keys at a glance
 
@@ -322,7 +350,68 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 | `JWT_EXPIRES_IN` | `7d` | No | Access token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | No | Refresh token lifetime |
 | `MTGJSON_URL` | (auto) | No | Custom MTGJSON download URL |
+| `PHASE_URL` | — | No | Where your browser opens your own [Phase](https://github.com/phase-rs/phase) client. Turns on the Phase features; unset, none of them show. |
+| `PHASE_SERVER_URL` | — | No | Address Deck Lotus uses to reach your phase-server |
+| `PHASE_SIM_URL` | — | No | Address Deck Lotus uses to reach the simulation runner. Turns on deck simulations. |
+| `PHASE_SIM_TOKEN` | — | No | Shared secret for the simulation runner |
+| `PHASE_COVERAGE_URL` | (Phase's published data) | No | Phase's card support report, `coverage-data.json`. Set it only to use the report of a Phase you built yourself. |
 | `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
+| `MCP_PUBLIC_URL` | `http://<host>:3001/mcp` | No | (`deck-lotus-mcp` container) The URL assistants connect to, shown in Settings → MCP server. Set it when the MCP server is behind a reverse proxy. |
+| `MCP_PORT` | `3001` | No | (compose) Host port for the MCP server |
+| `IMAGE_PREFIX` | *(empty: build locally)* | No | (compose) Pull published images instead of building, e.g. `ghcr.io/<owner>/` (with the trailing `/`). Applies to `deck-lotus` and `deck-lotus-mcp`. |
+| `IMAGE_TAG` | `latest` | No | (compose) Image tag to run. Every build on `main` is also tagged `sha-<commit>`. |
+| `MCP_INTERNAL_SECRET` | (generated) | No | Secret the API and the MCP container share. Generated into the data volume on first start; set it on both only to manage it yourself. |
+
+### One-click play and automatic logs
+
+Phase's published web client can't open a deck from an address or report results. `phase-web/` builds it with two small patches that add both, from the same release Phase published, so it works with that phase-server.
+
+1. **Build it on a machine with 6 GB of free memory**, not on a small server. No Rust needed; the engine is taken from Phase's own image.
+   ```bash
+   ./phase-web/build.sh                                  # for this machine
+   ./phase-web/build.sh --platform linux/amd64           # for an x86 server
+   docker save deck-lotus-phase-web:latest | gzip | ssh SERVER 'gunzip | docker load'
+   ```
+2. **Use it** by setting these in `.env`, then `docker compose --profile phase up -d`:
+   ```bash
+   PHASE_WEB_IMAGE=deck-lotus-phase-web:latest
+   PHASE_SERVER_IMAGE=ghcr.io/phase-rs/phase-server:v0.149.0
+   PHASE_URL=https://phase.example.com
+   PHASE_MULTIPLAYER_SERVER_URL=wss://phase.example.com/ws
+   ```
+3. **Press Play in Phase** on a deck. Phase asks once whether to take decks from your Deck Lotus.
+
+Phase treats each address of Deck Lotus as its own site: it asks again and keeps a second copy of the deck. Use the same address each time. If Phase is on https, open Deck Lotus on https too, or the browser won't let Phase read the deck. Results are sent from the browser you play in, so it needs to reach Deck Lotus; a result that can't be sent waits in that browser for up to 30 days. A game you leave without finishing or conceding isn't logged, and neither are drafts.
+
+Anyone who has a results address can log games on your decks and nothing else. **Settings → Phase → Disconnect opened decks** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
+
+To move to a newer Phase, see `phase-web/build.sh --help`.
+
+### Simulation runner
+
+`phase-sim` is a separate small service that plays decks against each other with Phase's engine and AI. It's in `docker-compose.yml` under the `phase` profile, and can run on another machine than Deck Lotus.
+
+1. **Build the image on a workstation, never on the server.** It compiles Phase, which took 13 minutes with 4 jobs on a quiet M-series Mac (over two hours with the Mac busy) and about 14 GB of memory at its peak. Doing that on a small server pushes it into swap. Building for an x86 server from an ARM Mac cross-compiles, with no emulation. Then send the image over:
+   ```bash
+   docker buildx build --platform linux/amd64 -t deck-lotus-phase-sim:latest --load phase-sim
+   docker save deck-lotus-phase-sim:latest | gzip | ssh SERVER 'gunzip | docker load'
+   ```
+   It runs on x86-64-v2 processors (no AVX needed). `--build-arg AMD64_CPU=x86-64-v3` builds for newer ones only, and `--build-arg CARGO_JOBS=4` limits how much of the build machine it uses.
+2. **Start it** with a token of your own: `PHASE_SIM_TOKEN=$(openssl rand -hex 32)` in `.env`, then `docker compose --profile phase up -d phase-sim`.
+3. **Point Deck Lotus at it**: `PHASE_URL`, `PHASE_SIM_URL=http://SERVER:4100` and the same `PHASE_SIM_TOKEN`. The token crosses the network in the clear over plain http, so keep the runner on your own network.
+
+It plays one run at a time at the lowest CPU priority. It uses about 20 MB when idle and about 1 GB while playing. Expect a 60-card game to take seconds, a one-on-one Commander game 10 to 30 seconds, and a four-player game one to two minutes at Easy and up to ten or more at Medium, on a laptop core, and two or three times that on an older server. These go in the runner's environment:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PHASE_SIM_TOKEN` | — | Shared secret. Without it the runner refuses every request. |
+| `PHASE_SIM_THREADS` | `3` | Games played at once, one core each |
+| `PHASE_SIM_CPUS` | `3` | CPU limit for the container |
+| `PHASE_SIM_MEMORY` | `3g` | Memory limit for the container |
+| `PHASE_SIM_MAX_GAMES` | `200` | Most games in one run; a comparison counts both versions |
+| `PHASE_SIM_GAME_TIMEOUT` | `900` | Seconds before a game is cut off and counted as not finished. Some four-player games take over ten minutes at Medium, and a low limit throws those out. |
+
+The runner is pinned to one Phase release, with card data to match. To move it, change the three pins at the top of `phase-sim/Dockerfile`.
 
 ### Mana Pool setup
 
@@ -412,7 +501,7 @@ Canadian Highlander's points list changes a few times a year, so it isn't built 
 
 ### Building a Cube
 
-1. **My Decks** → **New Cube**, then choose a target size and card pool (or **Import Deck** with a CubeCobra CSV)
+1. **My Decks** → **New Cube**, then choose a target size and card pool (or **New Deck** → **List or link** with a CubeCobra CSV)
 2. Add cards with the search box. **Table** lays the cube out in color columns; **Visual** shows the images
 3. Click a card to tag it, change its color category or add notes. Ctrl/⌘-click or Shift-click to select several and edit them together
 4. **Analysis** shows balance, color-pair support, curves and the tokens you'll need
@@ -443,14 +532,16 @@ Click the chart icon on any watch to see the full price history graph with your 
 
 ### Importing Decks
 
-1. Go to **My Decks** → **Import Deck**
-2. Enter a deck name and format
-3. Paste your deck list — any of these formats work:
+1. Go to **My Decks** → **New Deck** (or **New deck** in the Android app) and pick **List or link**
+2. Paste a link to a public deck, or your deck list — any of these formats work:
    - `4 Lightning Bolt` (Arena / MTGO)
    - `4 Counterspell [DMR]` (Moxfield with set code)
    - `1 Black Lotus (LEA)` (set code in parentheses)
    - A CSV with a `name` column, such as a CubeCobra export
-4. Click **Import Deck**
+3. Pick a name, a format, and whether the cards are from your collection, all yours, or proxies
+4. Click **Create deck**
+
+**Commander precon** in the same dialog loads any official precon. To add many cards to a deck you already have, open it and click **Add a list**.
 
 ### API Keys
 
@@ -465,6 +556,25 @@ curl -H "X-API-Key: your-api-key" http://localhost:3000/api/cards/search?q=light
 ```
 
 </details>
+
+<br>
+
+## 🤖 MCP server
+
+> **Full guide: [`mcp/README.md`](mcp/README.md)**: setup, tools, safety, configuration, troubleshooting, and how to use it without burning tokens.
+
+Deck Lotus ships an optional [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI assistant can work with your own instance: "build me a Golgari aristocrats deck mostly from cards I own", "where is my spare Sol Ring?", "what am I missing across these three decks?". It talks only to your server, as you.
+
+- **Its own container.** `deck-lotus-mcp` (in `mcp/`) runs beside the API in `docker-compose.yml` and listens on port 3001 (`POST /mcp`, Streamable HTTP; clients that can't send headers, such as claude.ai custom connectors, use `POST /<token>/mcp`). It reaches the API over the compose network with a secret the two containers share, so nobody has to create an API key for it. Remove the service to leave MCP out.
+- **Turn it on per user.** In **Settings → MCP server** (below API Keys), press **Auto-generate**, pick Full access or Read-only, and **Save**. The MCP server accepts the new token on the very next request and the old one stops working. The saved token loads as dots; the eye shows it (it is kept encrypted with `JWT_SECRET`, and only a signed-in session can read it). The same panel shows whether the MCP server is running, its URL, and ready-to-paste config for Claude Code, JSON-configured clients, local-only clients (via `mcp-remote`) and a connector URL for clients that can't send headers (claude.ai custom connectors). A token you type yourself must be at least 24 characters of letters, numbers and `. _ ~ -`; Auto-generate makes a strong one.
+- **Tools.** `search_cards`, `get_card`, `list_decks`, `get_deck`, `deck_health`, `check_decklist`, `shopping_list`, `search_collection`, `find_card`, `list_locations`, `location_contents`, `pull_list`, `put_away_list`; with Full access also `create_deck`, `edit_deck`, `apply_mana_package`, `move_cards` and `add_price_watch`. `list_api_endpoints` and `call_api` reach every other endpoint the token is allowed.
+- **Safe by default.** Write tools default to `dry_run: true` and return exactly what would change (Settings → MCP server has a **Preview changes before saving** switch to let them act straight away). Deleting or replacing data through `call_api` also needs `confirm: true`. Every deck edit saves a deck version first, so you can restore it from the deck's History. Admin, account and API key routes are never exposed.
+- **Keep token use down.** The habits that save the most (one rule and bulk changes per chat, a new chat per job, a Read-only token for research) are in the MCP guide.
+- **New endpoints.** Every API route is listed in `mcp/src/routeManifest.js` as read, full or excluded; `mcp/test/routeManifest.test.js` fails until a new route is added there.
+
+```bash
+claude mcp add --transport http deck-lotus http://localhost:3001/mcp --header "Authorization: Bearer <your MCP token>"
+```
 
 <br>
 

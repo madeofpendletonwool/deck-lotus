@@ -112,8 +112,15 @@ test('TCGplayer uses bracketed set codes', () => {
 
 test('CSV escapes names and records the board', () => {
   const rows = generateExport('csv', deck).split('\n');
-  assert.equal(rows[0], 'Count,Name,Set Code,Set Name,Collector Number,Rarity,Board');
-  assert.ok(rows.includes('1,"Atraxa, Praetors\' Voice",C16,,28,,commander'));
+  assert.equal(rows[0], 'Count,Name,Set Code,Set Name,Collector Number,Rarity,Board,Foil');
+  assert.ok(rows.includes('1,"Atraxa, Praetors\' Voice",C16,,28,,commander,'));
+});
+
+test('foil copies are marked for Moxfield and in CSV, and nowhere else', () => {
+  const cards = [{ name: 'Sol Ring', quantity: 3, foil_quantity: 1, set_code: 'c21', collector_number: '263', board_type: 'mainboard' }];
+  assert.equal(generateExport('moxfield', cards), '2 Sol Ring (C21) 263\n1 Sol Ring (C21) 263 *F*');
+  assert.deepEqual(generateExport('csv', cards).split('\n').slice(1).map((r) => r.split(',').at(-1)), ['', 'foil']);
+  assert.equal(generateExport('arena', cards), 'Deck\n3 Sol Ring (C21) 263');
 });
 
 test('options filter basics, owned cards and the sideboard', () => {

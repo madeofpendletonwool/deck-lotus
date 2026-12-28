@@ -321,8 +321,27 @@ class DeckStore(private val api: Api, private val changes: Changes, private val 
     suspend fun create(name: String, format: String, description: String): Int =
         api.createDeck(name, format, description).also { changes.emit(Change.Deck(it)) }
 
-    suspend fun import(name: String, format: String, list: String): ImportResult =
-        api.importDeck(name, format, list).also { changes.emit(Change.Deck(it.deck.id, null)) }
+    /** A new deck from a list or a link. */
+    suspend fun import(source: String, name: String?, format: String?, ownership: ImportOwnership, exact: Boolean): ImportResult =
+        api.importDeck(source, name, format, ownership, exact).also { imported(it) }
+
+    suspend fun precons(): List<Precon> = api.precons()
+
+    suspend fun importPrecon(file: String, name: String?, format: String?, ownership: ImportOwnership, exact: Boolean): ImportResult =
+        api.importPrecon(file, name, format, ownership, exact).also { imported(it) }
+
+    /** Adds a list to a deck, once any edits still on their way have been saved. */
+    suspend fun addList(deckId: Int, source: String, board: String?, ownership: ImportOwnership): ImportResult {
+        val r = locks.getOrPut(deckId) { Mutex() }.withLock { api.addList(deckId, source, board, ownership) }
+        decks[deckId]?.update { if ((pending[deckId] ?: 0) == 0) it.copy(detail = r.deck) else it }
+        imported(r)
+        return r
+    }
+
+    private suspend fun imported(r: ImportResult) {
+        if (r.addedToInventory > 0) changes.emit(Change.Collection(null))
+        changes.emit(Change.Deck(r.deck.id, null))
+    }
 
     suspend fun update(id: Int, name: String, format: String, description: String) {
         val d = api.updateDeck(id, name, format, description)

@@ -1,15 +1,14 @@
 /**
- * The Import page (/import): collections from other apps (CSV) and decks by link or pasted list.
+ * The Import page (/import): collections from other apps (CSV). Decks are imported from New Deck.
  *
- * Collection: choose or paste a file → the server matches it in the background (progress bar) →
+ * Choose or paste a file → the server matches it in the background (progress bar) →
  * preview by status (matched / ambiguous / unmatched / skipped), pick printings for ambiguous
  * rows, untick rows to leave out → merge or replace → result.
- * Deck: paste a link or list → preview boards and cards not found → create the deck.
  */
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
-import { formatOptionsHtml } from '../utils/formatUi.js';
 import { dryRun } from '../utils/importPlan.js';
+import { openNewDeck } from './newDeck.js';
 
 const PAGE_SIZE = 100;
 
@@ -373,94 +372,19 @@ function renderDone(r) {
   document.getElementById('imp-again').addEventListener('click', renderCollectionStart);
 }
 
-// ── Deck ─────────────────────────────────────────────────────────────────────
-
-const SOURCE_LABELS = { archidekt: 'Archidekt', moxfield: 'Moxfield', mtggoldfish: 'MTGGoldfish', tappedout: 'TappedOut' };
-
-function renderDeckStart(prefill = '') {
-  const root = document.getElementById('import-deck');
-  root.innerHTML = `
-    <section class="imp-card">
-      <h3>Import a deck</h3>
-      <p class="imp-muted">Paste a link to a public deck on Archidekt, Moxfield, MTGGoldfish or TappedOut, or paste the deck list itself
-        (Arena, MTGO, Moxfield text or CSV).</p>
-      <div class="form-group"><textarea id="imp-deck-source" class="mono" rows="6" spellcheck="false" placeholder="https://archidekt.com/decks/123456/my-deck&#10;&#10;or&#10;&#10;1 Sol Ring (CMR) 472&#10;1 Arcane Signet">${escapeHtml(prefill)}</textarea></div>
-      <div class="btn-row"><span class="spacer"></span><button id="imp-deck-resolve" class="btn btn-primary"><i class="ph ph-magnifying-glass"></i> Preview</button></div>
-      <div id="imp-deck-result"></div>
-    </section>`;
-  root.querySelector('#imp-deck-resolve').addEventListener('click', resolveDeck);
-}
-
-async function resolveDeck() {
-  const source = document.getElementById('imp-deck-source').value.trim();
-  const out = document.getElementById('imp-deck-result');
-  if (!source) return;
-  const btn = document.getElementById('imp-deck-resolve');
-  btn.disabled = true;
-  out.innerHTML = '<p class="imp-muted">Reading the deck…</p>';
-  try {
-    const deck = await api.resolveDeckSource(source);
-    const boards = [['commander', 'Commander'], ['mainboard', 'Main'], ['sideboard', 'Sideboard'], ['maybeboard', 'Maybe']]
-      .filter(([k]) => deck.counts[k]).map(([k, label]) => `<span class="imp-chip">${label} ${deck.counts[k]}</span>`).join('');
-    const byBoard = (key) => deck.cards.filter((c) => (c.isCommander ? 'commander' : c.boardType) === key);
-    const list = ['commander', 'mainboard', 'sideboard', 'maybeboard'].map((k) => {
-      const cards = byBoard(k);
-      if (!cards.length) return '';
-      return `<div class="imp-deck-board"><h4>${{ commander: 'Commander', mainboard: 'Main', sideboard: 'Sideboard', maybeboard: 'Maybeboard' }[k]}</h4>
-        <ul>${cards.map((c) => `<li${deck.missing.includes(c.name) ? ' class="imp-missing"' : ''}>${c.quantity} ${escapeHtml(c.name)}${c.setCode ? ` <span class="imp-muted">${escapeHtml(c.setCode)}</span>` : ''}</li>`).join('')}</ul></div>`;
-    }).join('');
-    out.innerHTML = `
-      <div class="imp-deck-preview">
-        <div class="imp-row">
-          <div class="form-group imp-grow"><label for="imp-deck-name">Deck name</label>
-            <input id="imp-deck-name" value="${escapeHtml(deck.name || '')}" placeholder="Imported deck" /></div>
-          <div class="form-group"><label for="imp-deck-format">Format</label>
-            <select id="imp-deck-format">${formatOptionsHtml({ selected: deck.format || '' })}</select></div>
-        </div>
-        <p>${deck.source === 'text' ? 'Pasted list' : `From <strong>${escapeHtml(SOURCE_LABELS[deck.source] || deck.source)}</strong>`} · ${boards}</p>
-        ${deck.warnings.map((w) => `<p class="nc-notice">${escapeHtml(w)}</p>`).join('')}
-        ${deck.missing.length ? `<p class="nc-notice"><i class="ph ph-warning"></i> ${deck.missing.length} card${deck.missing.length === 1 ? '' : 's'} not found on this server: ${escapeHtml(deck.missing.slice(0, 10).join(', '))}${deck.missing.length > 10 ? '…' : ''}. They'll be left out.</p>` : ''}
-        <div class="imp-deck-list">${list}</div>
-        <div class="btn-row"><span class="spacer"></span><button id="imp-deck-create" class="btn btn-primary"><i class="ph ph-plus"></i> Create deck</button></div>
-      </div>`;
-    document.getElementById('imp-deck-create').addEventListener('click', async (e) => {
-      e.target.disabled = true;
-      try {
-        const result = await api.importDeckSource(source, { name: document.getElementById('imp-deck-name').value.trim() || undefined, format: document.getElementById('imp-deck-format').value });
-        showToast(`Imported ${result.imported} cards${result.notFound ? ` (${result.notFound} not found)` : ''}`, 'success');
-        window.dispatchEvent(new CustomEvent('navigate', { detail: { path: `/decks/${result.deck.id}` } }));
-      } catch (error) {
-        showToast(error.message, 'error', 6000);
-        e.target.disabled = false;
-      }
-    });
-  } catch (error) {
-    out.innerHTML = `<div class="nc-notice imp-error" role="alert"><i class="ph ph-warning"></i> ${escapeHtml(error.message)}</div>`;
-  } finally {
-    btn.disabled = false;
-  }
-}
-
 // ── Page ─────────────────────────────────────────────────────────────────────
-
-function showTab(tab) {
-  document.querySelectorAll('#import-tabs [data-tab]').forEach((b) => {
-    const on = b.dataset.tab === tab;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-selected', on);
-  });
-  document.getElementById('import-collection').classList.toggle('hidden', tab !== 'collection');
-  document.getElementById('import-deck').classList.toggle('hidden', tab !== 'deck');
-}
 
 export function setupImporter() {
   const page = document.getElementById('import-page');
   if (!page) return;
-  document.querySelectorAll('#import-tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
-    showTab(b.dataset.tab);
-    history.replaceState(null, '', b.dataset.tab === 'deck' ? '/import#deck' : '/import');
-  }));
   window.addEventListener('page:import', async () => {
+    // Decks used to be imported here; old links open New Deck instead
+    if (window.location.hash === '#deck') {
+      window.history.replaceState(null, '', '/decks');
+      window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/decks' } }));
+      openNewDeck('list');
+      return;
+    }
     if (!state.formats) {
       try {
         state.formats = (await api.getImportFormats()).formats;
@@ -468,19 +392,15 @@ export function setupImporter() {
         state.formats = [];
       }
     }
-    showTab(window.location.hash === '#deck' ? 'deck' : 'collection');
     if (!state.job || state.job.status === 'done') renderCollectionStart();
-    if (!document.getElementById('imp-deck-source')) renderDeckStart();
   });
   // In-app links to and from the page without a full reload
   document.addEventListener('click', (e) => {
-    const link = e.target.closest('#inventory-import-btn, #import-deck-link-btn, #import-page a[data-nav]');
+    const link = e.target.closest('#inventory-import-btn, #import-page a[data-nav]');
     if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     const href = link.getAttribute('href');
-    const [path, hash] = href.split('#');
     window.history.pushState(null, '', href);
-    window.dispatchEvent(new CustomEvent('navigate', { detail: { path } }));
-    if (hash) showTab(hash);
+    window.dispatchEvent(new CustomEvent('navigate', { detail: { path: href } }));
   });
 }

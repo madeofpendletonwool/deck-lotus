@@ -3,7 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: deck-lotus:latest
+    # Built locally by default. To pull published images instead, set IMAGE_PREFIX in .env to the
+    # registry path ending in "/" (e.g. ghcr.io/<owner>/); IMAGE_TAG picks the tag (default latest).
+    image: ${IMAGE_PREFIX:-}deck-lotus:${IMAGE_TAG:-latest}
     container_name: deck-lotus
     restart: unless-stopped
     ports:
@@ -38,12 +40,26 @@ services:
       - NTFY_URL=${NTFY_URL:-https://ntfy.sh}
       - NTFY_TOPIC=${NTFY_TOPIC:-}
 
+      # ── Phase (optional: play your decks in your own Phase server) ──────────
+      # Leave PHASE_URL empty and no Phase feature shows anywhere.
+      # PHASE_URL is opened by your browser; the others are reached by Deck Lotus.
+      - PHASE_URL=${PHASE_URL:-}
+      - PHASE_SERVER_URL=${PHASE_SERVER_URL:-}
+      - PHASE_SIM_URL=${PHASE_SIM_URL:-}
+      - PHASE_SIM_TOKEN=${PHASE_SIM_TOKEN:-}
+      - PHASE_COVERAGE_URL=${PHASE_COVERAGE_URL:-}
+
       # ── Price check schedule (cron — default: every 6 hours) ───────────────
       - PRICE_CHECK_SCHEDULE=${PRICE_CHECK_SCHEDULE:-0 */6 * * *}
 
       # ── Data import (set to 'true' to force a full card data reimport) ──────
       # User decks are preserved via UUIDs during reimport.
       - FORCE_REIMPORT=${FORCE_REIMPORT:-false}
+
+      # ── MCP sidecar (optional) ─────────────────────────────────────────────
+      # The API and the deck-lotus-mcp container share a secret, written to the data volume on
+      # first start. Set MCP_INTERNAL_SECRET in .env only if you'd rather manage it yourself.
+      - MCP_INTERNAL_SECRET=${MCP_INTERNAL_SECRET:-}
 
     volumes:
       - deck-lotus-data:/app/data
@@ -55,6 +71,85 @@ services:
       retries: 3
       start_period: 60s
 
+  # Phase itself, off by default. Start it with: docker compose --profile phase up -d
+  phase-server:
+    image: ${PHASE_SERVER_IMAGE:-ghcr.io/phase-rs/phase-server:latest}
+    profiles: [phase]
+    restart: unless-stopped
+    ports:
+      - "9374:9374"
+    environment:
+      - PHASE_CORS_ORIGIN=${PHASE_CORS_ORIGIN:-*}
+    volumes:
+      - phase-server-data:/var/lib/phase-server
+
+  phase-web:
+    # phase-web/build.sh makes a client that opens decks in one click and logs your games
+    image: ${PHASE_WEB_IMAGE:-ghcr.io/phase-rs/phase-web:latest}
+    profiles: [phase]
+    restart: unless-stopped
+    ports:
+      - "${PHASE_WEB_PORT:-8088}:8080"
+    environment:
+      # The phase-server address browsers use, such as wss://phase.example.com/ws
+      - PHASE_MULTIPLAYER_SERVER_URL=${PHASE_MULTIPLAYER_SERVER_URL:-}
+
+  # Plays decks against each other for the Simulate view. When no games are being played it holds
+  # only a small web server. Building it compiles Phase, which can take 14 GB of memory: on a
+  # smaller server, load an image built elsewhere (see phase-sim/Dockerfile) and never pass --build.
+  phase-sim:
+    build:
+      context: ./phase-sim
+    image: deck-lotus-phase-sim:latest
+    profiles: [phase]
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${PHASE_SIM_PORT:-4100}:4100"
+    environment:
+      # Must match Deck Lotus's PHASE_SIM_TOKEN. Without it the runner refuses every request.
+      - PHASE_SIM_TOKEN=${PHASE_SIM_TOKEN:-}
+      - PHASE_SIM_THREADS=${PHASE_SIM_THREADS:-3}
+      - PHASE_SIM_MAX_GAMES=${PHASE_SIM_MAX_GAMES:-200}
+      - PHASE_SIM_GAME_TIMEOUT=${PHASE_SIM_GAME_TIMEOUT:-900}
+    cpus: ${PHASE_SIM_CPUS:-3}
+    cpu_shares: 256
+    mem_limit: ${PHASE_SIM_MEMORY:-3g}
+    memswap_limit: ${PHASE_SIM_MEMORY:-3g}
+    # If the machine runs out of memory, this goes before anything else
+    oom_score_adj: 500
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  # MCP server for AI assistants (Claude, ChatGPT, IDE agents). Each user turns it on by saving
+  # an MCP token in Settings → MCP server; until then it answers nobody. Remove this service to
+  # leave MCP out entirely.
+  deck-lotus-mcp:
+    build:
+      context: ./mcp
+      dockerfile: Dockerfile
+    image: ${IMAGE_PREFIX:-}deck-lotus-mcp:${IMAGE_TAG:-latest}
+    container_name: deck-lotus-mcp
+    restart: unless-stopped
+    depends_on:
+      deck-lotus:
+        # started, not healthy: the first-boot card import can outlast the health check, and
+        # the sidecar copes with the API not answering yet
+        condition: service_started
+    ports:
+      - "${MCP_PORT:-3001}:3001"
+    environment:
+      - DECK_LOTUS_API_URL=http://deck-lotus:3000
+      # The URL assistants connect to, shown in Settings → MCP server (e.g.
+      # https://mtg.example.com/mcp behind your reverse proxy). Defaults to this host, port 3001.
+      - MCP_PUBLIC_URL=${MCP_PUBLIC_URL:-}
+      - MCP_INTERNAL_SECRET=${MCP_INTERNAL_SECRET:-}
+    volumes:
+      # Read-only, just to read the internal secret the API writes there
+      - deck-lotus-data:/data:ro
+
 volumes:
+  phase-server-data:
+    driver: local
   deck-lotus-data:
     driver: local

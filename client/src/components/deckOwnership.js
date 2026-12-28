@@ -40,7 +40,10 @@ function baseOwnershipState(card) {
   if (card.board_type === 'maybeboard') {
     return { state: 'maybe', label: `Maybeboard cards don't hold copies${free ? ` (${copies(free)} free in your collection)` : ''}` };
   }
-  if (qty && held >= qty) return { state: 'owned', label: qty > 1 ? `All ${qty} copies are in this deck` : 'Your copy is in this deck' };
+  if (qty && held >= qty) {
+    const other = Number(card.version_quantity) < qty ? ' (another printing or finish)' : '';
+    return { state: 'owned', label: (qty > 1 ? `All ${qty} copies are in this deck` : 'Your copy is in this deck') + other };
+  }
   if (qty && proxies && held + proxies >= qty) {
     return { state: 'proxy', label: held ? `${held} of yours and ${proxiesOf(proxies)}` : qty > 1 ? `All ${qty} are proxies` : 'Proxy' };
   }
@@ -50,6 +53,7 @@ function baseOwnershipState(card) {
   }
   const owned = Number(card.collection_quantity) || 0;
   if (!owned) return { state: 'none', label: 'Not in your collection' };
+  if (card.exact && !free) return { state: 'none', label: 'You own this card, but not this printing and finish' };
   return { state: 'none', label: free ? `Not in this deck (${copies(free)} free)` : `Not in this deck (your ${owned === 1 ? 'copy is' : 'copies are'} in other decks)` };
 }
 
@@ -122,7 +126,7 @@ function askWhereFrom(view) {
   const intro = view.collection_quantity
     ? `This deck needs ${short} more ${short === 1 ? 'copy' : 'copies'}. ${elsewhere.length
       ? `Your other copies are in ${elsewhere.map((d) => `<strong>${esc(d.name)}</strong>${d.held > 1 ? ` (${d.held})` : ''}`).join(', ')}.`
-      : 'You have no other copies.'}`
+      : view.exact ? 'Your other copies are a different printing or finish.' : 'You have no other copies.'}`
     : `You don't have ${view.quantity > 1 ? 'any copies' : 'a copy'} in your collection yet.`;
   const proxyNote = proxies ? ` ${proxies === short ? (proxies === 1 ? 'It is' : 'They are') : `${proxies} are`} proxied for now.` : '';
 

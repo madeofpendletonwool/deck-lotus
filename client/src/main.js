@@ -14,6 +14,8 @@ import { setupSealed } from './components/sealed.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { setupNavDrawer } from './components/navDrawer.js';
 import { loadCopyFeatures } from './utils/copyFeatures.js';
+import { loadPhaseStatus } from './utils/phase.js';
+import { setupPhaseSettings } from './components/phaseSettings.js';
 import { setupNotifications } from './components/notifications.js';
 import { setupApiDocs } from './components/apiDocs.js';
 import { setupImporter } from './components/importer.js';
@@ -27,6 +29,7 @@ import { setupLending } from './components/lendDialog.js';
 import { setupExchangeSettings } from './components/exchangeSettings.js';
 import { setupValuePage } from './components/valuePage.js';
 import { setupCopyDetails } from './components/copyDetails.js';
+import { setupLifeCounter } from './components/lifeCounter.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -48,6 +51,7 @@ const PAGE_TITLES = {
   value: 'Collection value',
   'inventory-locations': 'Storage locations',
   'pull-list': 'Pull list',
+  table: 'Life counter',
 };
 
 // Pages that live under another nav entry light up their parent's
@@ -55,7 +59,7 @@ const NAV_PARENT = { value: 'inventory', 'inventory-locations': 'inventory', sea
 
 /** Work out what a URL points at. Anything unrecognized lands on the deck list. */
 function parseRoute(pathname) {
-  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|combos|upgrades|health))?\/?$/);
+  const deck = pathname.match(/^\/decks\/(\d+)(?:\/(analysis|playtest|collection|history|games|simulate|combos|upgrades|health))?\/?$/);
   if (deck) return { page: 'decks', deckId: deck[1], view: deck[2] || 'build' };
 
   if (/^\/settings\/api\/?$/.test(pathname)) return { page: 'api-docs', deckId: null };
@@ -97,14 +101,30 @@ class App {
         await api.getProfile();
         await this.showApp();
       } catch (error) {
-        api.logout();
-        this.showAuthPage();
+        // No connection at the table: a stored session still opens the life counter (the page
+        // is cached by public/table-sw.js); games it logs wait until the connection is back
+        if (error instanceof TypeError && /^\/table\/?$/.test(path)) {
+          this.showOfflineTable();
+        } else {
+          api.logout();
+          this.showAuthPage();
+        }
       } finally {
         hideLoading();
       }
     } else {
       this.showAuthPage();
     }
+  }
+
+  showOfflineTable() {
+    document.getElementById('auth-page').classList.add('hidden');
+    this.showPage('table');
+    const retry = () => {
+      window.removeEventListener('online', retry);
+      api.getProfile().then(() => this.showApp()).catch(() => window.addEventListener('online', retry));
+    };
+    window.addEventListener('online', retry);
   }
 
   showAuthPage() {
@@ -126,7 +146,7 @@ class App {
     document.getElementById('auth-page').classList.add('hidden');
     document.getElementById('navbar').classList.remove('hidden');
     await setupUserMenu();
-    await loadIntelFeatures();
+    await Promise.all([loadIntelFeatures(), loadPhaseStatus()]);
     loadCopyFeatures(); // Shows the drawer's Locations entry when storage locations are on
     refreshNewCardsBadge();
     this.route();
@@ -226,6 +246,11 @@ class App {
     });
 
     window.addEventListener('auth:expired', () => {
+      // Don't pull a game in progress out from under the table
+      if (this.currentPage === 'table') {
+        showToast('Signed out: sign in again to log games', 'warning', 5000);
+        return;
+      }
       this.showAuthPage();
       showToast('Your session expired. Please log in again.', 'warning', 5000);
     });
@@ -259,6 +284,8 @@ class App {
     setupLending();
     setupExchangeSettings();
     setupCopyDetails();
+    setupLifeCounter();
+    setupPhaseSettings();
   }
 }
 

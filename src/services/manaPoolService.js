@@ -2,7 +2,14 @@
 // Requires MANAPOOL_API_TOKEN and MANAPOOL_USER_EMAIL env vars
 // Generate a token at: https://manapool.com/seller/settings/integrations
 
+import db from '../db/connection.js';
+import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { buildCart } from '../utils/manaPoolCart.js';
+
 const BASE_URL = 'https://manapool.com/api/v1';
+
+// printings.finishes is a list like 'foil, nonfoil'; older data has none
+const HAS_NONFOIL_SQL = `(p.finishes IS NULL OR p.finishes = '' OR p.finishes LIKE '%nonfoil%')`;
 
 export function isConfigured() {
   return !!(process.env.MANAPOOL_API_TOKEN && process.env.MANAPOOL_USER_EMAIL);
@@ -111,38 +118,34 @@ export async function getLowestPrice(cardName, condition = 'nm', scryfallId = nu
   return { lowPrice: low, marketPrice: market, products: [cardName] };
 }
 
-// Map internal condition codes to Mana Pool condition_ids arrays.
-// Mana Pool accepts an array of acceptable conditions — include all conditions at or above the requested one.
-function toConditionIds(condition) {
-  const all = ['NM', 'LP', 'MP', 'HP', 'DMG'];
-  const norm = condition?.toLowerCase();
-  if (!norm || norm === 'any') return all;
-  const idx = { nm: 0, lp: 1, mp: 2, hp: 3, dm: 4, dmg: 4 }[norm] ?? 0;
-  return all.slice(idx); // e.g. 'lp' → ['LP', 'MP', 'HP', 'DM'] — any condition LP or worse accepted
+// Any printing of a card with this name, nonfoil paper ones first: { uuid, nonfoil }.
+// Multi-face cards can be asked for by their front name.
+function findPrinting(name) {
+  return db.get(
+    `SELECT p.uuid, ${HAS_NONFOIL_SQL} AS nonfoil
+     FROM cards c JOIN printings p ON p.card_id = c.id
+     WHERE c.name = ? OR c.name LIKE ? ESCAPE '\\'
+     ORDER BY c.name = ? DESC, ${HAS_NONFOIL_SQL} DESC, ${DEFAULT_PRINTING_ORDER_SQL}
+     LIMIT 1`,
+    [name, `${name.replace(/[\\%_]/g, '\\$&')} // %`, name]
+  );
 }
 
 // POST /buyer/optimizer — finds cheapest combination of sellers for a list of cards
-// items: [{ name, quantity, condition?, foil? }]
+// items: [{ name, quantity, condition?, foil?, uuid? }]
+//   uuid pins that printing (MTGJSON uuid); otherwise any interchangeable printing may be picked
 // model: 'lowest_price' | 'balanced' | 'fewest_packages' | 'gathered_shipping_only'
-// Response: { cart: [{ inventory_id, quantity_selected }], totals: { subtotal_cents, shipping_cents, buyer_fee_cents, total_cents, seller_count } }
+// Response: { cart: [{ inventory_id, quantity_selected }], totals: { subtotal_cents, shipping_cents, buyer_fee_cents, total_cents, seller_count },
+//   unmatched: [names we have no card for, left out of the cart] }
 export async function optimizeCart(items, model = 'lowest_price') {
   if (!isConfigured()) throw new Error('Mana Pool API token not configured (MANAPOOL_API_TOKEN missing)');
   if (!items?.length) throw new Error('No items provided');
 
-  const body = {
-    model,
-    destination_country: 'US',
-    cart: items.map(item => ({
-      type: 'mtg_single',
-      name: item.name,
-      quantity_requested: item.quantity ?? 1,
-      language_ids: ['EN'],
-      finish_ids: item.foil ? ['FO'] : ['NF'],
-      condition_ids: toConditionIds(item.condition),
-    })),
-  };
+  const { cart, unmatched } = buildCart(items, findPrinting);
+  if (!cart.length) throw Object.assign(new Error(`No card data for ${unmatched.slice(0, 5).join(', ')}`), { statusCode: 400 });
 
-  return apiPost('/buyer/optimizer', body);
+  const result = await apiPost('/buyer/optimizer', { model, destination_country: 'US', cart });
+  return { ...result, unmatched };
 }
 
 // POST /deck — validate a deck for a given format

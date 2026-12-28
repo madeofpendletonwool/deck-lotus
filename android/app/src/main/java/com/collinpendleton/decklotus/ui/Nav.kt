@@ -37,6 +37,10 @@ sealed interface Route : NavKey {
     @Serializable
     data class AddCards(val deckId: Int, val deckName: String, val nonce: Long = System.nanoTime()) : Route
 
+    /** Paste a list, or a link to one, into a deck. */
+    @Serializable
+    data class AddList(val deckId: Int, val deckName: String, val nonce: Long = System.nanoTime()) : Route
+
     /** Find any card, not just ones you own. */
     @Serializable
     data class CardSearch(val nonce: Long = System.nanoTime()) : Route

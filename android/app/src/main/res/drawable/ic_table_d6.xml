@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from shared/icons/table/d6.svg (the web's table icon set). Do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M7.25,4h9.5a3.25,3.25 0 0,1 3.25,3.25v9.5a3.25,3.25 0 0,1 -3.25,3.25h-9.5a3.25,3.25 0 0,1 -3.25,-3.25v-9.5a3.25,3.25 0 0,1 3.25,-3.25z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M7.2,8.5a1.3,1.3 0 1,0 2.6,0a1.3,1.3 0 1,0 -2.6,0z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M10.7,12a1.3,1.3 0 1,0 2.6,0a1.3,1.3 0 1,0 -2.6,0z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M14.2,15.5a1.3,1.3 0 1,0 2.6,0a1.3,1.3 0 1,0 -2.6,0z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

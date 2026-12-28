@@ -317,12 +317,19 @@ private data class CreatedDeck(val id: Int, val name: String)
 @Serializable
 private data class CreatedDeckResponse(val deck: CreatedDeck)
 
+/** Null [name] or [format]: the server takes them from the deck. [source] is a list or a link, [file] a precon. */
 @Serializable
-private data class ImportRequest(val name: String, val format: String, val deckList: String)
+private data class ImportRequest(
+    val source: String? = null, val file: String? = null, val name: String? = null, val format: String? = null,
+    val boardType: String? = null, val ownershipMode: String? = null, val exactPrintings: Boolean? = null,
+)
 
-/** A pasted list made into a deck: [notFound] lines matched no card ([missing] names the first ones). */
 @Serializable
-data class ImportResult(val deck: DeckDetail, val imported: Int = 0, val notFound: Int = 0, val missing: List<String> = emptyList())
+private data class PreconCatalog(val precons: List<Precon> = emptyList())
+
+/** A list made into a deck or added to one: [notFound] lines matched no card ([missing] names the first ones). */
+@Serializable
+data class ImportResult(val deck: DeckDetail, val imported: Int = 0, val notFound: Int = 0, val missing: List<String> = emptyList(), val addedToInventory: Int = 0)
 
 @Serializable
 private data class AddCardRequest(val printingId: Int, val quantity: Int, val boardType: String, val isCommander: Boolean)
@@ -546,10 +553,11 @@ class Api(private val auth: AuthStore) {
     suspend fun ownership(cardId: Int): CardOwnership = call(get("/api/cards/$cardId/ownership-usage"))
 
     /** Cards by name, best matches first; the server wants at least 2 characters. */
-    suspend fun searchCards(query: String, limit: Int = 30): List<CardSearchHit> {
+    suspend fun searchCards(query: String, limit: Int = 30, type: String? = null): List<CardSearchHit> {
         val u = url(server(), "/api/cards/search").toHttpUrlOrNull()!!.newBuilder()
             .addQueryParameter("q", query.trim())
             .addQueryParameter("limit", limit.toString())
+            .apply { if (type != null) addQueryParameter("type", type) }
             .build()
         return call<CardSearchResponse>(Request.Builder().url(u).get().build()).cards
     }
@@ -593,9 +601,20 @@ class Api(private val auth: AuthStore) {
     suspend fun createDeck(name: String, format: String, description: String): Int =
         call<CreatedDeckResponse>(post("/api/decks", DeckFields(name, format, description.ifBlank { null }))).deck.id
 
-    /** A new deck from a pasted list. */
-    suspend fun importDeck(name: String, format: String, list: String): ImportResult =
-        call(post("/api/decks/import", ImportRequest(name, format, list)))
+    /** A new deck from a pasted list or a link to one. */
+    suspend fun importDeck(source: String, name: String?, format: String?, ownership: ImportOwnership, exact: Boolean): ImportResult =
+        call(post("/api/import/deck", ImportRequest(source = source, name = name, format = format, ownershipMode = ownership.id, exactPrintings = exact)))
+
+    /** Adds a pasted list, or the deck at a link, to a deck. Null [board]: the boards the list says. */
+    suspend fun addList(deckId: Int, source: String, board: String?, ownership: ImportOwnership): ImportResult =
+        call(post("/api/decks/$deckId/import", ImportRequest(source = source, boardType = board, ownershipMode = ownership.id)))
+
+    /** Every official Commander precon. */
+    suspend fun precons(): List<Precon> = call<PreconCatalog>(get("/api/import/precons")).precons
+
+    /** A new deck from a precon. */
+    suspend fun importPrecon(file: String, name: String?, format: String?, ownership: ImportOwnership, exact: Boolean): ImportResult =
+        call(post("/api/import/precons/import", ImportRequest(file = file, name = name, format = format, ownershipMode = ownership.id, exactPrintings = exact)))
 
     suspend fun updateDeck(id: Int, name: String, format: String, description: String): DeckDetail =
         call<DeckResponse>(put("/api/decks/$id", DeckFields(name, format, description))).deck
@@ -695,6 +714,43 @@ class Api(private val auth: AuthStore) {
 
     /** Adds copies to the collection, each in the printing given. */
     suspend fun bulkAdd(items: List<BulkAddItem>): BulkAddResult = call(post("/api/inventory/bulk-add", BulkAddBody(items)))
+
+    // ---- Play log ----
+
+    suspend fun logGame(deckId: Int, game: GameRequest): LoggedGame = call<LoggedGameResponse>(post("/api/decks/$deckId/games", game)).game
+
+    /** The same, with the body as JSON (a queued game is sent exactly as it was saved). */
+    suspend fun logGame(deckId: Int, game: kotlinx.serialization.json.JsonObject): LoggedGame = call<LoggedGameResponse>(post("/api/decks/$deckId/games", game)).game
+
+    /** The deck's games, newest first. */
+    suspend fun deckGames(deckId: Int): List<LoggedGame> = call<DeckGames>(get("/api/decks/$deckId/games")).games
+
+    /** Changes a logged game; only the fields given change. */
+    suspend fun updateGame(deckId: Int, gameId: Int, fields: JsonObject): LoggedGame =
+        call<LoggedGameResponse>(put("/api/decks/$deckId/games/$gameId", fields)).game
+
+    suspend fun deleteGame(deckId: Int, gameId: Int) {
+        call<JsonObject>(delete("/api/decks/$deckId/games/$gameId"))
+    }
+
+    /** Every game logged and every deck, for records against opponents and the last deck played. */
+    suspend fun playHistory(): PlayHistory = call(get("/api/play/games"))
+
+    /** The most played commanders (by EDHREC rank), with art, for the life counter's picker. */
+    suspend fun popularCommanders(limit: Int = 24): List<PopularCommander> =
+        call<PopularCommanders>(get("/api/cards/commanders/popular?limit=$limit")).cards
+
+    /** The plane deck ("planes": planes and phenomena) or scheme deck ("schemes") for Planechase and Archenemy. */
+    suspend fun variantCards(kind: String): List<VariantCard> = call<VariantCards>(get("/api/cards/variant/$kind")).cards
+
+    /** Opponent names ([kind] "name") or decks and commanders ("deck") matching [query]. */
+    suspend fun playSuggestions(query: String, kind: String): List<PlaySuggestion> {
+        val u = url(server(), "/api/play/suggest").toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("q", query.trim())
+            .addQueryParameter("kind", kind)
+            .build()
+        return call<PlaySuggestions>(Request.Builder().url(u).get().build()).suggestions
+    }
 
     companion object {
         private const val USER_AGENT = "DeckLotus-Android"

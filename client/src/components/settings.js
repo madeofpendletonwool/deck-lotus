@@ -5,9 +5,11 @@ import { setupPriceHistoryAdmin, loadPriceHistoryAdmin } from './priceHistoryAdm
 import { loadPrivateTargetsToggle } from './notifications.js';
 import { setupThemePicker } from './themePicker.js';
 import { openApiKeyDialog, renderApiKeyList } from './apiDocs.js';
+import { setupMcpSettings } from './mcpSettings.js';
 
 export function setupSettings() {
   setupThemePicker();
+  setupMcpSettings();
 
   const generateApiKeyBtn = document.getElementById('generate-api-key-btn');
   const refreshDbBtn = document.getElementById('refresh-db-btn');

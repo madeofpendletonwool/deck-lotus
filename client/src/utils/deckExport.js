@@ -13,6 +13,7 @@
 
 import { toCubeCobraCsv } from './cube.js';
 import { compileQuery } from './cardQuery.js';
+import { foilCopies } from '../../../shared/finishes.js';
 
 const FACE_SEPARATOR = ' // ';
 
@@ -210,6 +211,15 @@ function mergeLines(cards, formatName) {
   return [...totals].map(([name, quantity]) => `${quantity} ${name}`);
 }
 
+/** Split each row into its nonfoil and foil copies. Reduced rows (missing copies only) keep foils first. */
+function splitFoils(cards) {
+  return cards.flatMap((card) => {
+    const foil = foilCopies(card);
+    const rest = (card.quantity ?? 1) - foil;
+    return [...(rest > 0 ? [{ ...card, quantity: rest }] : []), ...(foil > 0 ? [{ ...card, quantity: foil, is_foil_line: true }] : [])];
+  });
+}
+
 /** Join labelled sections with a blank line between them, skipping any that are empty. */
 function sections(...parts) {
   return parts
@@ -224,9 +234,9 @@ function csvField(value) {
 }
 
 function toCsv({ commanders, main, side, maybe }) {
-  const rows = [['Count', 'Name', 'Set Code', 'Set Name', 'Collector Number', 'Rarity', 'Board']];
+  const rows = [['Count', 'Name', 'Set Code', 'Set Name', 'Collector Number', 'Rarity', 'Board', 'Foil']];
   const addRows = (cards, board) => {
-    for (const c of cards) {
+    for (const c of splitFoils(cards)) {
       rows.push([
         c.quantity ?? 1,
         c.name,
@@ -235,6 +245,7 @@ function toCsv({ commanders, main, side, maybe }) {
         c.collector_number,
         c.rarity,
         board,
+        c.is_foil_line ? 'foil' : '',
       ]);
     }
   };
@@ -257,6 +268,8 @@ export function generateExport(format, cards, options = {}) {
   const everything = [...commanders, ...main, ...side, ...maybe];
 
   const withPrinting = (c) => `${c.name}${printingSuffix(c)}`;
+  // Moxfield marks foils with *F*
+  const withFinish = (c) => `${withPrinting(c)}${c.is_foil_line ? ' *F*' : ''}`;
 
   switch (format) {
     case 'mtgprint':
@@ -280,10 +293,10 @@ export function generateExport(format, cards, options = {}) {
 
     case 'moxfield':
       return sections(
-        ['COMMANDER:', mergeLines(commanders, withPrinting)],
-        ['', mergeLines(main, withPrinting)],
-        ['SIDEBOARD:', mergeLines(side, withPrinting)],
-        ['MAYBEBOARD:', mergeLines(maybe, withPrinting)],
+        ['COMMANDER:', mergeLines(splitFoils(commanders), withFinish)],
+        ['', mergeLines(splitFoils(main), withFinish)],
+        ['SIDEBOARD:', mergeLines(splitFoils(side), withFinish)],
+        ['MAYBEBOARD:', mergeLines(splitFoils(maybe), withFinish)],
       );
 
     case 'text': {

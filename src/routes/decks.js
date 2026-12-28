@@ -42,7 +42,9 @@ import {
   assignPhoto,
   deletePhoto,
 } from '../services/cubeEventService.js';
-import { parseDeckList, importDeck } from '../services/importService.js';
+import { parseDeckList, importDeck, addListToDeck } from '../services/importService.js';
+import { resolveDeckSource } from '../services/deckSourceService.js';
+import { parseOwnershipMode } from '../utils/precons.js';
 import {
   analyzeDeckPrintings,
   analyzeSpecificSet,
@@ -50,7 +52,7 @@ import {
   getAvailableSets
 } from '../services/printingOptimizerService.js';
 import { getDeckCollection, getSharedDeckCollection, getBinderFits, getDeckSummaries } from '../services/collectionService.js';
-import { getDeckCardOwnership, setDeckCardOwned, claimFreeForDeck, setDeckCardProxies, setDeckProxies } from '../services/ownershipService.js';
+import { getDeckCardOwnership, setDeckCardOwned, claimFreeForDeck, setDeckCardProxies, setDeckProxies, setDeckOwnership } from '../services/ownershipService.js';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
 import { attachBrackets } from '../services/bracketService.js';
 
@@ -225,7 +227,7 @@ router.put('/:id/cards/:cardId', authenticate, (req, res, next) => {
   try {
     const deckId = parseInt(req.params.id);
     const deckCardId = parseInt(req.params.cardId);
-    const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes } = req.body;
+    const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes, foilQuantity } = req.body;
 
     const deck = updateDeckCard(deckId, req.user.id, deckCardId, {
       quantity,
@@ -236,6 +238,7 @@ router.put('/:id/cards/:cardId', authenticate, (req, res, next) => {
       tags,
       colorCategory,
       notes,
+      foilQuantity,
     });
 
     res.json({ deck });
@@ -267,10 +270,17 @@ router.delete('/:id/cards/:cardId', authenticate, (req, res, next) => {
  */
 router.post('/import', authenticate, (req, res, next) => {
   try {
-    const { name, format, deckList } = req.body;
+    const { name, format, deckList, ownershipMode, exactPrintings } = req.body;
 
     if (!name || !deckList) {
       return res.status(400).json({ error: 'Name and deck list are required' });
+    }
+
+    let mode = 'default';
+    try {
+      mode = parseOwnershipMode(ownershipMode);
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
     }
 
     // Parse deck list
@@ -281,7 +291,7 @@ router.post('/import', authenticate, (req, res, next) => {
     }
 
     // Import deck
-    const result = importDeck(req.user.id, name, format, cardList);
+    const result = importDeck(req.user.id, name, format, cardList, { ownershipMode: mode, exactPrintings: exactPrintings === true });
 
     // Return the created deck
     const deck = getDeckById(result.deckId, req.user.id);
@@ -291,10 +301,34 @@ router.post('/import', authenticate, (req, res, next) => {
       imported: result.imported,
       notFound: result.notFound,
       missing: result.missing,
+      addedToInventory: result.addedToInventory,
+      proxied: result.proxied,
       message: `Successfully imported ${result.imported} cards${result.notFound > 0 ? ` (${result.notFound} not found)` : ''}`
     });
   } catch (error) {
     next(error);
+  }
+});
+
+/**
+ * POST /api/decks/:id/import  { source, boardType?, ownershipMode? }
+ * Add a pasted list (or the deck at a link) to a deck you already have:
+ * { deck, imported, notFound, missing, addedToInventory, proxied, warnings }.
+ * boardType puts every card on that board; ownershipMode is as for new decks, for the added copies.
+ */
+router.post('/:id/import', authenticate, async (req, res, next) => {
+  try {
+    const { source, boardType } = req.body || {};
+    if (boardType && !['mainboard', 'sideboard', 'maybeboard'].includes(boardType)) {
+      return res.status(400).json({ error: "boardType must be 'mainboard', 'sideboard' or 'maybeboard'" });
+    }
+    const ownershipMode = parseOwnershipMode(req.body?.ownershipMode);
+    const deckId = parseInt(req.params.id);
+    const list = await resolveDeckSource(source);
+    const result = addListToDeck(req.user.id, deckId, list.cards, { ownershipMode, boardType: boardType || undefined });
+    return res.json({ deck: getDeckById(deckId, req.user.id), ...result, warnings: list.warnings });
+  } catch (error) {
+    return next(error);
   }
 });
 
@@ -488,18 +522,19 @@ router.delete('/:id/events/:eventId/photos/:photoId', authenticate, handle((req,
  */
 /**
  * POST /api/decks/:id/cards/bulk
- * Change many cards at once: { ids, addTags, removeTags, colorCategory, boardType, remove }
+ * Change many cards at once: { ids, addTags, removeTags, colorCategory, boardType, foil, remove }
  */
 router.post('/:id/cards/bulk', authenticate, (req, res, next) => {
   try {
     const deckId = parseInt(req.params.id);
-    const { ids, addTags, removeTags, colorCategory, boardType, remove } = req.body || {};
+    const { ids, addTags, removeTags, colorCategory, boardType, foil, remove } = req.body || {};
     const toList = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
     const deck = bulkUpdateDeckCards(deckId, req.user.id, (ids || []).map(Number).filter(Number.isInteger), {
       addTags: toList(addTags),
       removeTags: toList(removeTags),
       colorCategory,
       boardType,
+      foil,
       remove: remove === true,
     });
     res.json({ deck });
@@ -574,6 +609,20 @@ router.post('/:id/proxies', authenticate, (req, res, next) => {
   try {
     const { mode, deckCardIds } = req.body || {};
     res.json(setDeckProxies(req.user.id, parseInt(req.params.id), { mode, deckCardIds: deckCardIds ?? null }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/decks/:id/ownership  { as: 'owned' | 'proxy', replace?: boolean }
+ * Mark the whole deck as yours (adding what you don't have to your collection) or as proxies:
+ * { changed, added, claimed, proxied, released }. Without replace, only copies it's missing.
+ */
+router.post('/:id/ownership', authenticate, (req, res, next) => {
+  try {
+    const { as, replace } = req.body || {};
+    res.json(setDeckOwnership(req.user.id, parseInt(req.params.id), { as, replace: replace === true }));
   } catch (error) {
     next(error);
   }

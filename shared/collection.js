@@ -10,6 +10,7 @@
  * Shared by the server (which builds the reports) and its tests.
  */
 import { isBasicLand, colorIdentityOf, legalityStatus } from './formats.js';
+import { freePool } from './finishes.js';
 
 export const boardOf = (c) => c.board_type || (c.is_sideboard ? 'sideboard' : 'mainboard');
 export const claimsCopies = (c) => boardOf(c) !== 'maybeboard';
@@ -88,8 +89,10 @@ const money = (n) => Math.round(n * 100) / 100;
  *                    decks: copies listed, and copies of yours in that deck
  * @param cheapest    Map card_id → price of the card's cheapest playable printing
  * @param ownDeck     the deck is yours, so its rows say which copies are in it
+ * @param exactFree   for a deck of yours that matches exact versions: Map card_id → free copies it could
+ *                    take. Copies of other versions don't count as owned for it.
  */
-export function collectionReport({ rows, owned = new Map(), otherDecks = [], cheapest = new Map(), ownDeck = false }) {
+export function collectionReport({ rows, owned = new Map(), otherDecks = [], cheapest = new Map(), ownDeck = false, exactFree = null }) {
   const demand = deckDemand(rows);
   const held = new Map(); // card_id → copies in this deck
   const proxies = new Map(); // card_id → proxies in this deck
@@ -138,11 +141,12 @@ export function collectionReport({ rows, owned = new Map(), otherDecks = [], che
       continue;
     }
     const need = entry.quantity;
-    const have = Math.max(0, Number(owned.get(entry.card_id)) || 0);
+    const usable = exactFree ? (held.get(entry.card_id) || 0) + (exactFree.get(entry.card_id) || 0) : Infinity;
+    const have = Math.min(usable, Math.max(0, Number(owned.get(entry.card_id)) || 0));
     const otherList = (others.get(entry.card_id) || []).sort((a, b) => b.held - a.held || b.quantity - a.quantity || String(a.name).localeCompare(String(b.name)));
     const heldElsewhere = otherList.reduce((s, d) => s + d.held, 0);
     const inDeck = Math.min(need, held.get(entry.card_id) || 0);
-    const free = Math.max(0, have - heldElsewhere - (held.get(entry.card_id) || 0));
+    const free = exactFree ? exactFree.get(entry.card_id) || 0 : Math.max(0, have - heldElsewhere - (held.get(entry.card_id) || 0));
     const proxied = Math.min(need - inDeck, proxies.get(entry.card_id) || 0);
     // Proxied copies aren't bought
     const missing = Math.max(0, need - have - proxied);
@@ -227,12 +231,13 @@ export function missingRows(rows) {
   const out = [];
   for (const row of rows || []) {
     if (!claimsCopies(row) || isBasicLand(row)) continue;
-    if (!free.has(row.card_id)) free.set(row.card_id, Math.max(0, Number(row.free_quantity) || 0));
+    const pool = freePool(row);
+    if (!free.has(pool)) free.set(pool, Math.max(0, Number(row.free_quantity) || 0));
     const qty = Number(row.quantity) || 0;
     const held = Math.min(qty, Math.max(0, Number(row.owned_quantity) || 0));
     const proxied = Math.min(qty - held, Math.max(0, Number(row.proxy_quantity) || 0));
-    const fromFree = Math.min(qty - held - proxied, free.get(row.card_id));
-    free.set(row.card_id, free.get(row.card_id) - fromFree);
+    const fromFree = Math.min(qty - held - proxied, free.get(pool));
+    free.set(pool, free.get(pool) - fromFree);
     const short = qty - held - proxied - fromFree;
     if (short > 0) out.push({ ...row, quantity: short });
   }

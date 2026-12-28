@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from shared/icons/table/trophy.svg (the web's table icon set). Do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M7.25 4h9.5v5a4.75 4.75 0 0 1-9.5 0zM7.25 6H4.5v1.25a3.25 3.25 0 0 0 3.25 3.25M16.75 6h2.75v1.25a3.25 3.25 0 0 1-3.25 3.25M12 13.75v3.5M8.5 20.5h7M9.5 20.5c0-1.75 1.1-3.25 2.5-3.25s2.5 1.5 2.5 3.25"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

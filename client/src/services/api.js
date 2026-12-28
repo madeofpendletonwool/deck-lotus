@@ -136,7 +136,38 @@ class ApiClient {
     return this.request(`/auth/api-keys/${id}`, { method: 'PUT', body: JSON.stringify({ name }) });
   }
 
+  // MCP server (Settings → MCP server)
+  async getMcpSettings() {
+    return this.request('/mcp/settings');
+  }
+
+  /** { token?, scope, previewWrites? }: a token replaces the saved one; without one only the scope (and preview setting) change. */
+  async saveMcpSettings(settings) {
+    return this.request('/mcp/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  async deleteMcpToken() {
+    return this.request('/mcp/settings', { method: 'DELETE' });
+  }
+
+  async generateMcpToken() {
+    return this.request('/mcp/settings/generate', { method: 'POST' });
+  }
+
   // Card methods
+  /** Planechase planes or Archenemy schemes: kind 'planes' | 'schemes'. */
+  async getCommanderArt(names) {
+    return this.request('/cards/commander-art', { method: 'POST', body: JSON.stringify({ names }) });
+  }
+
+  async getPopularCommanders(limit = 18) {
+    return this.request(`/cards/commanders/popular?limit=${limit}`);
+  }
+
+  async getVariantCards(kind) {
+    return this.request(`/cards/variant/${kind}`);
+  }
+
   async searchCards(query, limit = 20, type = null, { signal } = {}) {
     const params = new URLSearchParams({ q: query, limit });
     if (type) params.append('type', type);
@@ -409,6 +440,11 @@ class ApiClient {
     return this.request(`/decks/${deckId}/claim-free`, { method: 'POST' });
   }
 
+  /** Mark the whole deck as yours or as proxies: { as: 'owned' | 'proxy', replace } */
+  async setDeckOwnership(deckId, body) {
+    return this.request(`/decks/${deckId}/ownership`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
   async updateDeckCard(deckId, cardId, updates) {
     return this.request(`/decks/${deckId}/cards/${cardId}`, {
       method: 'PUT',
@@ -430,10 +466,10 @@ class ApiClient {
     return this.request(`/decks/${deckId}/price`);
   }
 
-  async importDeck(name, format, deckList) {
+  async importDeck(name, format, deckList, { ownershipMode } = {}) {
     return this.request('/decks/import', {
       method: 'POST',
-      body: JSON.stringify({ name, format, deckList }),
+      body: JSON.stringify({ name, format, deckList, ...(ownershipMode ? { ownershipMode } : {}) }),
     });
   }
 
@@ -817,8 +853,28 @@ class ApiClient {
     return this.request('/import/deck/resolve', { method: 'POST', body: JSON.stringify({ source }) });
   }
 
-  async importDeckSource(source, { name, format } = {}) {
-    return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, name, format }) });
+  async importDeckSource(source, options = {}) {
+    return this.request('/import/deck', { method: 'POST', body: JSON.stringify({ source, ...options }) });
+  }
+
+  /** Add a pasted list or a linked deck to a deck: { boardType, ownershipMode } */
+  async importIntoDeck(deckId, source, options = {}) {
+    return this.request(`/decks/${deckId}/import`, { method: 'POST', body: JSON.stringify({ source, ...options }) });
+  }
+
+  async getCommanderPrecons({ refresh = false } = {}) {
+    return this.request(`/import/precons${refresh ? '?refresh=1' : ''}`);
+  }
+
+  async resolveCommanderPrecon(file) {
+    return this.request('/import/precons/resolve', { method: 'POST', body: JSON.stringify({ file }) });
+  }
+
+  async importCommanderPrecon(file, options = {}) {
+    return this.request('/import/precons/import', {
+      method: 'POST',
+      body: JSON.stringify({ file, ...options }),
+    });
   }
 
   // ---- Deck history and play logs ----
@@ -835,8 +891,29 @@ class ApiClient {
     return this.request(`/decks/${deckId}/versions/${versionId}/restore`, { method: 'POST' });
   }
 
-  async getDeckGames(deckId) {
-    return this.request(`/decks/${deckId}/games`);
+  async getSims(deckId) {
+    return this.request(`/phase/sims?deckId=${deckId}`);
+  }
+
+  async getSimOptions(deckId) {
+    return this.request(`/phase/sims/options?deckId=${deckId}`);
+  }
+
+  async createSim(body) {
+    return this.request('/phase/sims', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async cancelSim(id) {
+    return this.request(`/phase/sims/${id}/cancel`, { method: 'POST' });
+  }
+
+  async deleteSim(id) {
+    return this.request(`/phase/sims/${id}`, { method: 'DELETE' });
+  }
+
+  /** Paper games; `digital` adds the ones Phase logged. */
+  async getDeckGames(deckId, { digital = false } = {}) {
+    return this.request(`/decks/${deckId}/games${digital ? '?games=all' : ''}`);
   }
 
   async createDeckGame(deckId, body) {
@@ -851,8 +928,8 @@ class ApiClient {
     return this.request(`/decks/${deckId}/games/${gameId}`, { method: 'DELETE' });
   }
 
-  async getAllGames() {
-    return this.request('/play/games');
+  async getAllGames({ digital = false } = {}) {
+    return this.request(`/play/games${digital ? '?games=all' : ''}`);
   }
 
   async suggestOpponents(q, kind = 'deck', { signal } = {}) {

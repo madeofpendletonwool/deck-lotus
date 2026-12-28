@@ -105,6 +105,114 @@ function withImageSizes(row) {
   };
 }
 
+/** Sets that only print joke or event cards: planes from them are left out of a Planechase deck by default. */
+const EVENT_SETS = new Set(['OUNK', 'PSSC']);
+
+/**
+ * The cards of a casual variant's own deck, for the life counter: 'planes' (planes and phenomena,
+ * for Planechase) or 'schemes' (for Archenemy). One entry per card with its default printing's
+ * images. `event` marks cards printed only for events or as jokes (Unknown Event, Secret Lair).
+ */
+export function variantCards(kind) {
+  const where = kind === 'schemes'
+    ? "c.layout = 'scheme'"
+    : "c.layout = 'planar' AND (c.type_line LIKE '%Plane %' OR c.type_line LIKE '%Phenomenon%')";
+  const rows = statement(
+    `SELECT c.id, c.name, c.type_line, c.oracle_text, GROUP_CONCAT(DISTINCT p.set_code) AS sets
+     FROM cards c JOIN printings p ON p.card_id = c.id
+     WHERE ${where}
+     GROUP BY c.id ORDER BY c.name COLLATE NOCASE`
+  ).all();
+  const printingQuery = statement(
+    `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
+     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+  );
+  return rows.map((c) => {
+    const sets = String(c.sets || '').split(',').filter(Boolean);
+    const { image_url, large_image_url, art_crop_url } = withImageSizes(printingQuery.get(c.id));
+    return {
+      id: c.id,
+      name: c.name,
+      type_line: c.type_line,
+      oracle_text: c.oracle_text || '',
+      phenomenon: /Phenomenon/.test(c.type_line || ''),
+      ongoing: /Ongoing/.test(c.type_line || ''),
+      event: sets.length > 0 && sets.every((s) => EVENT_SETS.has(s)),
+      image_url: image_url || null,
+      large_image_url,
+      art_crop_url,
+    };
+  });
+}
+
+let popularCache = null;
+
+/**
+ * The most played commanders, for the life counter's commander picker before anything is typed:
+ * legendary creatures by EDHREC rank, each with its default printing's art. Worked out once and
+ * kept, as the ranks only change with a card data update.
+ */
+export function popularCommanders(limit = 18) {
+  if (!popularCache || Date.now() - popularCache.at > 6 * 3600000) {
+    const rows = statement(
+      `SELECT c.id, c.name, c.color_identity FROM cards c
+       WHERE c.edhrec_rank IS NOT NULL AND c.type_line LIKE 'Legendary%Creature%'
+         AND (c.layout IS NULL OR c.layout NOT IN ('art_series', 'token', 'double_faced_token', 'emblem'))
+       ORDER BY c.edhrec_rank LIMIT 60`
+    ).all();
+    const printingQuery = statement(
+      `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
+       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+    );
+    const seen = new Set();
+    const cards = [];
+    for (const r of rows) {
+      if (seen.has(r.name)) continue;
+      seen.add(r.name);
+      const { art_crop_url } = withImageSizes(printingQuery.get(r.id));
+      if (!art_crop_url) continue;
+      const colors = ['W', 'U', 'B', 'R', 'G'].filter((x) => String(r.color_identity || '').includes(x)).join('');
+      cards.push({ name: r.name, colors, art_crop_url });
+      if (cards.length >= 36) break;
+    }
+    popularCache = { at: Date.now(), cards };
+  }
+  return popularCache.cards.slice(0, limit);
+}
+
+/**
+ * Art and colors for commanders known only by name (typed in, remembered, or from the play log),
+ * for the life counter's panels: the exact card, then a double-faced card's front, then the most
+ * played legendary whose name starts with or contains what was given ("Krenko" finds Krenko, Mob
+ * Boss). Returns { [given name]: { name, colors, art_crop_url } } for the names it found.
+ */
+export function commanderArt(names) {
+  const out = {};
+  const printingQuery = statement(
+    `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
+     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+  );
+  const legendary = "(c.type_line LIKE 'Legendary%' OR c.oracle_text LIKE '%can be your commander%')";
+  const tries = [
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name = ? COLLATE NOCASE ORDER BY ${BY_POPULARITY} LIMIT 1`),
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name LIKE ? || ' // %' ORDER BY ${BY_POPULARITY} LIMIT 1`),
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name LIKE ? || '%' AND ${legendary} ORDER BY ${BY_POPULARITY} LIMIT 1`),
+    statement(`SELECT c.id, c.name, c.color_identity FROM cards c WHERE c.name LIKE '%' || ? || '%' AND ${legendary} ORDER BY ${BY_POPULARITY} LIMIT 1`),
+  ];
+  for (const given of names) {
+    const name = String(given || '').trim();
+    if (name.length < 2 || out[given]) continue;
+    const like = name.replace(/[%_]/g, ' ');
+    let row = null;
+    for (let i = 0; i < tries.length && !row; i++) row = tries[i].get(i === 0 ? name : like) || null;
+    if (!row) continue;
+    const { art_crop_url } = withImageSizes(printingQuery.get(row.id));
+    const colors = ['W', 'U', 'B', 'R', 'G'].filter((x) => String(row.color_identity || '').includes(x)).join('');
+    out[given] = { name: row.name, colors, art_crop_url: art_crop_url || null };
+  }
+  return out;
+}
+
 /**
  * Get card by ID with all printings and prices
  */

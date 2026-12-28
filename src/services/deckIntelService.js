@@ -181,6 +181,8 @@ export const FEATURES = {
   deck_intel: { default: true },
   // Ask Commander Spellbook for a second bracket opinion (sends the deck's card names), so off unless turned on; see bracketService.js
   bracket_spellbook: { default: false },
+  // Log games Phase reports (phasePlayService.js)
+  phase_auto_log: { default: true },
 };
 
 export function getFeatures(userId) {

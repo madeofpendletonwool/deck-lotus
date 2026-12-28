@@ -228,6 +228,10 @@
                         <i class="ph ph-printer nav-icon"></i>
                         <span class="nav-text">Print proxies</span>
                     </a>
+                    <a href="/table" data-page="table" class="nav-link drawer-link">
+                        <i class="ph ph-heartbeat nav-icon"></i>
+                        <span class="nav-text">Life counter</span>
+                    </a>
                     <p class="drawer-group">Collection</p>
                     <a href="/inventory" data-page="inventory" class="nav-link drawer-link">
                         <i class="ph ph-archive nav-icon"></i>
@@ -390,14 +394,6 @@
                 <div class="page-header">
                     <h2>My Decks</h2>
                     <div class="btn-row spacer">
-                        <button id="import-deck-btn" class="btn btn-ghost">
-                            <i class="ph ph-upload btn-icon"></i>
-                            <span class="btn-text">Import Deck</span>
-                        </button>
-                        <a href="/import#deck" id="import-deck-link-btn" class="btn btn-ghost" title="Import a deck from an Archidekt, Moxfield, MTGGoldfish or TappedOut link">
-                            <i class="ph ph-link btn-icon"></i>
-                            <span class="btn-text">From link</span>
-                        </a>
                         <a href="/play" id="play-stats-btn" class="btn btn-ghost" data-nav-link>
                             <i class="ph ph-trophy btn-icon"></i>
                             <span class="btn-text">Play stats</span>
@@ -434,9 +430,19 @@
             <div id="play-page" class="page hidden">
                 <div class="page-header">
                     <h2>Play stats</h2>
+                    <a href="/table" class="btn btn-secondary" data-nav-link><i class="ph ph-heartbeat btn-icon"></i><span class="btn-text">Life counter</span></a>
                     <a href="/decks" class="btn btn-ghost" data-nav-link><i class="ph ph-arrow-left btn-icon"></i><span class="btn-text">My Decks</span></a>
                 </div>
                 <div id="play-content" class="play-content"></div>
+            </div>
+
+            <!-- Life counter: setup, then a full-screen table (client/src/components/lifeCounter.js) -->
+            <div id="table-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Life counter</h2>
+                    <a href="/play" class="btn btn-ghost" data-nav-link><i class="ph ph-trophy btn-icon"></i><span class="btn-text">Play stats</span></a>
+                </div>
+                <div id="table-root"></div>
             </div>
 
             <!-- Deck Builder Page -->
@@ -455,6 +461,14 @@
                         <span id="deck-save-status" class="deck-save-status" aria-live="polite"></span>
                         <div id="deck-total-price" class="deck-price-display"></div>
                         <div class="deck-actions">
+                            <a id="play-deck-btn" class="btn btn-primary hidden" href="/table" data-nav-link title="Open the life counter with this deck; the game logs itself">
+                                <i class="ph-fill ph-play btn-icon"></i>
+                                <span class="btn-text">Play</span>
+                            </a>
+                            <button id="play-phase-btn" class="btn btn-ghost phase-only hidden" title="Open this deck in Phase, in a new tab">
+                                <i class="ph ph-game-controller btn-icon"></i>
+                                <span class="btn-text">Play in Phase</span>
+                            </button>
                             <button id="optimize-printings-btn" class="btn btn-ghost" title="Find cheaper or matching printings">
                                 <i class="ph ph-magic-wand btn-icon"></i>
                                 <span class="btn-text">Optimize</span>
@@ -466,6 +480,10 @@
                             <button id="save-version-btn-header" class="btn btn-ghost" title="Save the list as a named version">
                                 <i class="ph ph-bookmark-simple btn-icon"></i>
                                 <span class="btn-text">Save version</span>
+                            </button>
+                            <button id="copies-deck-btn-header" class="btn btn-ghost" title="Mark the whole deck as owned or proxied, match exact versions, foils">
+                                <i class="ph ph-check-circle btn-icon"></i>
+                                <span class="btn-text">Ownership</span>
                             </button>
                             <button id="tokens-deck-btn-header" class="btn btn-ghost" title="Tokens and emblems this deck needs">
                                 <i class="ph ph-circles-four btn-icon"></i>
@@ -522,6 +540,7 @@
                             <button class="deck-view-btn" data-deck-view="collection" role="tab" aria-selected="false"><i class="ph ph-books"></i> Collection</button>
                             <button class="deck-view-btn" data-deck-view="history" role="tab" aria-selected="false"><i class="ph ph-clock-counter-clockwise"></i> History</button>
                             <button class="deck-view-btn" data-deck-view="games" role="tab" aria-selected="false"><i class="ph ph-trophy"></i> Games</button>
+                            <button class="deck-view-btn phase-sim-only" data-deck-view="simulate" role="tab" aria-selected="false"><i class="ph ph-robot"></i> Simulate</button>
                             <button class="deck-view-btn intel-only" data-deck-view="combos" role="tab" aria-selected="false"><i class="ph ph-lightning"></i> Combos</button>
                             <button class="deck-view-btn intel-only" data-deck-view="upgrades" role="tab" aria-selected="false"><i class="ph ph-trend-up"></i> Upgrades</button>
                         </div>
@@ -530,6 +549,7 @@
                     <div id="deck-collection-view" class="deck-view hidden"></div>
                     <div id="deck-history-view" class="deck-view hidden"></div>
                     <div id="deck-games-view" class="deck-view hidden"></div>
+                    <div id="deck-sims-view" class="deck-view hidden"></div>
                     <div id="deck-combos-view" class="deck-view hidden"></div>
                     <div id="deck-upgrades-view" class="deck-view hidden"></div>
                     <div id="deck-health-view" class="deck-view hidden"></div>
@@ -537,6 +557,7 @@
                     <div class="deck-builder-content">
                         <!-- Deck List -->
                         <div class="deck-panel">
+                            <div class="deck-add-row">
                             <div class="search-box">
                                 <i class="ph ph-magnifying-glass search-box-icon"></i>
                                 <input
@@ -552,6 +573,10 @@
                                 />
                                 <kbd class="search-box-hint">/</kbd>
                                 <div id="search-results" class="search-results hidden" role="listbox"></div>
+                            </div>
+                                <button type="button" id="add-list-btn" class="btn btn-ghost" title="Add many cards at once: paste a list, choose a file or link a deck">
+                                    <i class="ph ph-list-plus btn-icon"></i><span class="btn-text">Add a list</span>
+                                </button>
                             </div>
                             <div class="deck-tabs">
                                 <button class="tab-btn active" data-tab="mainboard">
@@ -1238,13 +1263,8 @@
             <div id="import-page" class="page hidden">
                 <div class="page-header">
                     <h2>Import</h2>
-                    <div id="import-tabs" class="seg" role="tablist" aria-label="Import">
-                        <button class="seg-btn active" data-tab="collection" role="tab" aria-selected="true">Collection</button>
-                        <button class="seg-btn" data-tab="deck" role="tab" aria-selected="false">Deck</button>
-                    </div>
                 </div>
                 <div id="import-collection" class="imp-panel"></div>
-                <div id="import-deck" class="imp-panel hidden"></div>
             </div>
 
             <!-- API docs (Settings → API) -->
@@ -1300,6 +1320,8 @@
                         </div>
                     </section>
 
+                    <section id="phase-section" class="settings-section phase-only"></section>
+
                     <section id="database-section" class="settings-section">
                         <div class="sync-header">
                             <div>
@@ -1334,6 +1356,12 @@
                             </a>
                         </div>
                         <div id="api-keys-list" class="api-keys-list"></div>
+                    </section>
+
+                    <section id="mcp-section" class="settings-section" style="margin-top: 2rem">
+                        <h3>MCP server</h3>
+                        <p>Let AI assistants (Claude, ChatGPT, IDE agents) work with your decks and collection. No API key needed: save an MCP token here and give it to your assistant. Saving a new token replaces the old one straight away.</p>
+                        <div id="mcp-settings" aria-live="polite"></div>
                     </section>
 
                     <section id="notifications-section" class="settings-section" style="margin-top: 2rem">
@@ -1757,67 +1785,6 @@
             <!-- Card Preview (hover) -->
             <div id="card-preview" class="card-preview hidden">
                 <img id="card-preview-img" src="" alt="Card preview" />
-            </div>
-
-            <!-- Import Deck Modal -->
-            <div id="import-deck-modal" class="modal hidden">
-                <div class="modal-content">
-                    <span class="modal-close" id="import-modal-close"
-                        >&times;</span
-                    >
-                    <h2 style="margin-bottom: 1.5rem">Import Deck</h2>
-                    <form id="import-deck-form">
-                        <div class="form-group">
-                            <label for="import-deck-name">Deck Name</label>
-                            <input type="text" id="import-deck-name" required />
-                        </div>
-                        <div class="form-group">
-                            <label for="import-deck-format"
-                                >Format (Optional)</label
-                            >
-                            <select id="import-deck-format"></select>
-                        </div>
-                        <div class="form-group">
-                            <label for="import-deck-list">Deck List</label>
-                            <p
-                                style="
-                                    font-size: 0.875rem;
-                                    color: var(--text-secondary);
-                                    margin-bottom: 0.5rem;
-                                "
-                            >
-                                Supports Moxfield, Arena, MTGO, plain text, and CSV
-                                (including CubeCobra cube exports, with tags and color categories)
-                            </p>
-                            <textarea
-                                id="import-deck-list"
-                                rows="15"
-                                placeholder="Paste your deck list here...&#10;&#10;Examples:&#10;1 Lightning Bolt&#10;4 Counterspell [DMR]&#10;1 Black Lotus (LEA) 4 *F*"
-                                required
-                                style="
-                                    font-family: monospace;
-                                    font-size: 0.875rem;
-                                "
-                            ></textarea>
-                        </div>
-                        <div style="display: flex; gap: 0.5rem">
-                            <button
-                                type="submit"
-                                class="btn btn-primary"
-                                style="flex: 1"
-                            >
-                                Import Deck
-                            </button>
-                            <button
-                                type="button"
-                                class="btn btn-secondary"
-                                id="cancel-import"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
             </div>
 
             <!-- Share Deck Modal -->

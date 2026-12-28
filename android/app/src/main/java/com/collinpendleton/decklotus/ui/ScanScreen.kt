@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -179,6 +180,7 @@ private fun ScanContent(vm: ScanViewModel, onClose: () -> Unit) {
     val foilMode by vm.foilMode.collectAsStateWithLifecycle()
     val debug by vm.debug.collectAsStateWithLifecycle()
     val upload by vm.upload.collectAsStateWithLifecycle()
+    val total = session.sumOf { it.count }
 
     var torch by remember { mutableStateOf(false) }
     var diagnostics by remember { mutableStateOf(false) }
@@ -264,6 +266,7 @@ private fun ScanContent(vm: ScanViewModel, onClose: () -> Unit) {
             narrow = narrow,
             onFoil = vm::toggleFoil,
             onRemove = vm::remove,
+            onCount = vm::setCount,
             onPick = { picking = it },
             onUndo = vm::undo,
             onShare = {
@@ -299,14 +302,14 @@ private fun ScanContent(vm: ScanViewModel, onClose: () -> Unit) {
         val decks by vm.decks.collectAsStateWithLifecycle()
         val decksError by vm.decksError.collectAsStateWithLifecycle()
         DeckPickerSheet(
-            count = session.size, decks = decks, error = decksError, initial = vm.lastDeckChoice,
+            count = total, decks = decks, error = decksError, initial = vm.lastDeckChoice,
             onRetry = vm::loadDecks, onDismiss = { pickingDeck = false },
         ) { target -> vm.addToDeck(target); pickingDeck = false }
     }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear ${session.size} scanned cards?") },
+            title = { Text("Clear ${total} scanned cards?") },
             text = { Text("They haven't been added to your collection yet. Export them first if you want to keep them.") },
             confirmButton = { TextButton(onClick = { vm.clear(); confirmClear = false }) { Text("Clear", color = Lotus.danger) } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
@@ -435,7 +438,7 @@ private fun StatusLine(phase: Phase, index: IndexStatus, granted: Boolean, onLon
             Phase.BLURRY -> Status("Too blurry. Add light or hold steady", Gold)
             Phase.READING -> Status("Reading the card", Gold, busy = true)
             Phase.CHECKING_PRINTING -> Status("Checking the printing", Gold, busy = true)
-            Phase.HOLDING -> Status("Got it. Next card", Green)
+            Phase.HOLDING -> Status("Got it. Next card, or tap + for another copy", Green)
             Phase.UNKNOWN -> Status("Can't tell which card. Try less glare", Red)
         }
     } ?: return
@@ -535,6 +538,7 @@ private fun Tray(
     narrow: Boolean,
     onFoil: (Long) -> Unit,
     onRemove: (Long) -> Unit,
+    onCount: (Long, Int) -> Unit,
     onPick: (ScannedCard) -> Unit,
     onUndo: () -> Unit,
     onShare: () -> Unit,
@@ -548,6 +552,7 @@ private fun Tray(
     modifier: Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val total = session.sumOf { it.count }
     Column(modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(TraySurface).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
             Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(TrayBorder))
@@ -555,7 +560,7 @@ private fun Tray(
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             val review = session.count { it.needsReview }
             Text(
-                if (session.isEmpty()) "Scanned cards" else "${session.size} scanned",
+                if (session.isEmpty()) "Scanned cards" else "${total} scanned",
                 color = OnCamera, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             )
             if (review > 0) Text(
@@ -588,9 +593,13 @@ private fun Tray(
                     )
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
-                    item(key = session.first().key) { LatestCard(session.first(), onFoil, onPick, onRemove) }
-                    items(session.drop(1), key = { it.key }) { c -> CardRow(c, onFoil, onPick, onRemove) }
+                // New scans go on top; keep the newest in view instead of staying where the list was
+                val listState = rememberLazyListState()
+                val newest = session.first().key
+                LaunchedEffect(newest) { listState.scrollToItem(0) }
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 8.dp)) {
+                    item(key = newest) { LatestCard(session.first(), onFoil, onPick, onRemove, onCount) }
+                    items(session.drop(1), key = { it.key }) { c -> CardRow(c, onFoil, onPick, onRemove, onCount) }
                 }
             }
         }
@@ -603,9 +612,9 @@ private fun Tray(
                     Text(
                         when {
                             sending -> "Adding…"
-                            narrow -> "Add ${session.size}"
-                            session.size == 1 -> "Add 1 to collection"
-                            else -> "Add ${session.size} to collection"
+                            narrow -> "Add ${total}"
+                            total == 1 -> "Add 1 to collection"
+                            else -> "Add ${total} to collection"
                         },
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -640,7 +649,7 @@ private fun UploadBanner(upload: UploadState, onRetry: () -> Unit, onDismiss: ()
 }
 
 @Composable
-private fun LatestCard(c: ScannedCard, onFoil: (Long) -> Unit, onPick: (ScannedCard) -> Unit, onRemove: (Long) -> Unit) {
+private fun LatestCard(c: ScannedCard, onFoil: (Long) -> Unit, onPick: (ScannedCard) -> Unit, onRemove: (Long) -> Unit, onCount: (Long, Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(TrayRaised)
             .clickable { onPick(c) }.padding(10.dp),
@@ -661,12 +670,14 @@ private fun LatestCard(c: ScannedCard, onFoil: (Long) -> Unit, onPick: (ScannedC
             IconButton(onClick = { onRemove(c.key) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Close, "Remove ${c.cardName}", tint = TrayMuted, modifier = Modifier.size(18.dp)) }
             Spacer(Modifier.height(6.dp))
             FoilChip(c, onFoil)
+            Spacer(Modifier.height(6.dp))
+            CountStepper(c, onCount)
         }
     }
 }
 
 @Composable
-private fun CardRow(c: ScannedCard, onFoil: (Long) -> Unit, onPick: (ScannedCard) -> Unit, onRemove: (Long) -> Unit) {
+private fun CardRow(c: ScannedCard, onFoil: (Long) -> Unit, onPick: (ScannedCard) -> Unit, onRemove: (Long) -> Unit, onCount: (Long, Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onPick(c) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -682,7 +693,23 @@ private fun CardRow(c: ScannedCard, onFoil: (Long) -> Unit, onPick: (ScannedCard
             )
         }
         FoilChip(c, onFoil)
+        Spacer(Modifier.width(6.dp))
+        CountStepper(c, onCount)
         IconButton(onClick = { onRemove(c.key) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Close, "Remove ${c.cardName}", tint = TrayMuted, modifier = Modifier.size(18.dp)) }
+    }
+}
+
+/** How many copies of this card: - and + around the number. Removing the card is the X. */
+@Composable
+private fun CountStepper(c: ScannedCard, onCount: (Long, Int) -> Unit) {
+    Row(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).border(1.dp, TrayBorder, RoundedCornerShape(15.dp)), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(30.dp).clickable(enabled = c.count > 1) { onCount(c.key, c.count - 1) }, Alignment.Center) {
+            Text("\u2212", color = if (c.count > 1) OnCamera else TrayBorder, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text("${c.count}", color = OnCamera, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 18.dp))
+        Box(Modifier.size(30.dp).clickable(enabled = c.count < 99) { onCount(c.key, c.count + 1) }, Alignment.Center) {
+            Text("+", color = if (c.count < 99) OnCamera else TrayBorder, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

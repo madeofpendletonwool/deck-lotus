@@ -1,4 +1,5 @@
 import api from '../services/api.js';
+import { manaPoolUrl, manaPoolListUrl, optimizedListUrl } from '../utils/manaPool.js';
 import { showLoading, hideLoading, debounce, formatMana, showToast, hideModal, copyText } from '../utils/ui.js';
 import { showCardDetail } from './cards.js';
 import { setupExportModal, openExportModal } from './exportModal.js';
@@ -13,16 +14,23 @@ import { setupPrintingOptimizer } from './printingOptimizer.js';
 import { DeckCollection } from './deckCollection.js';
 import { DeckHistory, promptSaveVersion } from './deckHistory.js';
 import { PlayLog } from './playLog.js';
+import { playInPhase } from './phasePlay.js';
+import { DeckSims } from './deckSims.js';
+import { phaseSimEnabled } from '../utils/phase.js';
 import { DeckCombos } from './combos.js';
 import { DeckUpgrades } from './deckUpgrades.js';
 import { DeckHealth } from './deckHealth.js';
 import { intelEnabled } from './intelSettings.js';
 import { renderOwnershipToggle, toggleDeckOwnership } from './deckOwnership.js';
+import { openDeckCopies } from './deckCopies.js';
+import { openAddList } from './newDeck.js';
 import { missingRows } from '../../../shared/collection.js';
+import { finishesOf, foilCopies, freePool } from '../../../shared/finishes.js';
 import { shuffle } from '../utils/cube.js';
 import { hypergeometricAtLeast } from '../utils/manaMath.js';
 import { showDeckTrend } from './deckTrend.js';
 import { DeckBracket } from './deckBracket.js';
+import { DeckPhaseCheck } from './phaseCoverage.js';
 
 let currentDeck = null;
 let currentDeckId = null;
@@ -39,9 +47,11 @@ let deckTools = null; // Analysis and playtest views
 let deckCollection = null; // The deck against your collection
 let deckHistory = null; // Versions, diffs and the change timeline
 let playLog = null; // Games played with the deck
+let deckSims = null; // Games Phase's AI plays with the deck
 let deckCombos = null; // Combos in the deck or cube, and one card away
 let deckUpgrades = null; // Budget upgrades
 let deckHealth = null; // Power level, mana base and deck health scores
+let deckPhase = null; // "Can I play this in Phase?" chip, only with Phase configured
 let deckBracket = null; // Commander bracket chip, summary and details
 let activeTab = 'mainboard'; // Track which tab is currently active ('mainboard', 'sideboard', or 'maybeboard')
 let pricingMode = false; // Track if pricing mode is enabled
@@ -241,6 +251,8 @@ export function setupDeckBuilder() {
     getDeckId: () => currentDeckId,
     onVersionsChanged: () => deckHistory.reset(),
   });
+  document.getElementById('play-phase-btn').addEventListener('click', () => playInPhase(currentDeckId));
+  deckSims = new DeckSims({ container: document.getElementById('deck-sims-view'), getDeckId: () => currentDeckId });
   document.getElementById('save-version-btn-header').addEventListener('click', (e) => {
     if (currentDeckId) promptSaveVersion(e.currentTarget, currentDeckId, () => deckHistory.refresh());
   });
@@ -285,6 +297,7 @@ export function setupDeckBuilder() {
     btn.addEventListener('click', () => setDeckView(btn.dataset.deckView));
   });
   deckBracket = new DeckBracket({ getDeck: () => currentDeck, getDeckId: () => currentDeckId });
+  deckPhase = new DeckPhaseCheck({ getDeckId: () => currentDeckId });
   document.getElementById('playtest-hand-btn').addEventListener('click', () => setDeckView('playtest'));
 
   // Buy Deck Modal
@@ -333,10 +346,17 @@ export function setupDeckBuilder() {
     btn.innerHTML = '<i class="ph ph-spinner"></i> Optimizing…';
     resultsEl.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-secondary);">Finding best deals across Mana Pool sellers…</div>';
 
-    const items = cards.map(c => ({ name: c.name, quantity: c.quantity ?? 1 }));
+    // A deck that matches exact versions shops for them too; otherwise any printing will do
+    const items = currentDeck.settings?.exactPrintings
+      ? cards.flatMap((c) => {
+        const foil = foilCopies(c);
+        return [{ quantity: foil, foil: true }, { quantity: c.quantity - foil }]
+          .filter((i) => i.quantity > 0).map((i) => ({ name: c.name, uuid: c.uuid, set: c.set_code, number: c.collector_number, ...i }));
+      })
+      : cards.map(c => ({ name: c.name, quantity: c.quantity ?? 1 }));
     try {
       const result = await api.manaPoolOptimize(items, model);
-      renderOptimizerResults(result, resultsEl);
+      renderOptimizerResults(result, resultsEl, optimizedListUrl(items, result.unmatched));
     } catch (err) {
       resultsEl.innerHTML = `<div style="color:#f87171;padding:1rem;border-radius:6px;background:rgba(248,113,113,0.1);">
         <i class="ph ph-warning"></i> ${err.message}
@@ -463,6 +483,18 @@ export function setupDeckBuilder() {
       return;
     }
     openExportModal(currentDeck, { prices: currentPriceData?.cardPrices });
+  });
+
+  // Many cards at once
+  document.getElementById('add-list-btn').addEventListener('click', () => currentDeck && openAddList(currentDeck, refreshDeck));
+
+  // Whole-deck ownership, exact versions and foils
+  document.getElementById('copies-deck-btn-header').addEventListener('click', () => {
+    if (!currentDeck?.cards?.length) {
+      showToast('Add some cards first', 'warning');
+      return;
+    }
+    openDeckCopies(currentDeck, refreshDeck);
   });
 
   // Tokens and emblems the deck needs
@@ -604,6 +636,7 @@ async function loadDeck(deckId) {
     deckCollection.reset();
     deckHistory.reset();
     playLog.reset();
+    deckSims.reset();
     deckCombos.reset();
     deckUpgrades.reset();
     deckHealth.reset();
@@ -622,6 +655,7 @@ async function loadDeck(deckId) {
     clearCubeSelection();
     applyFormatMode();
     deckBracket.load(currentDeck);
+    deckPhase.load();
 
     // Render deck cards
     renderDeckCards();
@@ -855,10 +889,11 @@ function updateProxyButton(rows) {
     const free = new Map();
     ids = rows.filter((c) => {
       if (/\bBasic\b/.test(c.type_line || '')) return false;
-      if (!free.has(c.card_id)) free.set(c.card_id, Math.max(0, Number(c.free_quantity) || 0));
+      const pool = freePool(c);
+      if (!free.has(pool)) free.set(pool, Math.max(0, Number(c.free_quantity) || 0));
       const short = (Number(c.quantity) || 0) - (Number(c.owned_quantity) || 0) - (Number(c.proxy_quantity) || 0);
-      const fromFree = Math.min(Math.max(0, short), free.get(c.card_id));
-      free.set(c.card_id, free.get(c.card_id) - fromFree);
+      const fromFree = Math.min(Math.max(0, short), free.get(pool));
+      free.set(pool, free.get(pool) - fromFree);
       return short - fromFree > 0;
     }).map((c) => c.deck_card_id);
   } else if (currentFilter.ownership === 'proxied') {
@@ -879,6 +914,8 @@ function renderDeckCards() {
   const mainboard = document.getElementById('mainboard');
   const sideboard = document.getElementById('sideboard');
   const maybeboard = document.getElementById('maybeboard');
+  const deckFilterSearch = document.getElementById('deck-filter-search');
+  const deckFilterClear = document.getElementById('deck-filter-clear');
 
   // Filter cards by board type (board_type authoritative, is_sideboard legacy fallback)
   let mainboardCards = currentDeck.cards.filter(isMainboardCard);
@@ -944,6 +981,9 @@ function renderDeckCards() {
       currentFilter.cmc = null;
       currentFilter.color = null;
       currentFilter.ownership = null;
+      deckFilterSearch.value = '';
+      deckFilterQuery = '';
+      deckFilterClear.classList.add('hidden');
       renderDeckCards();
       // Re-render stats to clear highlighted segments
       loadDeckStats();
@@ -986,6 +1026,7 @@ function renderDeckCards() {
   } else if (deckView === 'collection') deckCollection.refresh();
   else if (deckView === 'history') deckHistory.refresh();
   else if (deckView === 'games') playLog.refresh();
+  else if (deckView === 'simulate') deckSims.refresh();
   else if (deckView === 'combos') deckCombos.refresh();
   else if (deckView === 'upgrades') deckUpgrades.refresh();
   else if (deckView === 'health') deckHealth.refresh();
@@ -1015,6 +1056,11 @@ function applyFormatMode() {
   const def = getFormat(format);
   document.querySelector('#deck-builder-page .deck-builder').classList.toggle('is-cube', cube);
   document.getElementById('deck-format-options-btn').classList.toggle('hidden', !def?.baseFormat);
+  // Play: straight to the life counter with this deck in your seat (not for cubes)
+  const play = document.getElementById('play-deck-btn');
+  play.classList.toggle('hidden', cube || !currentDeck?.id);
+  if (currentDeck?.id) play.setAttribute('href', `/table?deck=${currentDeck.id}`);
+  document.getElementById('play-phase-btn').classList.toggle('hidden', cube || !currentDeck?.id);
   const mainTab = document.querySelector('#deck-builder-page .tab-btn[data-tab="mainboard"]');
   if (mainTab?.firstChild) mainTab.firstChild.textContent = cube ? 'Cube ' : 'Main ';
   document.querySelector('#deck-builder-page .tab-btn[data-tab="sideboard"]')?.classList.toggle('hidden', cube && !(currentDeck?.cards || []).some(isSideboardCard));
@@ -1024,7 +1070,7 @@ function applyFormatMode() {
   applyDeckView();
 }
 
-const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'history', 'games', 'combos', 'upgrades', 'health'];
+const DECK_VIEWS = ['analysis', 'playtest', 'collection', 'history', 'games', 'simulate', 'combos', 'upgrades', 'health'];
 
 /** Switch between Build, Analysis, Playtest and Collection, keeping the URL in step. */
 function setDeckView(view, { push = true } = {}) {
@@ -1040,6 +1086,7 @@ function applyDeckView() {
   const cube = isCubeFormat(currentDeck?.format);
   let view = cube ? 'build' : deckView; // Cubes have their own views
   if (!intelEnabled() && (view === 'combos' || view === 'upgrades')) view = 'build';
+  if (!phaseSimEnabled() && view === 'simulate') view = 'build';
   document.getElementById('deck-view-bar').classList.toggle('hidden', cube);
   document.querySelectorAll('.deck-view-btn').forEach((btn) => {
     const active = btn.dataset.deckView === view;
@@ -1052,6 +1099,7 @@ function applyDeckView() {
   document.getElementById('deck-collection-view').classList.toggle('hidden', view !== 'collection');
   document.getElementById('deck-history-view').classList.toggle('hidden', view !== 'history');
   document.getElementById('deck-games-view').classList.toggle('hidden', view !== 'games');
+  document.getElementById('deck-sims-view').classList.toggle('hidden', view !== 'simulate');
   if (!cube) document.querySelector('#deck-builder-page .deck-builder-content').classList.toggle('hidden', panel);
   document.querySelector('#deck-builder-page .example-hand-section').classList.toggle('hidden', panel);
   hideCardPreview();
@@ -1059,6 +1107,7 @@ function applyDeckView() {
   deckCollection.show(view === 'collection');
   deckHistory.show(view === 'history');
   playLog.show(view === 'games');
+  deckSims.show(view === 'simulate');
   if (!cube) {
     document.getElementById('deck-combos-view').classList.toggle('hidden', view !== 'combos');
     deckCombos.show(view === 'combos');
@@ -1339,6 +1388,28 @@ function renderPrintingLink(card) {
   return `<button type="button" class="set-code-link" data-card-id="${card.card_id}" data-deck-card-id="${card.deck_card_id}" title="Change printing" aria-label="Change printing, currently ${escapeHtml(card.set_code)}">${escapeHtml(card.set_code)}</button>`;
 }
 
+/** The foil marker: lit when some copies are foil. Clicking switches the row between foil and not. */
+function renderFoilToggle(card) {
+  const foil = Number(card.foil_quantity) || 0;
+  const can = finishesOf(card.finishes);
+  if (!can.foil) return '<span class="foil-toggle is-none" aria-hidden="true"></span>';
+  const some = foil > 0 && foil < card.quantity;
+  const label = !can.nonfoil ? 'This printing only comes in foil'
+    : foil ? `${some ? `${foil} of ${card.quantity} are foil` : 'Foil'}. Click to make ${card.quantity > 1 ? 'them' : 'it'} ${some ? 'all foil' : 'nonfoil'}`
+      : 'Mark as foil';
+  return `<button type="button" class="foil-toggle${foil ? ' is-foil' : ''}" data-deck-card-id="${card.deck_card_id}" aria-pressed="${foil > 0}" title="${label}" aria-label="${label}"${can.nonfoil ? '' : ' disabled'}><i class="${foil ? 'ph-fill' : 'ph'} ph-sparkle"></i>${some ? `<span>${foil}</span>` : ''}</button>`;
+}
+
+async function setFoils(deckCardId, foilQuantity) {
+  try {
+    ({ deck: currentDeck } = await api.updateDeckCard(currentDeckId, deckCardId, { foilQuantity }));
+    renderDeckCards();
+    await loadDeckStats();
+  } catch (error) {
+    showToast(`Couldn't change foils: ${error.message}`, 'error');
+  }
+}
+
 function renderCardPrice(card) {
   if (!showPrices()) return '';
   const price = currentPriceData?.cardPrices?.[card.deck_card_id];
@@ -1350,7 +1421,7 @@ function renderCardPrice(card) {
 
 // The set code and price for the dense layouts, which have no room for a second line.
 function renderCompactPrinting(card) {
-  return `<div class="deck-card-printing">${renderCardPrice(card)}${renderPrintingLink(card)}</div>`;
+  return `<div class="deck-card-printing">${renderCardPrice(card)}${renderFoilToggle(card)}${renderPrintingLink(card)}</div>`;
 }
 
 function renderCardItem(card) {
@@ -1386,7 +1457,7 @@ function renderCardItem(card) {
                 ${card.board_type !== 'maybeboard' ? `<div class="move-submenu-item" data-deck-card-id="${card.deck_card_id}" data-board-type="maybeboard">Maybeboard</div>` : ''}
               </div>
             </div>
-            <a class="card-actions-menu-item" href="https://manapool.com/search?q=${encodeURIComponent(card.name)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
+            <a class="card-actions-menu-item" href="${manaPoolUrl(card.name, card.set_code, card.collector_number)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
               <i class="ph ph-shopping-cart-simple"></i>
               Buy on Mana Pool
             </a>
@@ -1453,7 +1524,7 @@ function renderCardItem(card) {
         <div class="card-name">${card.name}</div>
         <div class="card-type">${card.type_line || ''}</div>
         <div class="deck-card-meta">
-          ${renderPrintingLink(card)} · ${card.artist || 'Unknown'}${showPrices() ? ` · ${renderCardPrice(card)}` : ''}
+          ${renderPrintingLink(card)} ${renderFoilToggle(card)} · ${card.artist || 'Unknown'}${showPrices() ? ` · ${renderCardPrice(card)}` : ''}
         </div>
       </div>
       <div class="deck-card-controls">
@@ -1615,6 +1686,14 @@ function setupCardControls() {
   });
 
   // Set code link to swap printings
+  document.querySelectorAll('.deck-card-item .foil-toggle:not(.is-none)').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const card = currentDeck.cards.find((c) => c.deck_card_id == btn.dataset.deckCardId);
+      if (card) setFoils(card.deck_card_id, card.foil_quantity >= card.quantity ? 0 : card.quantity);
+    });
+  });
+
   document.querySelectorAll('.set-code-link').forEach(link => {
     link.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -1947,6 +2026,7 @@ function switchTab(tab) {
 
 async function loadDeckStats() {
   deckBracket.changed(); // The list may have changed
+  deckPhase.changed();
   try {
     const stats = await api.getDeckStats(currentDeckId);
     renderStats(stats);
@@ -2160,9 +2240,10 @@ function exportToManapool() {
         showToast('Copy the deck list below and paste into Manapool', 'warning', 4000);
         return;
       }
-      window.open('https://manapool.com/add-deck', '_blank');
+      const url = manaPoolListUrl(deckText);
+      window.open(url, '_blank');
       document.getElementById('buy-deck-modal').classList.add('hidden');
-      showToast('Deck list copied! Paste it into Manapool Mass Entry.', 'success', 4000);
+      showToast(url.includes('deck=') ? 'Opened Mana Pool with your list' : 'Deck list copied! Paste it into Mana Pool Mass Entry.', 'success', 4000);
     });
   } catch (error) {
     showToast('Failed to export', 'error');
@@ -2213,7 +2294,7 @@ async function showCardModal(printingId) {
   try {
     const card = currentDeck.cards.find(c => c.printing_id == printingId);
     if (card && card.card_id) {
-      await showCardDetail(card.card_id);
+      await showCardDetail(card.card_id, { printingId: card.printing_id });
     } else {
       console.error('Card not found or missing card_id:', { printingId, card, currentDeck: currentDeck?.cards?.length });
       showToast('Card details not available', 'warning');
@@ -2246,6 +2327,15 @@ function renderPrintingOption(printing, isCurrent) {
       <span class="printing-option-meta">${setCode} #${escapeHtml(printing.collector_number || '?')}${printing.rarity ? ` · ${escapeHtml(printing.rarity)}` : ''}</span>
     </button>
   `;
+}
+
+/** How many copies are foil, in the printing picker, for printings that come both ways. */
+function renderFoilCount(card) {
+  const can = finishesOf(card?.finishes);
+  if (!card || !can.foil || !can.nonfoil) return '';
+  return card.quantity > 1
+    ? `<label class="checkbox-row">Foil copies <input type="number" id="printing-foils" class="quantity-input" min="0" max="${card.quantity}" value="${card.foil_quantity || 0}"> of ${card.quantity}</label>`
+    : `<label class="checkbox-row"><input type="checkbox" id="printing-foils"${card.foil_quantity ? ' checked' : ''}> Foil</label>`;
 }
 
 async function showPrintingSelectionModal(cardId, deckCardId) {
@@ -2291,6 +2381,7 @@ async function showPrintingSelectionModal(cardId, deckCardId) {
           </select>
         </label>
       </div>
+      ${renderFoilCount(currentCard)}
       <div id="printing-grid" class="printing-grid">
         ${sortPrintings(printings, printingSort).map(p => renderPrintingOption(p, p.id == currentPrintingId)).join('')}
       </div>
@@ -2315,6 +2406,13 @@ async function showPrintingSelectionModal(cardId, deckCardId) {
   };
 
   searchInput.addEventListener('input', applyFilter);
+
+  document.getElementById('printing-foils')?.addEventListener('change', (e) => {
+    const el = e.target;
+    const count = el.type === 'checkbox' ? (el.checked ? 1 : 0) : Math.max(0, Math.min(currentCard.quantity, parseInt(el.value, 10) || 0));
+    if (el.type !== 'checkbox') el.value = count;
+    setFoils(deckCardId, count);
+  });
 
   sortSelect.addEventListener('change', () => {
     printingSort = sortSelect.value;
@@ -3010,7 +3108,7 @@ function updateHandStats() {
   statsContainer.innerHTML = `Average lands in an opening hand: <strong>${expectedLands}</strong> · 2 to 5 lands: <strong>${Math.round(keepable * 100)}%</strong>`;
 }
 
-function renderOptimizerResults(result, el) {
+function renderOptimizerResults(result, el, listUrl) {
   // API response: { cart: [{ inventory_id, quantity_selected }], totals: { subtotal_cents, shipping_cents, buyer_fee_cents, total_cents, seller_count } }
   const totals = result.totals;
   const cart = result.cart ?? [];
@@ -3031,8 +3129,8 @@ function renderOptimizerResults(result, el) {
       <span style="font-size:1.1rem;font-weight:700;color:#16a34a;">
         <i class="ph ph-check-circle"></i> Optimized — ${fmt(totalCents)} across ${sellerCount} seller${sellerCount !== 1 ? 's' : ''}
       </span>
-      <a href="https://manapool.com/cart" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
-        Complete on Mana Pool <i class="ph ph-arrow-square-out"></i>
+      <a href="${listUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+        Open list on Mana Pool <i class="ph ph-arrow-square-out"></i>
       </a>
     </div>
     ${totals ? `
@@ -3053,8 +3151,9 @@ function renderOptimizerResults(result, el) {
       </div>
     ` : ''}
     <div style="font-size:0.8rem;color:var(--text-secondary);text-align:center;">
-      ${cart.length} item${cart.length !== 1 ? 's' : ''} selected — click "Complete on Mana Pool" to review and checkout.
+      ${cart.length} item${cart.length !== 1 ? 's' : ''} priced. Mana Pool's cart can't be filled from here, so this opens its Mass Entry with your list ready. Prices there can differ a little; its Optimize Price button does the same search.
     </div>
+    ${result.unmatched?.length ? `<div style="font-size:0.8rem;color:var(--text-secondary);text-align:center;">Left out, no card data: ${escapeHtml(result.unmatched.join(', '))}</div>` : ''}
   `;
 }
 

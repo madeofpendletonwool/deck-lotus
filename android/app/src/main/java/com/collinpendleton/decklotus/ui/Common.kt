@@ -275,6 +275,8 @@ fun SearchField(
     trailing: (@Composable () -> Unit)? = null,
     focusRequester: FocusRequester? = null,
     words: Boolean = false,
+    /** The keyboard's search (enter) key. */
+    onSearch: (() -> Unit)? = null,
 ) {
     Row(
         modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(Lotus.surface2).padding(start = 16.dp, end = 4.dp),
@@ -288,6 +290,7 @@ fun SearchField(
                 textStyle = TextStyle(color = Lotus.text, fontSize = 16.sp),
                 cursorBrush = SolidColor(Lotus.gold),
                 keyboardOptions = KeyboardOptions(capitalization = if (words) KeyboardCapitalization.Words else KeyboardCapitalization.None, imeAction = ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
                 modifier = Modifier.fillMaxWidth().let { m -> focusRequester?.let { m.focusRequester(it) } ?: m },
             )
         }

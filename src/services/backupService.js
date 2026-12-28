@@ -10,6 +10,9 @@ import { sealedForBackup, restoreSealed } from './sealedService.js';
 import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
 import { copiesForBackup, restoreLocations, linkRestoredLocations, restoreStack } from './copiesService.js';
 import { bracketsForBackup, restoreBrackets } from './bracketService.js';
+import { snapshotFeeds, reinstateFeeds } from './phaseFeedService.js';
+import { snapshotPlayTokens, reinstatePlayTokens } from './phasePlayService.js';
+import { simsForBackup, restoreSims } from './simService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -129,7 +132,7 @@ export function createBackup(userId = null) {
     // Backup deck_cards with UUIDs (stable across imports)
     backup.data.deck_cards = db.prepare(`
       SELECT dc.id, dc.deck_id, dc.quantity, dc.is_sideboard, dc.is_commander,
-             dc.board_type, dc.added_at, dc.tags, dc.color_category, dc.notes, dc.owned_quantity, dc.proxy_quantity, p.uuid as printing_uuid
+             dc.board_type, dc.added_at, dc.tags, dc.color_category, dc.notes, dc.owned_quantity, dc.proxy_quantity, dc.foil_quantity, p.uuid as printing_uuid
       FROM deck_cards dc
       JOIN printings p ON dc.printing_id = p.id
       WHERE dc.deck_id IN (${deckIdsStr})
@@ -166,6 +169,8 @@ export function createBackup(userId = null) {
   Object.assign(backup.data, eventsForBackup(deckIds));
   // Play logs (games point at versions by id; restore remaps them)
   Object.assign(backup.data, gamesForBackup(deckIds));
+  // Finished deck simulations
+  Object.assign(backup.data, simsForBackup(deckIds));
   // Per-user feature switches (deck intelligence)
   Object.assign(backup.data, featuresForBackup(userIds));
   // Commander brackets picked by hand (the estimates are a cache, worked out again)
@@ -187,6 +192,9 @@ export function createBackup(userId = null) {
   backup.data.deck_value_snapshots = deckIds.length ? db.prepare(`
     SELECT deck_id, day, value_cents, card_count FROM deck_value_snapshots WHERE deck_id IN (${deckIds.join(',')})
   `).all() : [];
+
+  // phase_feeds and phase_play are left out on purpose: their tokens open a user's decks, or log
+  // games on them, for anyone who has them. Restores keep the ones already here (reinstateFeeds).
 
   // Notification channels (ntfy, Discord, webhooks); the delivery log is not kept
   backup.data.notification_channels = channelsForBackup(userIds);
@@ -239,6 +247,8 @@ export function restoreBackup(backupData, options = {}) {
 
   // Start transaction
   const restore = db.transaction(() => {
+    const phaseFeeds = overwrite && !userId ? snapshotFeeds() : [];
+    const phasePlay = overwrite && !userId ? snapshotPlayTokens() : [];
     // If overwrite is enabled, delete existing data
     if (overwrite && userId) {
       // api_keys are left alone: scoped restores don't bring keys back
@@ -302,6 +312,9 @@ export function restoreBackup(backupData, options = {}) {
         results.errors.push(`User ${user.username}: ${e.message}`);
       }
     }
+
+    reinstateFeeds(phaseFeeds);
+    reinstatePlayTokens(phasePlay);
 
     const restoredUserIds = usersToRestore.map(u => u.id);
 
@@ -540,8 +553,8 @@ export function restoreBackup(backupData, options = {}) {
     `);
 
     const insertDeckCard = db.prepare(`
-      INSERT OR REPLACE INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, added_at, tags, color_category, notes, owned_quantity, proxy_quantity)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR REPLACE INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, added_at, tags, color_category, notes, owned_quantity, proxy_quantity, foil_quantity)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     // Backups from before per-deck ownership don't say which deck holds which copies
     const legacyDeckCards = deckCards.length > 0 && deckCards.every((dc) => dc.owned_quantity === undefined);
@@ -562,7 +575,8 @@ export function restoreBackup(backupData, options = {}) {
             deckCard.color_category ?? null,
             deckCard.notes ?? null,
             Number(deckCard.owned_quantity) || 0,
-            Number(deckCard.proxy_quantity) || 0
+            Number(deckCard.proxy_quantity) || 0,
+            Number(deckCard.foil_quantity) || 0
           );
           results.deck_cards++;
         } else {
@@ -643,6 +657,7 @@ export function restoreBackup(backupData, options = {}) {
     // Restore cube event records for decks that came back without their own
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
     results.deck_games = restoreGames(backupData.data, deckIdMap, versionIdMap, results.errors);
+    results.deck_sims = restoreSims(backupData.data, deckIdMap, versionIdMap, results.errors);
 
     // Feature switches, for the users this restore brought back (upserts, never deletes)
     results.user_features = restoreFeatures(backupData.data, restoredUserIds, results.errors);

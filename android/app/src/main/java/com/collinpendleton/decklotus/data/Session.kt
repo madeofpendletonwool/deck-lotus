@@ -23,11 +23,20 @@ data class ScannedCard(
     val scannedAt: Long,
     /** Chosen in the printing picker; background collector reads leave it alone. */
     val pickedByHand: Boolean = false,
+    /** Copies in hand: one scan is one copy, the stepper in the tray adds more. */
+    val count: Int = 1,
 ) {
     val imageUrl: String
         get() = "https://cards.scryfall.io/normal/${if (face == 1) "back" else "front"}/${scryfallId[0]}/${scryfallId[1]}/$scryfallId.jpg"
     val needsReview get() = !printingCertain || confidence == "LOW"
 }
+
+/** One entry per copy, the way uploads count them. */
+fun List<ScannedCard>.asCopies(): List<ScannedCard> = flatMap { c -> List(c.count) { c.copy(count = 1) } }
+
+/** The reverse of [asCopies]: copies from the same scan become one row with a count again. */
+fun List<ScannedCard>.asRows(): List<ScannedCard> =
+    groupBy { it.key }.values.map { copies -> copies.first().copy(count = copies.sumOf { it.count }) }
 
 /** Scans survive the app being killed; this is the only copy until inventory sync exists. */
 class SessionStore(private val file: File) {
@@ -52,7 +61,7 @@ class SessionStore(private val file: File) {
                 .sortedBy { it.first().cardName }
                 .joinToString("\n") { g ->
                     val c = g.first()
-                    "${g.size} ${c.cardName} (${c.setCode}) ${c.collectorNumber}${if (c.foil) " *F*" else ""}"
+                    "${g.sumOf { it.count }} ${c.cardName} (${c.setCode}) ${c.collectorNumber}${if (c.foil) " *F*" else ""}"
                 }
     }
 }

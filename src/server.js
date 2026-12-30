@@ -3,7 +3,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
-// import rateLimit from 'express-rate-limit'; // Removed - not needed for self-hosted app
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -48,14 +47,6 @@ const __dirname = dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Rate limiting - REMOVED for self-hosted app
-// const limiter = rateLimit({
-//   windowMs: 15 * 60 * 1000, // 15 minutes
-//   max: 100, // limit each IP to 100 requests per windowMs
-//   standardHeaders: true,
-//   legacyHeaders: false,
-// });
-
 // Middleware
 app.use(helmet({
   contentSecurityPolicy: false  // Disable CSP for self-hosted app to avoid localhost/IP issues
@@ -69,7 +60,6 @@ app.use((req, res, next) => {
   if (req.body === undefined) req.body = {};
   next();
 });
-// app.use(limiter); // Rate limiting - REMOVED for self-hosted app
 
 // Serve static files from client build (in production)
 // IMPORTANT: Must come before API routes to serve assets correctly
@@ -201,8 +191,8 @@ async function start() {
             );
             console.log(`✓ Admin user created: ${process.env.ADMIN_USERNAME}`);
             console.log(`   Email: ${process.env.ADMIN_EMAIL}`);
-            console.log(`   Password: ${process.env.ADMIN_PASSWORD}`);
-            console.log('\n⚠️  IMPORTANT: Change the admin password immediately after first login!');
+            console.log('   Password: the ADMIN_PASSWORD you set');
+            console.log('\n⚠️  IMPORTANT: Change the password in Settings after your first login.');
           }
         } else {
           // Auto-generate admin credentials
@@ -224,7 +214,7 @@ async function start() {
           console.log('╠════════════════════════════════════════════════════════════╣');
           console.log('║  ⚠️  SAVE THESE CREDENTIALS NOW!                           ║');
           console.log('║  They will not be shown again.                             ║');
-          console.log('║  Change the password after first login!                    ║');
+          console.log('║  Change the password in Settings after first login.        ║');
           console.log('╚════════════════════════════════════════════════════════════╝\n');
         }
       } else {

@@ -7,9 +7,36 @@ import { setupThemePicker } from './themePicker.js';
 import { openApiKeyDialog, renderApiKeyList } from './apiDocs.js';
 import { setupMcpSettings } from './mcpSettings.js';
 
+function setupPasswordForm() {
+  const form = document.getElementById('password-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { current, next, again } = Object.fromEntries(new FormData(form));
+    if (next !== again) {
+      showToast("The new passwords don't match", 'error');
+      return;
+    }
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      await api.changePassword(current, next);
+      form.reset();
+      showToast('Password changed. Other devices are signed out.', 'success');
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 export function setupSettings() {
   setupThemePicker();
   setupMcpSettings();
+  setupPasswordForm();
+  api.getAuthConfig()
+    .then(({ version }) => { document.getElementById('app-version').textContent = version ? `Deck Lotus ${version}` : ''; })
+    .catch(() => {});
 
   const generateApiKeyBtn = document.getElementById('generate-api-key-btn');
   const refreshDbBtn = document.getElementById('refresh-db-btn');

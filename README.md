@@ -467,7 +467,7 @@ Auto-generated credentials look like this:
 ╚════════════════════════════════════════════════════════════╝
 ```
 
-**Change the password immediately after first login.**
+**Change the password in Settings after your first login.**
 
 <br>
 
@@ -598,6 +598,7 @@ All endpoints require authentication via `Authorization: Bearer <token>` or `X-A
 |---|---|---|
 | `POST` | `/api/auth/register` | Register a new account |
 | `POST` | `/api/auth/login` | Login, returns JWT |
+| `PUT` | `/api/auth/me/password` | Change your password; signs out every other session |
 | `GET` | `/api/auth/me` | Current user profile |
 | `GET` | `/api/auth/stats` | User statistics |
 | `GET` | `/api/auth/api-keys` | List API keys |
@@ -839,7 +840,7 @@ Deck Lotus is unofficial Fan Content permitted under the Wizards of the Coast Fa
 
 ## 📄 License
 
-MIT
+[MIT](LICENSE)
 
 <br>
 

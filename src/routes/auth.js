@@ -1,5 +1,7 @@
 import express from 'express';
 import {
+  changePassword,
+  refreshSession,
   registerUser,
   loginUser,
   generateApiKey,
@@ -10,18 +12,43 @@ import {
   setUserTheme,
 } from '../services/authService.js';
 import { authenticate } from '../middleware/auth.js';
-import { verifyToken, generateTokens } from '../utils/jwt.js';
+import { slidingLimit } from '../utils/slidingLimit.js';
 import { isRegistrationEnabled } from '../services/settingsService.js';
 import db from '../db/connection.js';
+import { readFileSync } from 'fs';
+
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
 const router = express.Router();
+
+// Guessing passwords: the 10th wrong one for an account from an address starts a wait. Behind a reverse
+// proxy every address looks the same, which is why the account name is part of the key.
+const wrongPassword = slidingLimit({ max: 9, windowMs: 15 * 60 * 1000 });
+const blocked = new Map();
+const attemptKey = (req, name) => `${req.ip}|${String(name).trim().toLowerCase().slice(0, 100)}`;
+
+async function limitAttempts(key, check) {
+  if ((blocked.get(key) || 0) > Date.now()) {
+    throw Object.assign(new Error('Too many wrong passwords. Try again in 15 minutes.'), { statusCode: 429 });
+  }
+  blocked.delete(key);
+  try {
+    return await check();
+  } catch (error) {
+    if ([400, 401].includes(error.statusCode) && !wrongPassword(key)) {
+      if (blocked.size >= 5000) blocked.clear();
+      blocked.set(key, Date.now() + 15 * 60 * 1000);
+    }
+    throw error;
+  }
+}
 
 /**
  * GET /api/auth/config
  * Public auth-related config (used by the client to hide the Register option).
  */
 router.get('/config', (req, res) => {
-  res.json({ registrationEnabled: isRegistrationEnabled() });
+  res.json({ registrationEnabled: isRegistrationEnabled(), version });
 });
 
 /**
@@ -59,7 +86,7 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    const result = await loginUser(username, password);
+    const result = await limitAttempts(attemptKey(req, username), () => loginUser(username, password));
     res.json(result);
   } catch (error) {
     next(error);
@@ -78,18 +105,8 @@ router.post('/refresh', (req, res, next) => {
       return res.status(400).json({ error: 'Refresh token is required' });
     }
 
-    const decoded = verifyToken(refreshToken);
-
-    if (!decoded) {
-      return res.status(401).json({ error: 'Invalid refresh token' });
-    }
-
-    // Generate new tokens with isAdmin flag preserved
-    const tokens = generateTokens({
-      userId: decoded.userId,
-      username: decoded.username,
-      isAdmin: decoded.isAdmin || false
-    });
+    const tokens = refreshSession(refreshToken);
+    if (!tokens) return res.status(401).json({ error: 'Invalid refresh token' });
     res.json(tokens);
   } catch (error) {
     next(error);
@@ -109,6 +126,22 @@ router.get('/me', authenticate, (req, res, next) => {
     }
 
     res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * PUT /api/auth/me/password  { currentPassword, newPassword }
+ * Change your own password. Signs out every other session and returns new tokens for this one.
+ */
+router.put('/me/password', authenticate, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Your current password and a new one are required' });
+    }
+    res.json(await limitAttempts(attemptKey(req, req.user.username), () => changePassword(req.user.id, currentPassword, newPassword)));
   } catch (error) {
     next(error);
   }

@@ -4,8 +4,9 @@
  * people entering results don't undo each other. Both run the code here.
  *
  * op:    { id, type, ...fields }  The id makes a resend harmless (tournamentService.js).
- * actor: { role: 'owner' } or { role: 'player', player: <player id> }. The server works out who is
- *        acting; `roles` below says what each role may do. A new role is added to those lists.
+ * actor: { role: 'owner' | 'co' | 'judge' } or { role: 'player', player: <player id> }. The server works
+ *        out who is acting; `roles` below says what each role may do. A new role is added to those lists.
+ *        'co' is a co-organizer. A judge runs the rounds, but doesn't decide what the tournament is.
  *
  * An operation that no longer makes sense throws an Error with a message for people. Operations say
  * what they were based on (the round, the opponent, the score on screen), because they can arrive
@@ -17,7 +18,9 @@ import {
   startTimer, undoRound,
 } from './tournament.js';
 
-const HOST = ['owner'];
+/** Who organizes the tournament, and who may run its rounds. */
+export const HOST = ['owner', 'co'];
+const STAFF = [...HOST, 'judge'];
 const PLAYER = ['player'];
 
 /** Repeatable random numbers, so the same seed and standings give the same pairings everywhere. */
@@ -103,7 +106,7 @@ export const OPS = {
    * `losses`: false when the rounds they missed don't count against them.
    */
   add: {
-    roles: HOST,
+    roles: STAFF,
     apply(t, { players: added, losses = true, bye }) {
       const setup = t.phase === 'setup';
       if (t.phase === 'done') throw new Error('The tournament is finished. Reopen it to add someone');
@@ -121,12 +124,13 @@ export const OPS = {
       return bye && !setup && players.length > t.players.length ? playTheBye(next, players[t.players.length], bye) : next;
     },
   },
-  /** { player }: before play, or someone added late who hasn't been in a match. */
+  /** { player }: before play (not for a judge), or someone added late who hasn't been in a match. */
   remove: {
-    roles: HOST,
-    apply(t, { player }) {
+    roles: STAFF,
+    apply(t, { player }, { role }) {
       const found = t.players.find((p) => p.id === Number(player));
       if (!found) return t;
+      if (role === 'judge' && !found.late) throw new Error('Only the organizer can remove a player who was there from the start');
       if (!found.late || t.playoff || t.matches.some((m) => [m.seat_a, m.seat_b].includes(found.id))) inSetup(t);
       return { ...t, players: t.players.filter((p) => p.id !== Number(player)) };
     },
@@ -167,7 +171,7 @@ export const OPS = {
    * whole bracket, with `seeds` instead of `pairs`: its other matches appear by themselves.
    */
   round: {
-    roles: HOST,
+    roles: STAFF,
     apply(t, { round, seed, extra, pairs, seeds }) {
       const { current, total } = progress(t);
       if (t.phase === 'done') throw new Error('The tournament is finished');
@@ -188,7 +192,7 @@ export const OPS = {
    * in a bracket. `seeds` are the ones already announced, or picked by the organizer to break a tie.
    */
   playoff: {
-    roles: HOST,
+    roles: STAFF,
     apply(t, { round, size, untimed, seeds }) {
       if (t.playoff && JSON.stringify(seeds) === JSON.stringify(t.playoff.seeds)) return t;
       if (t.playoff) throw new Error('The playoff was already started');
@@ -206,7 +210,7 @@ export const OPS = {
   },
   /** { round: the one to take back }. The bracket's first round takes back the whole bracket. */
   undo: {
-    roles: HOST,
+    roles: STAFF,
     apply(t, { round }) {
       if (t.phase === 'playing' && t.playoff && Number(round) === t.playoff.from) return undoRound(t);
       if (t.playoff && t.format !== 'single') throw new Error('The playoff has started since');
@@ -237,7 +241,7 @@ export const OPS = {
    * have seen is kept beside theirs, and the match is flagged. A bracket match can't end in a draw.
    */
   result: {
-    roles: HOST,
+    roles: STAFF,
     apply(t, { round, a, b, score, was, saw }) {
       if (t.phase !== 'playing') throw new Error('The tournament is not being played');
       const m = matchOf(t, round, a, b);
@@ -287,12 +291,12 @@ export const OPS = {
   },
   /** { player, dropped } */
   drop: {
-    roles: HOST,
+    roles: STAFF,
     apply: (t, { player, dropped }) => withPlayer(t, player, { dropped: !!dropped }),
   },
   /** { action: 'start' | 'pause' | 'reset' | 'adjust', ms, round, at: when it was tapped, server time } */
   clock: {
-    roles: HOST,
+    roles: STAFF,
     apply(t, op, actor, now) {
       const next = setClock(t, op, now);
       return inBracket(t) ? { ...next, timer: { ...next.timer, round: progress(t).current } } : next;
@@ -330,7 +334,7 @@ function keepLaterResults(before, after, op, actor) {
 
 /** The tournament after `op`, or an Error saying why not. An error with `redo` goes away with op.redo. */
 export function applyOp(t, op, actor, now = Date.now()) {
-  if (!mayDo(actor, op?.type)) throw new Error("You can't do that in this tournament");
+  if (!mayDo(actor, op?.type)) throw new Error(actor?.role === 'judge' ? "Judges can't do that. Ask the organizer" : "You can't do that in this tournament");
   const next = cleanTournament(OPS[op.type].apply(t, op, actor, now));
   keepLaterResults(t, next, op, actor);
   // Each round of the bracket starts with a fresh clock

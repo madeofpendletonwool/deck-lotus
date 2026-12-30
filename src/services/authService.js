@@ -5,6 +5,7 @@ import db from '../db/connection.js';
 import { generateTokens, verifyToken } from '../utils/jwt.js';
 import { isValidEmail, isValidUsername, passwordProblem, sanitizeInput } from '../utils/validators.js';
 import { isDatabaseLocked } from './syncService.js';
+import { keepHistory } from './tournamentHistoryService.js';
 
 const SALT_ROUNDS = 10;
 
@@ -285,8 +286,11 @@ export function updateUser(userId, updates) {
  * Delete user (admin only)
  */
 export function deleteUser(userId) {
-  const result = db.run('DELETE FROM users WHERE id = ?', [userId]);
-  return result.changes > 0;
+  return db.transaction(() => {
+    // Their tournaments go with them. Others who played keep their own matches
+    keepHistory(db.all('SELECT id FROM tournaments WHERE user_id = ?', [userId]).map((t) => t.id));
+    return db.run('DELETE FROM users WHERE id = ?', [userId]).changes > 0;
+  });
 }
 
 /**

@@ -7,18 +7,18 @@
  */
 import api from './api.js';
 import { cleanTournament, newTournament } from '../../../shared/tournament.js';
-import { applyOp } from '../../../shared/tournamentOps.js';
+import { applyOp, mayDo } from '../../../shared/tournamentOps.js';
 
 const RETRY_MS = 5000;
 const TIMEOUT_MS = 12000; // a venue's wifi can swallow a request without ever failing it
 const BATCH = 100;
-const ME = { role: 'owner' };
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 const page = randomId(); // two tabs keep their unsent work apart
 /**
  * { user, id (null: not on the server yet), ref, rev, base: the server's version, queue: [op],
  *   data: base with the queue applied, create: store it even without changes, shared, reporting,
+ *   role: 'owner' | 'co' | 'judge', who this account is in it,
  *   problems: [text], legacy: { data, writer } from a page that saved whole tournaments }
  */
 let open = null;
@@ -30,11 +30,17 @@ let onChange = () => {};
 
 export const current = () => open;
 export const isWaiting = () => waiting;
+/** Work saved by a page from before helpers has no role: it was the owner's. */
+const actorOf = (doc) => ({ role: doc.role || 'owner' });
+/** Who this account is in the open tournament, and whether that lets it do an operation of this type. */
+export const role = () => actorOf(open).role;
+export const can = (type) => mayDo(actorOf(open), type);
 /** The time on the server, which the round clock runs on. */
 export const now = () => Date.now() + skew;
 /**
  * `fn(reason, text)` runs when the open tournament changes other than by act():
- * 'saved' | 'waiting' | 'gone' | 'remote', and 'hint' with something worth a passing mention.
+ * 'saved' | 'waiting' | 'gone' | 'remote', 'role' when this account became something else in it, and
+ * 'hint' with something worth a passing mention.
  */
 export function subscribe(fn) { onChange = fn; }
 
@@ -116,21 +122,59 @@ async function sendOthers(rest) {
         onChange('remote');
       }
     } catch (error) {
-      if (error.status === 404) localStorage.removeItem(key);
+      if (error.status !== 404) continue;
+      localStorage.removeItem(key);
+      if (lose(doc)) onChange('remote');
     }
   }
 }
+
+/**
+ * The server says the tournament isn't there, for this account: it was deleted, or its owner removed
+ * this helper. What was still waiting can't be sent any more, so say so, until it has been read.
+ */
+function lose(doc) {
+  const { name } = doc.data;
+  if (doc.queue.length || actorOf(doc).role !== 'owner') {
+    keepLosses([...losses(), {
+      title: `You can't open ${name || 'the tournament'} any more`,
+      why: actorOf(doc).role === 'owner' ? 'It was deleted on another device.' : 'Its owner deleted it, or removed you as a helper.',
+      changes: doc.queue.map((op) => describe(op, doc.data)),
+    }]);
+  }
+  Object.assign(doc, { queue: [], create: false, legacy: null, problems: [] });
+  keepLocal(doc);
+  return losses().length > 0;
+}
+const lossesKey = () => `tournament-lost:${userId()}`;
+/** [{ title, why, changes: [text] }] */
+export function losses() {
+  try {
+    return JSON.parse(localStorage.getItem(lossesKey())) || [];
+  } catch {
+    return [];
+  }
+}
+function keepLosses(list) {
+  try {
+    if (list.length) localStorage.setItem(lossesKey(), JSON.stringify(list.slice(-5)));
+    else localStorage.removeItem(lossesKey());
+  } catch {
+    // Storage is off
+  }
+}
+export const dismissLosses = () => keepLosses([]);
 
 // ---- Opening --------------------------------------------------------------------------------
 
 const blank = (fields) => ({ id: null, rev: 0, ref: null, queue: [], problems: [], data: fields.base, ...fields });
 
 function take(doc, row) {
-  Object.assign(doc, { id: row.id, rev: row.rev, base: cleanTournament(row.data), shared: row.shared, reporting: row.reporting });
+  Object.assign(doc, { id: row.id, rev: row.rev, base: cleanTournament(row.data), shared: row.shared, reporting: row.reporting, role: row.role });
   doc.data = doc.base;
   for (const op of doc.queue) {
     try {
-      doc.data = applyOp(doc.data, op, ME, now());
+      doc.data = applyOp(doc.data, op, actorOf(doc), now());
     } catch {
       // Overtaken by someone else's change. The server says so when it gets there
     }
@@ -179,7 +223,7 @@ export function act(op) {
   const full = { ...op, id: randomId() };
   if (op.type === 'round') [full.seed] = crypto.getRandomValues(new Uint32Array(1));
   if (op.type === 'clock') full.at = now();
-  open.data = applyOp(open.data, full, ME, now());
+  open.data = applyOp(open.data, full, actorOf(open), now());
   open.queue.push(full);
   if (waiting || !navigator.onLine) announce(open);
   keepLocal();
@@ -194,7 +238,7 @@ function announce(doc) {
   let t = doc.base;
   for (const op of doc.queue) {
     try {
-      t = applyOp(t, op, ME, now());
+      t = applyOp(t, op, actorOf(doc), now());
       if (['round', 'playoff'].includes(op.type) && t.playoff) op.seeds ||= t.playoff.seeds;
       else if (op.type === 'round') op.pairs ||= t.matches.filter((m) => m.round === op.round).map((m) => [m.seat_a, m.seat_b]);
     } catch {
@@ -268,17 +312,19 @@ export function save() {
 }
 
 async function send(doc) {
+  const was = doc.role;
   const shown = JSON.stringify([doc.data, doc.problems]);
   try {
     await push(doc);
     waiting = false;
     keepLocal(doc);
-    if (doc === open) onChange(JSON.stringify([doc.data, doc.problems]) === shown ? 'saved' : 'remote');
+    if (doc !== open) return;
+    if (was && doc.role !== was) onChange('role');
+    onChange(JSON.stringify([doc.data, doc.problems]) === shown ? 'saved' : 'remote');
   } catch (error) {
     keepLocal(doc);
     if (error.status === 404) {
-      Object.assign(doc, { queue: [], create: false, legacy: null, problems: [] });
-      keepLocal(doc);
+      lose(doc);
       if (doc === open) open = null;
       onChange('gone');
     } else {
@@ -299,34 +345,68 @@ export async function pull() {
   const row = await request(`/${doc.id}`).catch((error) => (error.status === 404 ? 'gone' : null));
   if (open !== doc || saving || unsent(doc) || doc.rev !== rev || !row) return;
   if (row === 'gone') {
+    lose(doc);
     open = null;
     onChange('gone');
-  } else if (row.rev !== rev || row.shared !== doc.shared || row.reporting !== doc.reporting) {
+  } else if (row.rev !== rev || row.shared !== doc.shared || row.reporting !== doc.reporting || row.role !== doc.role) {
+    const was = doc.role;
     take(doc, row);
+    if (row.role !== was) onChange('role');
     onChange('remote');
   }
 }
 
 export async function remove(id) {
   await request(`/${id}`, 'DELETE');
-  if (open?.id === id) {
-    clearTimeout(timer);
-    Object.assign(open, { queue: [], create: false, legacy: null, problems: [] });
-    keepLocal();
-    open = null;
-  }
+  forget(id);
 }
 
-// ---- The public page ------------------------------------------------------------------------
+/** Close the open tournament if it's this one, without keeping anything. */
+function forget(id) {
+  if (open?.id !== id) return;
+  clearTimeout(timer);
+  Object.assign(open, { queue: [], create: false, legacy: null, problems: [] });
+  keepLocal();
+  open = null;
+}
 
-/** { token, reporting, picked }. `path` and `method` as in src/routes/tournaments.js. */
-export async function share(method = 'GET', body = undefined, path = '') {
+/** Stop helping with the open tournament, once what was entered here has been sent. */
+export async function leave() {
+  const { id } = open;
+  if (unsent(open)) await save();
+  if (open && unsent(open)) throw new Error('Some changes are still waiting to be sent. Try again when you have a connection');
+  await request(`/${id}/people/me`, 'DELETE');
+  forget(id);
+}
+
+// ---- Around the tournament ------------------------------------------------------------------
+
+/** A request about the open tournament, which has to be on the server for it. */
+async function about(path, method, body) {
   if (!open.id) {
     open.create = true;
     await save();
   }
   if (!open?.id) throw new Error('No connection. Try again in a moment');
-  const state = await request(`/${open.id}/share${path}`, method, body);
+  return request(`/${open.id}${path}`, method, body);
+}
+
+/** The public page: { token, reporting, picked }. `path` and `method` as in src/routes/tournaments.js. */
+export async function share(method = 'GET', body = undefined, path = '') {
+  const state = await about(`/share${path}`, method, body);
   Object.assign(open, { shared: !!state.token, reporting: state.reporting });
   return state;
 }
+/** Helpers and players' accounts: { helpers, players }. */
+export const people = (method = 'GET', body = undefined, path = '') => about(`/people${path}`, method, body);
+/** Who changed what: { lines, more }, from before line `before` on. */
+export const activity = (before = null) => about(`/activity${before ? `?before=${before}` : ''}`);
+
+/** What this account was asked: to help with a tournament, or whether a player is them. */
+export const invitations = () => request('/invitations');
+export const answer = (id, accept) => request(`/invitations/${id}`, 'POST', { accept });
+
+/** This account's own matches: { record, tournaments }. */
+export const matches = () => request('/matches');
+export const setPlayedDeck = (key, deckId) => request(`/matches/${key}/deck`, 'PUT', { deckId });
+export const forgetMatches = (key) => request(`/matches/${key}`, 'DELETE');

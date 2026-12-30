@@ -15,6 +15,7 @@ import { snapshotFeeds, reinstateFeeds } from './phaseFeedService.js';
 import { snapshotPlayTokens, reinstatePlayTokens } from './phasePlayService.js';
 import { simsForBackup, restoreSims } from './simService.js';
 import { tournamentsForBackup, restoreTournaments } from './tournamentService.js';
+import { historyForBackup, restoreHistory } from './tournamentHistoryService.js';
 import crypto from 'crypto';
 import { MAX_DECKS, MAX_LIST_LINES, cleanDeckSettings } from '../utils/limits.js';
 import fs from 'fs';
@@ -181,7 +182,9 @@ export function createBackup(userId = null) {
   // Finished deck simulations
   Object.assign(backup.data, simsForBackup(deckIds));
   // Standalone tournaments
-  backup.data.tournaments = tournamentsForBackup(userIds);
+  backup.data.tournaments = tournamentsForBackup(userIds, { whole: !userId });
+  // Matches played in tournaments that are gone, or, for one person, that are somebody else's
+  backup.data.tournament_history = historyForBackup(userIds, { whole: !userId });
   // Per-user feature switches (deck intelligence)
   Object.assign(backup.data, featuresForBackup(userIds));
   // Commander brackets picked by hand (the estimates are a cache, worked out again)
@@ -735,7 +738,8 @@ export function restoreBackup(backupData, options = {}) {
     results.deck_games = restoreGames(backupData.data, deckIdMap, versionIdMap, results.errors);
     results.deck_sims = restoreSims(backupData.data, deckIdMap, versionIdMap, results.errors);
 
-    results.tournaments = restoreTournaments(backupData.data.tournaments, { userId, restoredUserIds }, results.errors);
+    results.tournaments = restoreTournaments(backupData.data.tournaments, { userId, restoredUserIds, deckIdMap }, results.errors);
+    results.tournament_history = restoreHistory(backupData.data.tournament_history, { userId, restoredUserIds, deckIdMap }, results.errors);
 
     // Feature switches, for the users this restore brought back (upserts, never deletes)
     results.user_features = restoreFeatures(backupData.data, restoredUserIds, results.errors);

@@ -4,6 +4,7 @@
  */
 import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
+import { openDialogs } from './tournamentDialogs.js';
 import { confirmDialog, copyText, showToast } from '../utils/ui.js';
 
 const urlOf = (token) => `${window.location.origin}/t/${token}`;
@@ -101,9 +102,11 @@ export async function openShare({ onChange }) {
   }, 4000);
   const close = () => {
     clearInterval(watch);
+    openDialogs.delete(close);
     document.removeEventListener('keydown', onKey);
     overlay.remove();
   };
+  openDialogs.add(close);
   const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.confirm-dialog')) close(); };
   document.addEventListener('keydown', onKey);
   overlay.addEventListener('click', async (e) => {

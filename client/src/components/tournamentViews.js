@@ -140,10 +140,13 @@ export function idleDrawing(root) {
   return (draw) => { if (down) later = draw; else draw(); };
 }
 
-/** Replace what's inside `root`, keeping the keyboard focus on the same button. */
+/** Replace what's inside `root`, keeping the keyboard focus on the same button and an open menu open. */
 export function redraw(root, html) {
   const at = document.activeElement;
   const key = root.contains(at) && at.matches('button') ? JSON.stringify(at.dataset) : null;
+  const menus = () => [...root.querySelectorAll('details')].map((d) => [d.parentElement.className, d]);
+  const open = menus().filter(([, d]) => d.open).map(([where]) => where);
   root.innerHTML = html;
+  for (const [where, d] of menus()) if (open.includes(where)) d.open = true;
   if (key) [...root.querySelectorAll('button')].find((b) => JSON.stringify(b.dataset) === key)?.focus({ preventScroll: true });
 }

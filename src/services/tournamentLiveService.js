@@ -74,7 +74,8 @@ function pageOf(row) {
   const { current, total } = progress(t);
   const page = {
     v, name: t.name, phase: t.phase, round: current, rounds: total, timerMinutes: t.timerMinutes, timer: t.timer, topCut: t.topCut,
-    players: t.players.map(({ id, name, dropped }) => ({ id, name, dropped })),
+    format: t.format, untimed: t.untimed, playoff: t.playoff,
+    players: t.players.map(({ id, name, dropped, late }) => ({ id, name, dropped, late })),
     matches: t.matches.map(({ round, table, seat_a, seat_b, wins_a, wins_b, draws, reported, by, other }) => (
       { round, table, seat_a, seat_b, wins_a, wins_b, draws, reported, by, other })),
     reporting: !!row.reporting,

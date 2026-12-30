@@ -93,3 +93,17 @@ test('a whole save from an older page still works, keeps reports, and can’t un
   assert.equal(saved.data.name, 'Renamed');
   assert.deepEqual(saved.data.matches[0].other, { score: [2, 0, 0], by: 'staff' });
 });
+
+test('a page from before brackets keeps late players, and can’t save over a bracket', () => {
+  const made = svc.createTournament(1, { data: newTournament({ players: ['A', 'B', 'C', 'D'] }), ref: 'older' });
+  const old = ({ format, untimed, playoff, ...data }) => ({ ...data, players: data.players.map(({ late, ...p }) => p) });
+  let now = svc.changeTournament(1, made.id, { ops: [{ type: 'round', round: 1 }, { type: 'add', players: [{ id: 9, name: 'E' }], losses: false }] });
+  now = svc.saveTournament(1, made.id, { data: old(now.data), rev: now.rev, writer: 'old-page' });
+  assert.deepEqual(now.data.players.at(-1).late, { from: 2, losses: false });
+  now = svc.changeTournament(1, made.id, { ops: [
+    ...now.data.matches.map((m) => ({ type: 'result', round: 1, a: m.seat_a, b: m.seat_b, score: [2, 0, 0] })), { type: 'playoff', round: 1, size: 4 },
+  ] });
+  assert.equal(now.data.playoff.seeds.length, 4);
+  assert.throws(() => svc.saveTournament(1, made.id, { data: old(now.data), rev: now.rev, writer: 'old-page' }), { statusCode: 409 });
+  assert.deepEqual(svc.saveTournament(1, made.id, { data: now.data, rev: now.rev, writer: 'new-page' }).data, now.data);
+});

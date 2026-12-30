@@ -6,14 +6,20 @@
  * It asks the server every few seconds, and at once when the phone wakes up.
  */
 import { esc } from './utils/escape.js';
-import { idleDrawing, redraw, seatingHtml, showClock, standingsHtml } from './components/tournamentViews.js';
-import { RESULTS, SHORT_RESULTS, sameScore, scoreOf, table } from '../../shared/tournament.js';
+import {
+  bracketHtml, championHtml, idleDrawing, placeText, placesHtml, redraw, seatingHtml, showClock, standingsHtml,
+} from './components/tournamentViews.js';
+import { bracketOf } from '../../shared/bracket.js';
+import {
+  RESULTS, SHORT_RESULTS, inBracket, matchName, placesOf, roundName, sameScore, scoreOf, table, untimedOf, winnerOf,
+} from '../../shared/tournament.js';
 import './styles/tournament.css';
 
 const POLL_MS = 4000;
 const SLOW_POLL_MS = 20000; // once it's over
 const TIMEOUT_MS = 8000;
-const TABS = [['me', 'You'], ['round', 'Pairings'], ['standings', 'Standings'], ['seating', 'Seating']];
+const tabsOf = (t) => [['me', 'You'], ['round', t.playoff || t.format === 'single' ? 'Bracket' : 'Pairings'],
+  ['standings', t.format === 'single' ? 'Players' : 'Standings'], ['seating', 'Seating']];
 
 const token = window.location.pathname.split('/')[2] || '';
 const root = document.getElementById('live');
@@ -52,7 +58,15 @@ function keep(changes) {
 
 const now = () => Date.now() + skew;
 const nameOf = (id) => live.players.find((p) => p.id === id)?.name ?? '';
-const myMatch = () => live.matches.find((m) => m.round === live.round && [m.seat_a, m.seat_b].includes(me.player));
+const plays = (m) => [m.seat_a, m.seat_b].includes(me.player);
+/** This round's match. In the bracket, the furthest one this player got to. */
+const myMatch = () => (live.playoff ? live.matches.filter((m) => inBracket(live, m.round) && plays(m)).at(-1)
+  : live.matches.find((m) => m.round === live.round && plays(m)));
+/** What this phone is waiting for: it changes when there's somebody new to play. */
+const myTurn = () => {
+  const m = live.playoff && myMatch();
+  return m ? `${m.round}:${m.seat_a}:${m.seat_b}` : live.round;
+};
 const mySide = (m) => (m.seat_a === me.player ? 'a' : 'b');
 /** A match's score with this player's wins first, or the other way around. */
 const turn = (m, s) => (s && mySide(m) === 'b' ? [s[1], s[0], s[2]] : s);
@@ -103,18 +117,18 @@ async function send(path = '', method = 'GET', body = undefined) {
 /** Take in what the server sent, and draw it if anything changed. */
 function hear(data) {
   if (data.same) return;
-  const before = live;
+  const before = live && { turn: myTurn(), round: live.round };
   live = data;
   if (me.player != null && !live.players.some((p) => p.id === me.player)) keep({ player: null, claimed: false, pending: null });
   if (live.reporting && me.claimed && live.you !== me.player) {
     message = `The organizer freed the name ${nameOf(me.player)}. Pick yours.`;
     keep({ player: null, claimed: false, pending: null });
   }
-  if (before && before.round !== live.round) {
+  if (before && before.turn !== myTurn()) {
     shownRound = null;
     changing = false;
     message = '';
-    if (live.round > before.round) navigator.vibrate?.(200);
+    if (live.round >= before.round) navigator.vibrate?.(200);
   }
 }
 
@@ -192,14 +206,17 @@ function render() {
     return;
   }
   document.title = live.name || 'Tournament';
-  const state = live.phase === 'setup' ? 'Not started yet' : live.phase === 'done' ? 'Finished' : `Round ${live.round} of ${live.rounds}`;
-  const panel = { me: meHtml, round: roundHtml, standings: () => (live.phase === 'setup' ? later('Standings start with round 1.') : standingsHtml(live, { me: me.player })), seating: () => (live.players.length ? seatingHtml(live, { me: me.player }) : later('No players yet.')) }[tab]();
+  const state = live.phase === 'setup' ? 'Not started yet' : live.phase === 'done' ? 'Finished' : live.playoff ? roundName(live, live.round) : `Round ${live.round} of ${live.rounds}`;
+  const clock = live.phase === 'playing' && !(live.playoff && (untimedOf(live) || winnerOf(live) != null));
+  const standings = () => (live.phase === 'setup' ? later('Standings start with round 1.')
+    : live.format === 'single' ? placesHtml(live, { me: me.player }) : standingsHtml(live, { me: me.player }));
+  const panel = { me: meHtml, round: roundHtml, standings, seating: () => (live.players.length ? seatingHtml(live, { me: me.player }) : later('No players yet.')) }[tab]();
   redraw(root, `<header class="lv-head">
       <div><h1>${esc(live.name || 'Tournament')}</h1><p>${state}</p></div>
-      ${live.phase === 'playing' ? `<div class="lv-clock"><span class="tn-time" role="timer"></span><small>${live.timer.endsAt != null ? 'left in the round' : 'clock stopped'}</small></div>` : ''}
+      ${clock ? `<div class="lv-clock"><span class="tn-time" role="timer"></span><small>${live.timer.endsAt != null ? 'left in the round' : 'clock stopped'}</small></div>` : ''}
     </header>
     ${problem === 'offline' ? `<p class="lv-offline" role="status">No connection. This is from ${new Date(lastHeard).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` : ''}
-    <div class="tn-tabs" role="tablist">${TABS.map(([id, label]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${tab === id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</div>
+    <div class="tn-tabs" role="tablist">${tabsOf(live).map(([id, label]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${tab === id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</div>
     <div role="tabpanel">${panel}</div>`);
   tick();
 }
@@ -229,18 +246,50 @@ function pickerHtml() {
 function mineHtml() {
   const seat = live.players.findIndex((p) => p.id === me.player);
   const row = live.phase === 'setup' ? null : table(live).find((r) => r.id === me.player);
-  if (live.phase === 'setup') return `<h2>You're in seat ${seat + 1}</h2><p>Round 1 hasn't started. Your table shows up here when it does.</p>`;
+  if (live.phase === 'setup') return `<h2>You're in seat ${seat + 1}</h2><p>${live.format === 'single' ? "The bracket hasn't" : "Round 1 hasn't"} started. Your table shows up here when it does.</p>`;
+  if (live.playoff) return bracketMineHtml(seat);
   if (live.phase === 'done') {
     return `<h2>You finished ${ordinal(row.rank)} of ${live.players.length}</h2><p>${row.points} points, ${row.wins}-${row.losses}-${row.draws}. ${row.rank === 1 ? 'Congratulations!' : `${esc(table(live)[0].player)} won.`}</p>`;
   }
   const m = myMatch();
+  if (!m && live.players[seat].late?.from > live.round) return `<h2>You join in round ${live.players[seat].late.from}</h2><p>Your table shows up here when it starts.</p>`;
   if (!m) return live.players[seat].dropped ? "<h2>You've dropped out</h2><p>You won't be paired again. If that's wrong, tell the organizer.</p>" : "<h2>You're not paired this round</h2><p>If that's wrong, tell the organizer.</p>";
   if (m.seat_b == null) return '<h2>You have a bye this round</h2><p>It counts as a 2-0 win. The next round shows up here.</p>';
   const opponent = mySide(m) === 'a' ? m.seat_b : m.seat_a;
   return `<p class="lv-table">Table <strong>${m.table}</strong></p><h2>You're playing ${esc(nameOf(opponent))}</h2>${resultHtml(m, nameOf(opponent))}`;
 }
 
-const ordinal = (n) => `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
+/** Where this player stands in the bracket: playing, waiting for an opponent, out, or the winner. */
+function bracketMineHtml(seat) {
+  const place = placesOf(live).find((p) => p.id === me.player);
+  const champion = winnerOf(live);
+  const won = champion != null ? ` ${esc(nameOf(champion))} won.` : '';
+  const m = myMatch();
+  if (!m) {
+    return live.phase === 'done' || live.players[seat].dropped ? `<h2>You finished ${placeText(place)}</h2><p>Of ${live.players.length} players.${won}</p>`
+      : `<h2>You finished ${placeText(place)}</h2><p>The top ${live.playoff.seeds.length} play on. Follow them in the bracket.${won}</p>`;
+  }
+  const rounds = bracketOf(live);
+  const at = m.round - live.playoff.from;
+  const spot = rounds[at].findIndex((s) => s.match && s.a === m.seat_a);
+  const slot = rounds[at][spot];
+  const rival = mySide(m) === 'a' ? m.seat_b : m.seat_a;
+  const result = m.seat_b == null || slot.walkover ? '' : resultHtml(m, nameOf(rival));
+  if (slot.winner == null) return `<p class="lv-table">${matchName(live, m.round)}, table <strong>${m.table}</strong></p><h2>You're playing ${esc(nameOf(rival))}</h2>${result}`;
+  if (slot.winner !== me.player) {
+    const why = live.players[seat].dropped ? "You've dropped out." : `${esc(nameOf(rival))} goes through.`;
+    return `<h2>You finished ${placeText(place)}</h2><p>${champion != null ? won : why}</p>${result}`;
+  }
+  if (at === rounds.length - 1) return `<h2>You won the tournament</h2><p>Congratulations!</p>${result}`;
+  // Through, and the next opponent isn't known yet
+  const next = rounds[at + 1][Math.floor(spot / 2)];
+  const other = rounds[at][spot ^ 1];
+  const names = [other.a, other.b].filter((id) => id != null).map((id) => esc(nameOf(id)));
+  return `<h2>${m.seat_b == null ? 'You start in' : "You're through to"} the ${roundName(live, next.round).toLowerCase()}</h2>
+    <p>${slot.walkover ? `${esc(nameOf(rival))} dropped out. ` : ''}You play the winner at table ${other.table}${names.length === 2 ? `: ${names.join(' or ')}` : ''}.</p>${result}`;
+}
+
+const ordinal = (n) => placeText({ from: n, to: n });
 /** A score with this player's wins first, in words. */
 const words = (s) => `${s[0] > s[1] ? 'you won' : s[0] < s[1] ? 'you lost' : 'a draw,'} ${s[0]}-${s[1]}`;
 
@@ -250,7 +299,7 @@ function resultHtml(m, rival) {
   const score = turn(m, scoreOf(m));
   const side = mySide(m);
   if (me.pending) return `<div class="lv-result"><p><strong>Sending: ${words(me.pending.score)}…</strong></p><p class="muted">Keep this page open. It goes through as soon as there's a connection.</p></div>`;
-  if (!live.reporting) return score ? `<div class="lv-result"><p><strong>Result: ${words(score)}</strong></p></div>` : '<p class="muted">Tell the organizer your result when you finish.</p>';
+  if (!live.reporting || live.phase === 'done') return score ? `<div class="lv-result"><p><strong>Result: ${words(score)}</strong></p></div>` : '<p class="muted">Tell the organizer your result when you finish.</p>';
   if (!me.claimed) {
     return `<div class="lv-result">${score ? `<p><strong>Result: ${words(score)}</strong></p>` : ''}<p class="muted">Another phone already picked ${esc(nameOf(me.player))}, so this one can't report results. If that's you, ask the organizer to free the name.</p>
       <button type="button" class="btn btn-secondary" data-act="claim">Try again</button></div>`;
@@ -275,27 +324,30 @@ function resultHtml(m, rival) {
 
 function scoresHtml(mine, again) {
   const button = (s, label) => `<button type="button" class="btn btn-secondary ${sameScore(mine, s) ? 'active' : ''}" data-act="score" data-score="${s.join(',')}">${label}</button>`;
+  const list = (scores) => scores.filter((s) => !live.playoff || s[0] !== s[1]).map((s) => button(s, label(s))).join('');
   const label = (s) => (s[0] > s[1] ? `I won ${s[0]}-${s[1]}` : s[0] < s[1] ? `I lost ${s[0]}-${s[1]}` : `Draw ${s[0]}-${s[1]}`);
   return `<div class="lv-report"><h3>${again ? 'What was the score?' : 'When you finish, tap the score'}</h3>
-    <div class="lv-scores">${RESULTS.map((s) => button(s, label(s))).join('')}</div>
-    <h3>Ran out of time?</h3><div class="lv-scores short">${SHORT_RESULTS.map((s) => button(s, label(s))).join('')}</div>
+    <div class="lv-scores ${live.playoff ? 'even' : ''}">${list(RESULTS)}</div>
+    <h3>${live.playoff && untimedOf(live) ? 'Cut short?' : 'Ran out of time?'}</h3><div class="lv-scores short ${live.playoff ? 'even' : ''}">${list(SHORT_RESULTS)}</div>
     ${again ? '<button type="button" class="btn btn-ghost" data-act="keep">Cancel</button>' : ''}</div>`;
 }
 
 function historyHtml() {
-  const rows = live.matches.filter((m) => [m.seat_a, m.seat_b].includes(me.player) && (m.round < live.round || live.phase === 'done')).map((m) => {
+  const shown = live.playoff ? myMatch() : live.phase === 'done' ? null : { round: live.round };
+  const rows = live.matches.filter((m) => plays(m) && m.round !== shown?.round).map((m) => {
     const score = turn(m, scoreOf(m));
     const text = m.seat_b == null ? 'Bye' : `${esc(nameOf(mySide(m) === 'a' ? m.seat_b : m.seat_a))}`;
-    return `<li><span>Round ${m.round}</span><strong>${text}</strong><span>${m.other ? 'being settled' : !score ? 'no result' : `${score[0] > score[1] ? 'won' : score[0] < score[1] ? 'lost' : 'drew'} ${score[0]}-${score[1]}`}</span></li>`;
+    return `<li><span>${matchName(live, m.round)}</span><strong>${text}</strong><span>${m.seat_b == null && inBracket(live, m.round) ? 'went through' : m.other ? 'being settled' : !score ? 'no result' : `${score[0] > score[1] ? 'won' : score[0] < score[1] ? 'lost' : 'drew'} ${score[0]}-${score[1]}`}</span></li>`;
   });
   if (!rows.length) return '';
   const r = table(live).find((x) => x.id === me.player);
-  return `<section class="lv-history"><h3>Your matches${live.phase === 'done' ? '' : ` <span class="muted">${r.points} points, ${r.wins}-${r.losses}-${r.draws}, ${ordinal(r.rank)}</span>`}</h3><ul>${rows.join('')}</ul></section>`;
+  return `<section class="lv-history"><h3>Your ${live.playoff ? 'other ' : ''}matches${live.phase === 'done' || live.format === 'single' ? '' : ` <span class="muted">${r.points} points, ${r.wins}-${r.losses}-${r.draws}, ${ordinal(r.rank)}</span>`}</h3><ul>${rows.join('')}</ul></section>`;
 }
 
 function roundHtml() {
-  if (!live.round) return later('Round 1 pairings show up here.');
-  const round = Math.min(shownRound ?? live.round, live.round);
+  if (!live.round) return later(live.format === 'single' ? 'The bracket shows up here.' : 'Round 1 pairings show up here.');
+  const swiss = live.playoff ? live.playoff.from - 1 : live.round;
+  const round = shownRound ?? live.round;
   const side = (m, id, won) => `<strong class="${won ? 'won' : ''} ${id === me.player ? 'me' : ''}">${esc(nameOf(id))}</strong>`;
   const rows = live.matches.filter((m) => m.round === round).map((m) => {
     if (m.seat_b == null) return `<li class="bye"><span class="lv-no"></span>${side(m, m.seat_a)}<span class="lv-score">bye</span><span></span></li>`;
@@ -303,7 +355,12 @@ function roundHtml() {
       : `<span class="lv-score">${m.reported ? `${m.wins_a}-${m.wins_b}` : 'vs'}</span>`;
     return `<li class="${[m.seat_a, m.seat_b].includes(me.player) ? 'mine' : ''}"><span class="lv-no" aria-label="Table ${m.table}">${m.table}</span>${side(m, m.seat_a, m.wins_a > m.wins_b)}${score}${side(m, m.seat_b, m.wins_b > m.wins_a)}</li>`;
   }).join('');
-  const rounds = live.round > 1 ? `<div class="lv-rounds" role="group" aria-label="Round">${Array.from({ length: live.round }, (_, i) => i + 1).map((r) => `<button type="button" class="btn btn-sm ${r === round ? 'btn-primary' : 'btn-secondary'}" data-act="round" data-round="${r}" aria-pressed="${r === round}">Round ${r}</button>`).join('')}</div>` : '';
+  const chip = (r, label, on) => `<button type="button" class="btn btn-sm ${on ? 'btn-primary' : 'btn-secondary'}" data-act="round" data-round="${r}" aria-pressed="${on}">${label}</button>`;
+  const rounds = swiss > (live.playoff ? 0 : 1) ? `<div class="lv-rounds" role="group" aria-label="Round">${live.playoff ? chip(live.round, 'Playoff', inBracket(live, round)) : ''}${Array.from({ length: swiss }, (_, i) => i + 1).map((r) => chip(r, `Round ${r}`, r === round)).join('')}</div>` : '';
+  if (inBracket(live, round)) {
+    return `${rounds}${championHtml(live)}${bracketHtml(live, { me: me.player })}
+      ${winnerOf(live) != null && live.format !== 'single' ? `<h3 class="tn-part">Final places</h3>${placesHtml(live, { me: me.player })}` : ''}`;
+  }
   return `${rounds}<ul class="lv-pairs"><li class="lv-pairs-head" aria-hidden="true"><span class="lv-no">Table</span></li>${rows}</ul>`;
 }
 
@@ -336,7 +393,7 @@ root.addEventListener('click', (e) => {
       if (!m) break;
       changing = false;
       message = '';
-      keep({ pending: { id: randomId(12), round: live.round, opponent: mySide(m) === 'a' ? m.seat_b : m.seat_a, score: btn.dataset.score.split(',').map(Number) } });
+      keep({ pending: { id: randomId(12), round: m.round, opponent: mySide(m) === 'a' ? m.seat_b : m.seat_a, score: btn.dataset.score.split(',').map(Number) } });
       act(sendResult);
       break;
     }

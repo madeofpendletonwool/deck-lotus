@@ -72,8 +72,8 @@ test('the page shows the tournament and nothing about accounts', async () => {
   const { token } = await shared('page', { reporting: false });
   assert.match(token, /^[\w-]{22}$/);
   const page = await call('GET', `/live/${token}`);
-  assert.deepEqual(Object.keys(page).sort(), ['matches', 'name', 'now', 'phase', 'picked', 'players', 'reporting', 'round', 'rounds', 'status', 'timer', 'timerMinutes', 'topCut', 'v', 'you']);
-  assert.deepEqual(Object.keys(page.players[0]).sort(), ['dropped', 'id', 'name']);
+  assert.deepEqual(Object.keys(page).sort(), ['format', 'matches', 'name', 'now', 'phase', 'picked', 'players', 'playoff', 'reporting', 'round', 'rounds', 'status', 'timer', 'timerMinutes', 'topCut', 'untimed', 'v', 'you']);
+  assert.deepEqual(Object.keys(page.players[0]).sort(), ['dropped', 'id', 'late', 'name']);
   assert.doesNotMatch(JSON.stringify(page), /annie|example\.com|user/i);
   const same = await call('GET', `/live/${token}?v=${page.v}`);
   assert.deepEqual([same.same, same.v, Object.keys(same).length], [true, page.v, 5]);
@@ -142,6 +142,31 @@ test('a resent report counts once, and a contradiction reaches the organizer', a
   // The same id from another phone is another report
   await call('POST', `/live/${token}/results`, { ...phone(3), body: { ...result(1, [2, 0, 0]), id: first.id } });
   assert.deepEqual(svc.getTournament(ann.user.id, id).data.matches[0].other, { score: [0, 2, 0], by: 'b' });
+});
+
+test('phones play a bracket out: no draws, no waiting for the others, nothing after the next match', async () => {
+  const { id, token } = await shared('bracket');
+  const change = (...ops) => svc.changeTournament(ann.user.id, id, { ops });
+  change({ type: 'undo', round: 1 }, { type: 'settings', format: 'single' }, { type: 'round', round: 1 });
+  for (const n of [1, 2, 3, 4]) await call('PUT', `/live/${token}/me`, { ...phone(n), body: { player: n } });
+  const send = (n, body) => call('POST', `/live/${token}/results`, { ...phone(n), body });
+  assert.match((await send(1, result(4, [1, 1, 1]))).error, /needs a winner/);
+  assert.equal((await send(1, result(4, [2, 0, 0]))).status, 200);
+  const page = await send(2, result(3, [2, 1, 0]));
+  assert.deepEqual([page.round, page.rounds, page.playoff, page.matches.length], [2, 2, { from: 1, seeds: [1, 2, 3, 4] }, 3]);
+  // The bracket isn't a phone's to take back
+  assert.equal((await send(3, result(2, [2, 0, 0]))).round, 1);
+  assert.equal((await send(3, result(2, [1, 2, 0]))).round, 2);
+  await send(1, result(2, [2, 0, 0], { round: 2 }));
+  assert.match((await send(4, { ...result(1, [2, 0, 0]), redo: true })).error, /next match already has a result/);
+  const { winner, stage, rounds } = svc.listTournaments(ann.user.id).find((t) => t.id === id);
+  assert.deepEqual([winner, stage, rounds], ['P1', 'Final', 2]);
+  // It survives a backup
+  const { data } = svc.getTournament(ann.user.id, id);
+  const backup = JSON.parse(JSON.stringify(createBackup()));
+  svc.deleteTournament(ann.user.id, id);
+  assert.deepEqual(restoreBackup(backup).errors, []);
+  assert.deepEqual((await call('GET', `/live/${token}`)).playoff, data.playoff);
 });
 
 test('a whole-server restore brings the link and names back; somebody’s own file doesn’t', async () => {

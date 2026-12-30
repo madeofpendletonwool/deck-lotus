@@ -33,7 +33,7 @@ test('setting up: adding, seating, renaming and removing', () => {
   assert.throws(() => run(t, [{ type: 'rename', player: 60, name: 'CAT' }]), /Already playing/);
   t = run(t, [{ type: 'remove', player: 61 }, { type: 'settings', rounds: 3, name: 'X' }, { type: 'round', round: 1 }]);
   assert.equal(t.phase, 'playing');
-  for (const op of [{ type: 'add', players: [{ name: 'Eve' }] }, { type: 'remove', player: 60 }, { type: 'order', players: [] }, { type: 'settings', rounds: 5 }]) {
+  for (const op of [{ type: 'remove', player: 60 }, { type: 'order', players: [] }, { type: 'settings', rounds: 5 }, { type: 'settings', format: 'single' }]) {
     assert.throws(() => run(t, [op]), /already started/);
   }
   assert.equal(run(t, [{ type: 'settings', name: 'Y', timerMinutes: 40 }]).timerMinutes, 40);

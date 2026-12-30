@@ -4,6 +4,11 @@ import * as store from '../services/tournamentStore.js';
 import { showToast } from '../utils/ui.js';
 import { MAX_PLAYERS, TOP_CUTS, fullyTied, progress, table } from '../../../shared/tournament.js';
 
+/** The dialogs that are open, as what closes each. */
+export const openDialogs = new Set();
+/** The tournament they're about is gone, or no longer this account's to run. */
+export const closeDialogs = () => [...openDialogs].forEach((close) => close());
+
 let refresh = null;
 /** Someone else changed the tournament: bring an open dialog up to date. */
 export const refreshDialog = () => refresh?.();
@@ -39,9 +44,11 @@ function openDialog({ label, html, act, update = null }) {
   };
   const close = () => {
     document.removeEventListener('keydown', onKey);
+    openDialogs.delete(close);
     overlay.remove();
     refresh = null;
   };
+  openDialogs.add(close);
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const run = (what, el) => {
     if (what === 'close') { close(); return; }

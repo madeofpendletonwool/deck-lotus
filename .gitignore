@@ -1,9 +1,11 @@
 node_modules
 .env
-data/*.db
-data/*.db-*
-data/*.sqlite
-data/*.bz2
+.env.*
+!.env.example
+/data/
+/deck-lotus-data/
+*.jks
+*.keystore
 client/dist/
 client/node_modules
 *.log

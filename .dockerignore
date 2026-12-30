@@ -4,18 +4,17 @@ client/node_modules/
 
 # Environment files
 .env
-.env.local
-.env.*.local
+.env.*
 
 # Build artifacts
 client/dist/
 dist/
 
 # Database files
-data/*.db
-data/*.db-*
-data/*.sqlite
-data/*.bz2
+data/
+deck-lotus-data/
+*.jks
+*.keystore
 
 # Logs
 *.log

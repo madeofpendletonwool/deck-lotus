@@ -79,12 +79,13 @@ export function openDialog({ label, html, act, update = null }) {
   return form;
 }
 
-const toggle = (name, on, label, note) => `<label class="tn-share-switch"><span>${label}<small>${note}</small></span>
+export const toggle = (name, on, label, note) => `<label class="tn-share-switch"><span>${label}<small>${note}</small></span>
   <span class="toggle-switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="toggle-slider"></span></span></label>`;
 export const foot = (label, off = false) => `<div class="tn-share-foot"><button type="button" class="btn btn-ghost" data-do="close">Cancel</button>
   <button type="submit" class="btn btn-primary" ${off ? 'disabled' : ''}>${label}</button></div>`;
 
-export function openLatePlayer({ apply }) {
+/** `names`: people at the event who aren't in this draft, to tap. */
+export function openLatePlayer({ apply, names = [] }) {
   const t = store.current().data;
   const { current, open, total } = progress(t);
   const bye = t.matches.find((m) => m.round === current && m.seat_b == null)?.seat_a;
@@ -95,12 +96,14 @@ export function openLatePlayer({ apply }) {
     label: 'Add a late player',
     html: () => `<h2>Add a late player</h2>
       <input type="text" name="names" class="tn-input" placeholder="Name" autocomplete="off" enterkeyhint="done" aria-label="Name">
+      ${names.length ? `<div class="te-names">${names.map((n) => `<button type="button" class="btn btn-secondary btn-sm" data-do="name" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
       ${rival ? toggle('bye', open > 0, `Play ${esc(rival.name)} now`, `${esc(rival.name)} has a bye in round ${current}. Off: they join in the next round.`)
     : `<p>${current >= total ? `Round ${current} was the last one planned, so they only play if you add another.` : `They join in round ${current + 1}.`}</p>`}
       <div class="${missed ? '' : 'tn-if-waiting'}">${missed || rival ? toggle('losses', true, missed && !rival ? `Count ${rounds(missed)} they missed as ${missed === 1 ? 'a loss' : 'losses'}` : 'Count missed rounds as losses',
     "They get no points for a missed round either way. Nobody else's tiebreaks change.") : ''}</div>
       ${foot('Add player')}`,
     act: (what, el, { elements }) => {
+      if (what === 'name') { elements.names.value = el.dataset.name; return false; }
       const players = readNames(elements.names.value, store.current().data);
       if (!players.length) { elements.names.focus(); throw new Error('Type a name first'); }
       apply({ type: 'add', players, losses: elements.losses?.checked ?? true, ...(elements.bye?.checked && { bye: { round: current, player: bye } }) });

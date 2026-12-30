@@ -6,10 +6,12 @@
  * its own small app in client/src/live.js, and the link to it is in tournamentShare.js.
  *
  * The owner, co-organizers and judges all use this page: `store.can(<operation>)` says what to show.
- * /tournament/matches is this account's own match history (tournamentMatches.js).
+ * /tournament/matches is this account's own match history (tournamentMatches.js), and /tournament/event/:id an
+ * event (tournamentEvent.js), whose drafts are drawn here like any other tournament.
  */
 import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
+import * as events from '../services/eventStore.js';
 import { confirmDialog, showToast } from '../utils/ui.js';
 import {
   MAX_ROUNDS, TOP_CUTS, hasClock, inBracket, pairsAcross, placesOf, progress, roundName, scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
@@ -25,6 +27,10 @@ import { ROLE_NAMES, openActivity, openPeople } from './tournamentPeople.js';
 import { openShare } from './tournamentShare.js';
 import { arrange, bringBack, openLeaving, openMove, playerAction, podsHtml, teamListHtml, teamSetupHtml, toTeam } from './tournamentTeams.js';
 import { pods, teamStandingsHtml } from './teamViews.js';
+import {
+  eventBarHtml, eventHtml, eventOfDraft, mayStart, notHere, onEventClick, onEventSubmit, openTab, pickHtml, placeHtml, shareEvent, timeText,
+} from './tournamentEvent.js';
+import { openCube, openDraft } from './eventDialogs.js';
 import '../styles/tournament.css';
 
 const POLL_MS = 5000;
@@ -40,17 +46,18 @@ const tabsOf = (t) => [
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 let root = null;
-let screen = 'open'; // 'open' | 'list' | 'matches'
+let screen = 'open'; // 'open' | 'list' | 'matches' | 'event'
 let tab = 'round';
 let shownRound = null; // null: the current one
 const podRounds = new Map(); // the same for each pod of a team draft: its index -> a round
 let past = [];
+let myEvents = [];
 let asked = []; // invitations waiting for an answer
 let askedAt = 0;
 let stale = false; // something changed while a field was being typed in
 let whenIdle = null;
 let ticker = null;
-let lastLeft = null; // the clock at the previous tick, to notice it passing 5:00 and 0:00
+let lefts = new Map(); // each clock at the previous tick, to notice it passing 5:00 and 0:00: a tournament's id -> ms
 let dragFrom = null;
 
 const visible = () => !root.classList.contains('hidden');
@@ -89,9 +96,13 @@ export function setupTournament() {
     for (const menu of root.querySelectorAll('.tn-more[open]')) if (!menu.querySelector('summary').contains(e.target)) menu.open = false;
   });
   window.addEventListener('page:tournament', openPage);
-  window.addEventListener('online', () => store.save());
+  window.addEventListener('online', () => store.flush());
   store.subscribe((reason, text) => {
     if (reason === 'hint') { showToast(text, 'info', 5000); return; }
+    if (reason === 'aside') { // a draft that isn't open was sent, or couldn't be
+      if (visible() && (screen === 'event' || store.losses().length)) whenIdle(render);
+      return;
+    }
     if (reason === 'gone') {
       closeDialogs();
       if (store.losses().length) showList();
@@ -106,7 +117,7 @@ export function setupTournament() {
       showToast(`You're ${store.role() === 'co' ? 'a co-organizer' : 'a judge'} here now`, 'info', 5000);
       return;
     }
-    if (reason === 'remote') lastLeft = null;
+    if (reason === 'remote') lefts.clear();
     if (reason === 'remote') refreshDialog();
     if (!visible()) return;
     if (screen !== 'open') {
@@ -117,9 +128,24 @@ export function setupTournament() {
     else if (typing()) stale = true;
     else whenIdle(render);
   });
-  const pull = () => { if (visible() && screen === 'open' && document.visibilityState === 'visible' && !typing()) store.pull(); };
+  const pull = () => {
+    if (!visible() || document.visibilityState !== 'visible' || typing()) return;
+    if (screen === 'open') store.pull();
+    if (events.current() && (screen === 'event' || eventOfDraft())) pullEvent();
+  };
   setInterval(() => { pull(); askInvitations(); }, POLL_MS);
   document.addEventListener('visibilitychange', () => { pull(); askInvitations(); });
+}
+
+async function pullEvent() {
+  const news = await events.pull();
+  if (!news || !visible() || !['event', 'open'].includes(screen)) return;
+  if (news === 'gone' && screen === 'event') {
+    closeDialogs();
+    showToast("You can't open this event any more", 'info', 5000);
+    showList();
+  } else if (typing()) stale = true;
+  else whenIdle(render);
 }
 
 /** See whether anybody asked something new. */
@@ -133,26 +159,50 @@ async function askInvitations() {
   else whenIdle(render);
 }
 
+/** What the address asks for: { matches, event, draft, single: a tournament that isn't in an event }. */
+function wanted() {
+  const [, , what, id, draft] = window.location.pathname.split('/');
+  return { matches: what === 'matches', event: what === 'event' ? Number(id) : null, draft: Number(draft) || null, single: Number(what) || null };
+}
+
 /** Unsaved work first, then whatever is still being played, then a blank one. */
 async function openPage() {
-  if (!store.current()) root.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>';
-  const wantsMatches = window.location.pathname.startsWith(MATCHES);
+  if (!root.children.length || root.querySelector('.grid-message')) root.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>';
+  const want = wanted();
   try {
     store.resumeUnsaved();
     askedAt = Date.now();
-    [past, asked] = await Promise.all([store.list(), store.invitations().catch(() => [])]);
-    if (wantsMatches) { await loadMatches(); screen = 'matches'; render(); return; }
+    if (want.event) {
+      store.invitations().then((next) => { asked = next; if (visible()) whenIdle(render); }).catch(() => {});
+      await openEvent(want.event, want.draft);
+      return;
+    }
+    [past, asked, myEvents] = await Promise.all([store.list(), store.invitations().catch(() => []), events.list().catch(() => [])]);
+    if (want.matches) { await loadMatches(); screen = 'matches'; render(); return; }
     if (store.losses().length && !store.current()) { screen = 'list'; render(); return; }
-    if (!store.current()) {
-      const going = past.find((t) => t.phase !== 'done');
+    if (want.single) {
+      await store.load(want.single);
+      if (store.current().event) await openEvent(store.current().event.id, want.single, true).catch(() => show('open', true));
+      else show('open', true);
+      return;
+    }
+    // Back on the page: the event that was open, on the same draft
+    if (screen === 'event' && events.current()) { await openEvent(events.current().id); return; }
+    if (eventOfDraft()) { setUrl(urlOfDraft(), true); store.pull(); }
+    else if (!store.current()) {
+      const going = past.find((t) => t.phase === 'playing') ?? past.find((t) => t.phase !== 'done');
+      const event = going?.event?.open ? going.event.id : going?.phase === 'playing' ? null : myEvents.find((e) => !e.drafts)?.id;
+      if (event) { await openEvent(event, null, true); return; }
       if (going) await store.load(going.id);
       // Someone who only ever played in other people's tournaments came for their matches
       else if (!past.length && !asked.length && (await loadMatches()).tournaments.length) { screen = 'matches'; render(); return; }
       else await store.start();
     } else store.pull();
   } catch (error) {
-    if (!store.current() || wantsMatches) {
-      root.innerHTML = `<div class="grid-message"><i class="ph ph-wifi-slash"></i><h3>Couldn't load tournaments</h3><p>${esc(error.message)}</p><button type="button" class="btn btn-secondary" data-act="retry">Try again</button></div>`;
+    const known = !error.status && !want.event && !want.matches && !store.current() && events.lastId();
+    if (known) { await openEvent(known, null, true); return; }
+    if (!store.current() || want.matches || want.event || want.single) {
+      root.innerHTML = `<div class="grid-message"><i class="ph ph-wifi-slash"></i><h3>Couldn't load ${want.event ? 'the event' : 'tournaments'}</h3><p>${esc(error.message)}</p><button type="button" class="btn btn-secondary" data-act="retry">Try again</button>${want.event || want.single ? ' <button type="button" class="btn btn-ghost" data-act="list">All tournaments</button>' : ''}</div>`;
       return;
     }
   }
@@ -160,11 +210,29 @@ async function openPage() {
   render();
 }
 
-/** The address follows between the tournaments and My matches, so Back and a reload work. */
-const setUrl = (path) => { if (visible() && window.location.pathname !== path) window.history.pushState(null, '', path); };
+/** The address follows between the tournaments, an event with its drafts, and My matches, so Back and a reload work. */
+const setUrl = (path, instead = false) => {
+  if (visible() && window.location.pathname !== path) window.history[instead ? 'replaceState' : 'pushState'](null, '', path);
+};
+const urlOfDraft = () => (eventOfDraft() ? `/tournament/event/${events.current().id}/${store.current().id}` : '/tournament');
+
+/** An event's page, or one of its drafts. */
+async function openEvent(id = events.current().id, draft = null, instead = false) {
+  if (events.current()?.id !== id) await events.load(id);
+  else pullEvent();
+  const row = draft && events.current().drafts.find((d) => d.id === draft);
+  if (row) await store.load(draft, row);
+  else if (store.current()) await store.putAside();
+  if (row) show('open', instead);
+  else {
+    screen = 'event';
+    setUrl(`/tournament/event/${id}`, instead);
+    render();
+  }
+}
 
 async function showList() {
-  past = await store.list().catch(() => past);
+  [past, myEvents] = await Promise.all([store.list().catch(() => past), events.list().catch(() => myEvents)]);
   screen = 'list';
   setUrl('/tournament');
   if (visible()) render();
@@ -192,10 +260,17 @@ async function applyInBracket(op) {
 
 function render() {
   stale = false;
+  if (screen === 'event') {
+    if (!events.current()) return;
+    redraw(root, noticesHtml() + eventHtml());
+    tick();
+    if (!ticker) ticker = setInterval(tick, 250);
+    return;
+  }
   if (screen !== 'open') { redraw(root, listHtml()); return; }
   const t = data();
   if (!t) return;
-  redraw(root, noticesHtml() + (t.phase === 'setup' ? (store.can('settings') ? setupHtml(t) : waitingHtml(t)) : playHtml(t)));
+  redraw(root, noticesHtml() + eventBarHtml() + (t.phase === 'setup' ? (store.can('settings') ? setupHtml(t) : waitingHtml(t)) : playHtml(t)));
   renderSaveState();
   tick();
   if (!ticker) ticker = setInterval(tick, 250);
@@ -215,7 +290,7 @@ function noticesHtml() {
     ${asked.map((q) => `<div class="tn-notice tn-asked" role="status">
       <strong>${q.role === 'player' ? `Are you ${esc(q.player)} in ${esc(q.tournament || 'a tournament')}?` : `Help with ${esc(q.tournament || 'a tournament')}?`}</strong>
       <p>${q.role === 'player' ? `${esc(q.from)} asks. If so, your matches there go into your match history, and ${esc(q.from)} sees your username beside your name.`
-    : `${esc(q.from)} asks you to be a ${ROLE_NAMES[q.role].toLowerCase()}. Your username shows beside the results you enter.`}</p>
+    : `${esc(q.from)} asks you to be a ${ROLE_NAMES[q.role].toLowerCase()}${q.event ? ' in all its drafts' : ''}. Your username shows beside the results you enter.`}</p>
       <div class="tn-answer"><button type="button" class="btn btn-primary btn-sm" data-act="accept" data-id="${q.id}">${q.role === 'player' ? "Yes, that's me" : 'Yes, help'}</button>
       <button type="button" class="btn btn-secondary btn-sm" data-act="decline" data-id="${q.id}">No</button></div></div>`).join('')}`;
 }
@@ -224,21 +299,30 @@ function noticesHtml() {
 function listHtml() {
   const mine = screen === 'matches';
   const tab = (act, label, on) => `<button type="button" role="tab" data-act="${act}" aria-selected="${on}" class="${on ? 'active' : ''}">${label}</button>`;
-  return `${noticesHtml()}<div class="page-header"><h2>Tournaments</h2><button type="button" class="btn btn-primary" data-act="new"><i class="ph ph-plus btn-icon"></i> New tournament</button></div>
+  return `${noticesHtml()}<div class="page-header"><h2>Tournaments</h2><div class="tn-header-actions"><button type="button" class="btn btn-primary" data-act="new"><i class="ph ph-plus btn-icon"></i> New tournament</button>
+      <button type="button" class="btn btn-ghost" data-act="new-event">New event</button></div></div>
     <div class="tn-tabs" role="tablist">${tab('list', 'All tournaments', !mine)}${tab('matches', 'My matches', mine)}</div>
     <div role="tabpanel">${mine ? matchesHtml() : pastHtml()}</div>`;
 }
 
+const dateOf = (t) => new Date(`${t.created_at.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+function eventRowHtml(e) {
+  const state = e.on.length ? `On now: ${esc(e.on.map((n) => n || 'Draft').join(', '))}` : e.next ? `Next ${esc(timeText(e.next))}` : e.drafts && e.done === e.drafts ? 'Finished' : 'Nothing on now';
+  return `<li class="tn-past"><button type="button" class="tn-past-open" data-act="open-event" data-id="${e.id}"><strong>${esc(e.name)}</strong> <em class="te-tag">Event</em>${e.role === 'owner' ? '' : `<span class="tn-shared">${ROLE_NAMES[e.role]} for ${esc(e.owner)}</span>`}
+    <span>${dateOf(e)} · ${plural(e.drafts, 'draft')} · ${plural(e.players, 'player')} · ${state}</span></button></li>`;
+}
+
+/** Events and single tournaments, newest first. Drafts are listed on their event's page. */
 function pastHtml() {
-  const rows = past.map((t) => {
+  const singles = past.filter((t) => !t.event?.open).map((t) => {
     const state = t.winner ? `Won by ${esc(t.winner)}` : t.phase === 'done' ? esc(t.stage ?? 'Finished') : t.phase === 'setup' ? 'Not started' : t.stage ? esc(t.stage) : `Round ${t.round} of ${t.rounds}`;
-    const date = new Date(`${t.created_at.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
     const own = t.role === 'owner';
-    return `<li class="tn-past">
-      <button type="button" class="tn-past-open" data-act="open" data-id="${t.id}"><strong>${esc(t.name || 'Tournament')}</strong>${own ? '' : `<span class="tn-shared">${ROLE_NAMES[t.role]} for ${esc(t.owner)}</span>`}<span>${date} · ${plural(t.players, 'player')} · ${state}</span></button>
+    return [t.created_at, `<li class="tn-past">
+      <button type="button" class="tn-past-open" data-act="open" data-id="${t.id}"><strong>${esc(t.name || 'Tournament')}</strong>${own ? '' : `<span class="tn-shared">${ROLE_NAMES[t.role]} for ${esc(t.owner)}</span>`}<span>${t.event ? `${esc(t.event.name)} · ` : ''}${dateOf(t)} · ${plural(t.players, 'player')} · ${state}</span></button>
       ${own ? `<button type="button" class="btn btn-ghost btn-sm" data-act="delete" data-id="${t.id}" aria-label="Delete ${esc(t.name || 'tournament')}"><i class="ph ph-trash"></i></button>` : ''}
-    </li>`;
-  }).join('');
+    </li>`];
+  });
+  const rows = [...singles, ...myEvents.map((e) => [e.created_at, eventRowHtml(e)])].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0)).map(([, html]) => html).join('');
   return rows ? `<ul class="tn-past-list">${rows}</ul>` : '<div class="grid-message"><i class="ph ph-ranking"></i><h3>No tournaments yet</h3></div>';
 }
 
@@ -246,15 +330,19 @@ const button = (act, label, { look = 'ghost', off = false } = {}) => `<button ty
 const more = (items) => (items.some(Boolean) ? `<details class="tn-more"><summary class="btn btn-ghost">More</summary><div class="tn-more-items">${items.filter(Boolean).join('')}</div></details>` : '');
 
 const header = (title) => {
-  const { shared, id } = store.current();
+  const { shared, id, event, cube } = store.current();
+  const inEvent = !!eventOfDraft();
   const owner = store.role() === 'owner';
+  const on = inEvent ? events.current().shared : shared;
   const organizes = store.can('settings');
   // A judge, phone in hand at a table, needs the scores and the clock first: their header is one row
   return `<div class="page-header tn-header ${organizes ? '' : 'compact'}"><h2>${title}${owner ? '' : ` <span class="tn-role">${ROLE_NAMES[store.role()]}</span>`}</h2><span class="tn-save" role="status"></span>
   <div class="tn-header-actions">
-    ${organizes ? `<button type="button" class="btn ${shared ? 'btn-secondary' : 'btn-ghost'}" data-act="share"><i class="ph ph-qr-code btn-icon"></i> Share${shared ? '<span class="tn-on">on</span>' : ''}</button>
-    ${button('list', '<i class="ph ph-list btn-icon"></i> All tournaments')}` : ''}
-    ${more([!organizes && button('list', 'All tournaments'), organizes && button('people', 'Helpers and players'), id && button('activity', 'Activity'), button('matches', 'My matches'), !owner && button('leave', 'Stop helping')])}
+    ${organizes && (inEvent || !event || shared) ? `<button type="button" class="btn ${on ? 'btn-secondary' : 'btn-ghost'}" data-act="${inEvent ? 'share-event' : 'share'}"><i class="ph ph-qr-code btn-icon"></i> Share${on ? '<span class="tn-on">on</span>' : ''}</button>` : ''}
+    ${organizes && !inEvent ? button('list', '<i class="ph ph-list btn-icon"></i> All tournaments') : ''}
+    ${more([(!organizes || inEvent) && button('list', 'All tournaments'), organizes && inEvent && shared && button('share', "This draft's own link"), organizes && button('people', event ? 'Helpers for this draft' : 'Helpers and players'),
+    organizes && !event && button('cube', cube ? `Cube: ${esc(cube.name)}` : 'Cube'), organizes && inEvent && `<button type="button" class="btn btn-ghost" data-act="edit-draft" data-id="${id}">Name, cube and time</button>`,
+    owner && !event && button('move-in', 'Move into an event'), id && button('activity', 'Activity'), button('matches', 'My matches'), !owner && !inEvent && button('leave', 'Stop helping')])}
   </div></div>${problemsHtml()}`;
 };
 
@@ -289,6 +377,7 @@ function setupHtml(t) {
           <input type="text" name="names" placeholder="Add a player, or several with commas" autocomplete="off" enterkeyhint="done" aria-label="Players to add">
           <button type="submit" class="btn btn-secondary">Add</button>
         </form>
+        ${pickHtml(t)}
         ${team && n ? teamSetupHtml(t) : n ? `<ol class="tn-seats">${seats}</ol>
           <button type="button" class="btn btn-ghost btn-sm" data-act="shuffle" ${n < 2 ? 'disabled' : ''}><i class="ph ph-shuffle"></i> Shuffle ${single ? 'order' : 'seats'}</button>
           ${single ? '<p class="an-note tn-order">The order is the seeding as well as the seats: number 1 is the top seed. Shuffle for a random bracket. Byes go to the top.</p>' : ''}`
@@ -296,6 +385,7 @@ function setupHtml(t) {
       </section>
       <section class="tn-options">
         <h3>Settings</h3>
+        ${placeHtml()}
         <label><span>Name</span><input type="text" data-field="name" value="${esc(t.name)}" maxlength="80" placeholder="Friday draft"></label>
         <label><span>Format</span><select data-field="format"><option value="swiss">Swiss rounds</option><option value="single" ${single ? 'selected' : ''}>Single elimination</option><option value="team" ${team ? 'selected' : ''}>Team draft (3 against 3)</option></select></label>
         ${team ? "<p class=\"an-note\">Two teams of three to a pod. Three rounds, and everybody plays each opponent once. First to 5 match wins.</p>" : ''}
@@ -323,6 +413,7 @@ function waitingHtml(t) {
       <input type="text" class="tn-input" name="names" placeholder="Add a player" autocomplete="off" enterkeyhint="done" aria-label="Players to add">
       <button type="submit" class="btn btn-secondary">Add</button>
     </form>
+    ${pickHtml(t)}
     ${team ? teamListHtml(t) : ''}
     ${n && !(team && t.teams.length) ? `<ol class="tn-seats">${t.players.map((p, i) => `<li class="tn-seat"><span class="tn-seat-no">${i + 1}</span><span class="tn-seated">${esc(p.name)}</span></li>`).join('')}</ol>` : n ? '' : '<p class="muted">No players yet.</p>'}
     ${problem ? `<p class="tn-why" role="status">${esc(problem)} The organizer makes the teams.</p>` : ''}
@@ -394,7 +485,7 @@ function roundHtml(t, p) {
     ${inBracket(t, round) ? `${winnerOf(t) != null && t.format !== 'single' ? `<h3 class="tn-part">Final places</h3>${placesHtml(t)}` : ''}<h3 class="tn-part">Bracket</h3>${bracketHtml(t)}` : ''}`;
 }
 
-const doneActions = (t) => `<div class="tn-actions">${store.role() === 'owner' ? button('again', `New tournament, same ${isTeam(t) ? 'teams' : 'players'}`, { look: 'primary' }) : ''}
+const doneActions = (t) => `<div class="tn-actions">${store.role() === 'owner' || eventOfDraft()?.role === 'co' ? button('again', `New ${eventOfDraft() ? 'draft' : 'tournament'}, same ${isTeam(t) ? 'teams' : 'players'}`, { look: 'primary' }) : ''}
       ${store.can('finish') ? button('reopen', 'Reopen to correct a result') : '<span class="muted">Only the organizer can reopen it.</span>'}</div>`;
 const OVER = '<span class="muted">All results are in. The organizer finishes the tournament.</span>';
 const waitingFor = (p) => `${p.open ? `<span class="muted">${plural(p.open, 'result')} to come</span>` : ''}
@@ -439,19 +530,32 @@ function roundActions(t, p) {
 
 // ---- Clock ----------------------------------------------------------------------------------
 
+/** The clocks to watch: the open tournament's, or those of all drafts that are on: [{ id, name, t }]. */
+function clocks() {
+  const drafts = events.current() && (screen === 'event' || eventOfDraft()) ? events.drafts().map((d) => ({ id: d.id, name: `${d.data.name || 'Draft'}: `, t: d.data })) : [];
+  const open = store.current();
+  if (open && !drafts.some((d) => d.id === open.id)) drafts.push({ id: open.id, name: '', t: open.data });
+  return drafts.filter(({ t }) => t.phase === 'playing' && hasClock(t));
+}
 /** Runs while a tournament is open, on other pages too, so the call for time isn't missed. */
 function tick() {
-  const t = data();
-  if (!t || t.phase !== 'playing') { lastLeft = null; return; }
-  const left = timeLeft(t, store.now());
-  const running = t.timer.endsAt != null;
-  if (running && lastLeft != null) {
-    if (lastLeft > 0 && left <= 0) alarm('Time! Finish the current turn.', 3);
-    else if (lastLeft > WARN_MS && left <= WARN_MS) alarm('5 minutes left in the round', 1);
+  const all = clocks();
+  const next = new Map();
+  for (const { id, name, t } of all) {
+    if (t.timer.endsAt == null) continue;
+    const left = timeLeft(t, store.now());
+    const last = lefts.get(id);
+    if (last > 0 && left <= 0) alarm(`${name}Time! Finish the current turn.`, 3);
+    else if (last > WARN_MS && left <= WARN_MS) alarm(`${name}5 minutes left in the round`, 1);
+    next.set(id, left);
   }
-  lastLeft = running ? left : null;
-  const el = root.querySelector('.tn-time');
-  if (el) showClock(el, t, store.now());
+  lefts = next;
+  for (const el of root.querySelectorAll('[data-clock]')) {
+    const clock = all.find((c) => c.id === Number(el.dataset.clock));
+    if (clock) showClock(el, clock.t, store.now());
+  }
+  const el = root.querySelector('.tn-bar .tn-time');
+  if (el && screen === 'open' && data()) showClock(el, data(), store.now());
 }
 
 let audio = null;
@@ -492,12 +596,23 @@ function movePlayer(from, to) {
   order(players);
 }
 
+/** New players, unless they turn out to be busy in another draft and it's not meant. */
+async function addPlayers(players) {
+  if (!players.length) return;
+  if (data().phase === 'setup' || await mayStart(data(), players.map((p) => p.name))) apply({ type: 'add', players });
+}
+
 function onSubmit(e) {
+  if (e.target.dataset.form === 'people') {
+    e.preventDefault();
+    onEventSubmit(e.target, render).catch((error) => showToast(error.status ? error.message : 'No connection. Try again in a moment', 'error'));
+    return;
+  }
   if (e.target.dataset.form !== 'add') return;
   e.preventDefault();
   const t = data();
   const players = readNames(e.target.elements.names.value, t);
-  if (players.length) apply({ type: 'add', players });
+  addPlayers(players);
   root.querySelector('.tn-add input').focus();
 }
 
@@ -563,13 +678,21 @@ async function onClick(e) {
   const t = data();
   const id = Number(btn.dataset.id);
   const { current } = t ? progress(t) : {};
-  const clock = (action, ms) => { lastLeft = null; apply({ type: 'clock', round: current, action, ms }); };
-  const newRound = (op) => { lastLeft = null; apply(op); shownRound = null; podRounds.clear(); render(); };
+  const clock = (action, ms) => { lefts.clear(); apply({ type: 'clock', round: current, action, ms }); };
+  const newRound = (op) => { lefts.clear(); apply(op); shownRound = null; podRounds.clear(); render(); };
   try {
+    if (await onEventClick(act, btn, { render, openDraft: (draft) => openEvent(events.current().id, draft), openEvent: () => openEvent(), showList, past: () => store.list() })) return;
     switch (act) {
       case 'retry': openPage(); break;
+      case 'event': await openEvent(); break;
+      case 'open-event': openTab('drafts'); await openEvent(id); break;
+      case 'draft': await openEvent(events.current().id, id); break;
+      case 'cube': await openCube({ done: render }); break;
+      case 'add-person': addPlayers(readNames(btn.dataset.name, t)); break;
+      case 'add-free': addPlayers(readNames(notHere(t).filter((p) => !p.busy).map((p) => p.name).join('\n'), t)); break;
       case 'list':
         await store.save();
+        if (eventOfDraft()) await store.putAside();
         await showList();
         break;
       case 'matches':
@@ -580,10 +703,11 @@ async function onClick(e) {
         break;
       case 'forget': await forgetMatches(btn.dataset.key); render(); break;
       case 'accept': case 'decline': {
-        const { tournament } = await store.answer(id, act === 'accept');
+        const { tournament, event } = await store.answer(id, act === 'accept');
         const { role, player } = asked.find((q) => q.id === id) ?? {};
         asked = asked.filter((q) => q.id !== id);
-        if (tournament) {
+        if (event) await openEvent(event);
+        else if (tournament) {
           await store.load(tournament);
           show('open');
         } else {
@@ -630,11 +754,15 @@ async function onClick(e) {
         render();
         break;
       }
-      case 'late': openLatePlayer({ apply }); break;
-      case 'cut': openPlayoff({ apply: (op) => { lastLeft = null; shownRound = null; apply(op); } }); break;
-      case 'untimed': lastLeft = null; apply({ type: 'settings', untimed: !untimedOf(t) }); break;
+      case 'late': openLatePlayer({
+        names: notHere(t).map((p) => p.name),
+        apply: async (op) => { if (await mayStart(data(), op.players.map((p) => p.name))) apply(op); },
+      }); break;
+      case 'cut': openPlayoff({ apply: (op) => { lefts.clear(); shownRound = null; apply(op); } }); break;
+      case 'untimed': lefts.clear(); apply({ type: 'settings', untimed: !untimedOf(t) }); break;
       case 'shuffle': order(shuffled(t.players)); break;
       case 'start': case 'next':
+        if (act === 'start' && !(await mayStart(t))) return;
         tab = 'round';
         newRound({ type: 'round', round: current + 1 });
         if (act === 'start') window.scrollTo(0, 0); // the button was at the end of a long list
@@ -645,7 +773,12 @@ async function onClick(e) {
       case 'reopen': apply({ type: 'reopen' }); break;
       case 'share': await openShare({ onChange: () => { if (visible() && screen === 'open') whenIdle(render); } }); break;
       case 'dismiss': store.dismissProblems(); render(); break;
-      case 'again': await store.start({
+      case 'again':
+        if (eventOfDraft()) {
+          await openDraft({ like: events.drafts().find((d) => d.id === store.current().id), samePeople: true, done: (draft) => openEvent(events.current().id, draft) });
+          break;
+        }
+        await store.start({
         ...(isTeam(t) ? sameTeams(t) : { players: t.players.map((p) => p.name) }), name: t.name, format: t.format, topCut: t.topCut, timerMinutes: t.timerMinutes, untimed: t.untimed, create: true,
       }); show('open'); break;
       case 'tab': tab = btn.dataset.tab; render(); break;
@@ -678,12 +811,12 @@ async function onClick(e) {
   }
 }
 
-function show(next) {
+function show(next, instead = false) {
   screen = next;
-  setUrl('/tournament');
+  setUrl(urlOfDraft(), instead);
   tab = data()?.phase === 'done' && !data().playoff && !isTeam(data()) ? 'standings' : 'round';
   shownRound = null;
   podRounds.clear();
-  lastLeft = null;
+  lefts.clear();
   render();
 }

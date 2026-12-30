@@ -1,13 +1,17 @@
 /**
- * A tournament's public page (/t/<token>), for players without an account: which table they're at,
+ * The public page (/t/<token>) of a tournament, or of an event with several drafts, for players without an account: which table they're at,
  * the clock, pairings, standings and seats, and their own result when the organizer allows it. It is
  * a page of its own, without the app, so it loads fast on a venue's wifi.
  *
  * It asks the server every few seconds, and at once when the phone wakes up.
+ *
+ * `page` is what the server sent, `live` the tournament being drawn and `self` this player's id in it. On a
+ * tournament's page those are the same thing; on an event's, use() goes from draft to draft and the phone's name is
+ * a person on the event's list.
  */
 import { esc } from './utils/escape.js';
 import {
-  bracketHtml, championHtml, idleDrawing, placeText, placesHtml, redraw, seatingHtml, showClock, standingsHtml,
+  bracketHtml, championHtml, idleDrawing, overallHtml, placeText, placesHtml, redraw, seatingHtml, showClock, standingsHtml,
 } from './components/tournamentViews.js';
 import { bracketOf } from '../../shared/bracket.js';
 import { RULES, members, pods, scoreHtml, teamStandingsHtml } from './components/teamViews.js';
@@ -18,6 +22,7 @@ import {
 import {
   RESULTS, SHORT_RESULTS, hasClock, inBracket, matchName, placesOf, roundName, sameScore, scoreOf, table, untimedOf, winnerOf,
 } from '../../shared/tournament.js';
+import { overallStandings, scheduleOf, stillPlaying } from '../../shared/event.js';
 import './styles/tournament.css';
 
 const POLL_MS = 4000;
@@ -31,7 +36,9 @@ const root = document.getElementById('live');
 const whenIdle = idleDrawing(root);
 const randomId = (bytes) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-let live = null; // what the server sent last
+let page = null; // what the server sent last
+let live = null;
+let self = null;
 let skew = 0; // the server's clock minus this phone's
 let problem = null; // 'gone' | 'offline'
 let fails = 0;
@@ -45,17 +52,21 @@ let changing = null; // entering a score where there already is one: which match
 let link = null; // when signed in to Deck Lotus here: { account, player: the name it is linked to | null }
 let linkError = '';
 let message = ''; // about this phone's name or result, until the next tap
+let messageAt = null; // the draft it is about, on an event's page
+let opened = null; // the draft that is looked at on an event's page
 
 /** Kept on the phone: { secret, player, claimed: the server knows, pending: a result not sent yet } */
 const KEY = `live:${token}`;
 let me = { secret: randomId(16), player: null, claimed: false, pending: null };
+let first = true; // nothing kept for this link yet
 try {
+  first = !localStorage.getItem(KEY);
   me = { ...me, ...JSON.parse(localStorage.getItem(KEY)) };
 } catch {
   // Nothing kept, or storage is off
 }
 function keep(changes) {
-  me = { ...me, ...changes };
+  me = { ...me, ...changes, seen: Date.now() };
   try {
     localStorage.setItem(KEY, JSON.stringify(me));
   } catch {
@@ -63,21 +74,41 @@ function keep(changes) {
   }
 }
 
+/** Draw this tournament from here on: the page's own, or one of an event's drafts. */
+function use(t) {
+  live = page.event ? { ...t, reporting: page.reporting } : t;
+  if (page.event) self = Number(Object.keys(t.who).find((id) => t.who[id] === me.player) ?? 0) || null;
+  else self = me.player;
+}
+const everyone = () => (page.event ? page.people.filter((p) => !p.gone) : page.players);
+const personName = (id) => (page.event ? page.people : page.players).find((p) => p.id === id)?.name ?? '';
+/** An event's drafts that this phone's player is in. */
+const myDrafts = () => page.drafts.filter((d) => Object.values(d.who).includes(me.player));
+const titleOf = (d) => esc(d.name || 'Draft');
+const say = (text, draft = null) => { message = text; messageAt = draft; };
+/** What there is to say about the tournament being drawn. */
+const said = () => (message && (messageAt == null || messageAt === live.id) ? message : '');
+
 const now = () => Date.now() + skew;
 const nameOf = (id) => live.players.find((p) => p.id === id)?.name ?? '';
-const plays = (m) => [m.seat_a, m.seat_b].includes(me.player);
-const rivalOf = (m) => (m.seat_a === me.player ? m.seat_b : m.seat_a);
-const keyOf = (m) => `${m.round}:${rivalOf(m)}`;
+const plays = (m) => [m.seat_a, m.seat_b].includes(self);
+const rivalOf = (m) => (m.seat_a === self ? m.seat_b : m.seat_a);
+const keyOf = (m) => `${page.event ? live.id : ''}:${m.round}:${rivalOf(m)}`;
 /** This round's match. In the bracket, the furthest one this player got to. In a team draft, their next one. */
 const myMatch = () => (isTeam(live) ? live.matches.find((m) => plays(m) && toPlay(live, m)) : live.playoff ? live.matches.filter((m) => inBracket(live, m.round) && plays(m)).at(-1)
   : live.matches.find((m) => m.round === live.round && plays(m)));
+/** The same for all of an event's drafts together, or for the one tournament. */
+function turns() {
+  if (!page.event) { use(page); return myTurn(); }
+  return myDrafts().filter((d) => d.phase === 'playing').map((d) => { use(d); return `${d.id}/${myTurn()}`; }).join();
+}
 /** What this phone is waiting for: it changes when there's somebody new to play. */
 const myTurn = () => {
   if (isTeam(live)) return `${live.phase}:${myMatch() ? keyOf(myMatch()) : ''}`;
   const m = live.playoff && myMatch();
   return m ? `${m.round}:${m.seat_a}:${m.seat_b}` : live.round;
 };
-const mySide = (m) => (m.seat_a === me.player ? 'a' : 'b');
+const mySide = (m) => (m.seat_a === self ? 'a' : 'b');
 /** A match's score with this player's wins first, or the other way around. */
 const turn = (m, s) => (s && mySide(m) === 'b' ? [s[1], s[0], s[2]] : s);
 
@@ -124,44 +155,75 @@ async function send(path = '', method = 'GET', body = undefined) {
   }
 }
 
+/** An event's answer leaves out the drafts this phone has already. */
+function whole(data) {
+  if (!data.event || !page) return data;
+  return { ...data, drafts: data.drafts.map((d) => (d.same ? { ...page.drafts.find((x) => x.id === d.id), ...d } : d)) };
+}
+
 /** Take in what the server sent, and draw it if anything changed. */
 function hear(data) {
   if (data.same) return;
-  const before = live && { turn: myTurn(), round: live.round };
-  live = data;
-  if (me.player != null && !live.players.some((p) => p.id === me.player)) keep({ player: null, claimed: false, pending: null });
-  if (live.reporting && me.claimed && live.you !== me.player) {
-    message = `The organizer freed the name ${nameOf(me.player)}. Pick yours.`;
+  const before = page && turns();
+  page = whole(data);
+  if (me.player != null && !personName(me.player)) keep({ player: null, claimed: false, pending: null });
+  if (page.reporting && me.claimed && page.you !== me.player) {
+    say(`The organizer freed the name ${personName(me.player)}. Pick yours.`);
     keep({ player: null, claimed: false, pending: null });
   }
-  if (before && before.turn !== myTurn()) {
+  const after = turns();
+  if (before != null && before !== after && me.player != null) {
     shownRound = null;
     changing = null;
-    message = '';
-    if (live.round >= before.round) navigator.vibrate?.(200);
+    say('');
+    if (after) navigator.vibrate?.(200);
   }
+}
+
+/** This phone may have picked its name on another page of the same people: a draft's own link, or the event's. */
+async function recognize() {
+  first = false;
+  if (!page.reporting || page.you != null || me.player != null) return;
+  const others = [];
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('live:') && key !== KEY) others.push(JSON.parse(localStorage.getItem(key)));
+  } catch {
+    // Storage is off
+  }
+  const mine = me.secret;
+  for (const { secret } of others.filter((x) => x?.claimed && x.secret).sort((x, y) => (y.seen ?? 0) - (x.seen ?? 0)).slice(0, 4)) {
+    me.secret = secret;
+    const { you } = await ask(`?v=${encodeURIComponent(page.v)}`);
+    if (you != null) {
+      keep({ player: you, claimed: true, taken: null });
+      return;
+    }
+  }
+  me.secret = mine;
 }
 
 /** Tell the server which name this phone goes by, once players may report. */
 async function claim() {
   try {
-    hear(await ask('/me', 'PUT', { player: me.player }));
+    hear(await ask('/me' + known(), 'PUT', { player: me.player }));
     keep({ claimed: true, taken: null });
-    message = '';
+    say('');
   } catch (error) {
     if (!error.status || error.status >= 429) throw error;
     keep({ claimed: false, taken: me.player });
   }
 }
+/** The version this phone has, so an event only sends what is new. */
+const known = () => (page ? `?v=${encodeURIComponent(page.v)}` : '');
 
 async function sendResult() {
   const { pending } = me;
   try {
-    hear(await ask('/results', 'POST', pending));
-    message = '';
+    hear(await ask('/results' + known(), 'POST', pending));
+    say('');
   } catch (error) {
     if (error.gone || !error.status || error.status >= 429) throw error;
-    message = error.message;
+    say(error.message, pending.draft ?? null);
   }
   if (me.pending === pending) keep({ pending: null });
 }
@@ -169,28 +231,30 @@ async function sendResult() {
 async function poll() {
   clearTimeout(timer);
   if (asking || problem === 'gone') return;
-  const before = JSON.stringify([live?.v, problem, message, me]);
+  const before = JSON.stringify([page?.v, problem, message, me]);
   try {
-    hear(await ask(live ? `?v=${encodeURIComponent(live.v)}` : ''));
-    if (live.reporting && me.player != null && !me.claimed && me.taken !== me.player) await claim();
+    hear(await ask(known()));
+    if (first) await recognize();
+    if (page.reporting && me.player != null && !me.claimed && me.taken !== me.player) await claim();
     if (me.pending) await sendResult();
   } catch (error) {
     if (error.gone) {
       problem = 'gone';
-      live = null;
+      page = null;
     } else if (!error.cut) {
       fails++;
-      if (fails > 1 || !live) problem = 'offline'; // one lost request on a phone is nothing
+      if (fails > 1 || !page) problem = 'offline'; // one lost request on a phone is nothing
     }
   }
-  if (before !== JSON.stringify([live?.v, problem, message, me])) whenIdle(render);
+  if (before !== JSON.stringify([page?.v, problem, message, me])) whenIdle(render);
   schedule();
 }
 
+const over = () => (page?.event ? page.drafts.length > 0 && page.drafts.every((d) => d.phase === 'done') : page?.phase === 'done');
 function schedule() {
   clearTimeout(timer);
   if (problem === 'gone' || document.visibilityState !== 'visible') return;
-  const wait = fails ? Math.min(15000, 1500 * 2 ** (fails - 1)) : live?.phase === 'done' ? SLOW_POLL_MS : POLL_MS;
+  const wait = fails ? Math.min(15000, 1500 * 2 ** (fails - 1)) : over() ? SLOW_POLL_MS : POLL_MS;
   timer = setTimeout(poll, wait * (0.85 + Math.random() * 0.3)); // so a room of phones doesn't ask in step
 }
 
@@ -232,13 +296,13 @@ async function account(method = 'GET', body = undefined) {
 
 function linkHtml() {
   if (!link) return '';
-  const name = esc(nameOf(me.player));
+  const name = esc(personName(me.player));
   const note = linkError ? `<p class="tn-notice" role="status">${esc(linkError)}</p>` : '';
   if (link.player === me.player) {
     return `<section class="lv-link">${note}<p>Your matches as ${name} are in ${esc(link.account)}'s match history.</p>
       <div class="lv-agree"><a class="btn btn-secondary" href="/tournament/matches">See my matches</a><button type="button" class="btn btn-ghost" data-act="unlink">Undo</button></div></section>`;
   }
-  const other = link.player != null && nameOf(link.player);
+  const other = link.player != null && personName(link.player);
   return `<section class="lv-link">${note}<p>${other ? `Your account is linked to ${esc(other)}.` : 'Keep your matches after today?'} The organizer will see that ${name} is ${esc(link.account)}. Other players won't.</p>
     <button type="button" class="btn btn-secondary" data-act="link">${other ? `Link to ${name} instead` : 'Add to my matches'}</button></section>`;
 }
@@ -251,51 +315,137 @@ function render() {
     document.title = 'Tournament';
     return;
   }
-  if (!live) {
+  if (!page) {
     root.innerHTML = problem === 'offline' ? '<div class="lv-empty"><h1>No connection</h1><p>Trying again…</p></div>' : '<div class="lv-empty"><p>Loading…</p></div>';
     return;
   }
-  document.title = live.name || 'Tournament';
-  const state = live.phase === 'setup' ? 'Not started yet' : live.phase === 'done' ? 'Finished' : isTeam(live) ? teamState() : live.playoff ? roundName(live, live.round) : `Round ${live.round} of ${live.rounds}`;
-  const clock = hasClock(live);
-  const standings = () => (live.phase === 'setup' ? later('Standings start with round 1.')
-    : live.format === 'single' ? placesHtml(live, { me: me.player }) : isTeam(live) ? teamStandingsHtml(live, { me: me.player }) : standingsHtml(live, { me: me.player }));
-  const panel = { me: meHtml, round: isTeam(live) ? podsHtml : roundHtml, standings, seating: () => (live.players.length ? seatingHtml(live, { me: me.player }) : later('No players yet.')) }[tab]();
+  document.title = page.name || 'Tournament';
+  if (page.event) { renderEvent(); return; }
+  use(page);
+  draw(live.name || 'Tournament', stateOf(), clockHtml(), tabsOf(live), tab, tab === 'me' ? meHtml() : panelHtml(tab));
+}
+
+/** The page's frame, the same for a tournament and for an event. */
+function draw(title, state, clock, tabs, on, panel) {
   redraw(root, `<header class="lv-head">
-      <div><h1>${esc(live.name || 'Tournament')}</h1><p>${state}</p></div>
-      ${clock ? `<div class="lv-clock"><span class="tn-time" role="timer"></span><small>${live.timer.endsAt != null ? 'left in the round' : 'clock stopped'}</small></div>` : ''}
+      <div><h1>${esc(title)}</h1><p>${state}</p></div>${clock}
     </header>
     ${problem === 'offline' ? `<p class="lv-offline" role="status">No connection. This is from ${new Date(lastHeard).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` : ''}
-    <div class="tn-tabs" role="tablist">${tabsOf(live).map(([id, label]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${tab === id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</div>
+    <div class="tn-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${on === id}" class="${on === id ? 'active' : ''}">${label}</button>`).join('')}</div>
     <div role="tabpanel">${panel}</div>`);
   tick();
 }
+const stateOf = () => (live.phase === 'setup' ? 'Not started yet' : live.phase === 'done' ? 'Finished' : isTeam(live) ? teamState() : live.playoff ? roundName(live, live.round) : `Round ${live.round} of ${live.rounds}`);
+const clockHtml = () => (hasClock(live) ? `<div class="lv-clock"><span class="tn-time" role="timer"></span><small>${live.timer.endsAt != null ? 'left in the round' : 'clock stopped'}</small></div>` : '');
+
+/** One of the tournament's own tabs. */
+function panelHtml(which) {
+  if (which === 'round') return isTeam(live) ? podsHtml() : roundHtml();
+  if (which === 'seating') return live.players.length ? seatingHtml(live, { me: self }) : later('No players yet.');
+  if (live.phase === 'setup') return later('Standings start with round 1.');
+  return live.format === 'single' ? placesHtml(live, { me: self }) : isTeam(live) ? teamStandingsHtml(live, { me: self }) : standingsHtml(live, { me: self });
+}
+
+// ---- An event's page ----
+
+const EVENT_TABS = [['me', 'You'], ['drafts', 'Drafts'], ['overall', 'Standings']];
+function renderEvent() {
+  const { now: on, next } = scheduleOf(page.drafts.map((d) => ({ ...d, data: d })));
+  const state = on.length ? `On now: ${on.map(titleOf).join(', ')}` : next.length ? `Next: ${titleOf(next[0])}${next[0].startsAt ? `, ${startText(next[0].startsAt)}` : ''}` : over() ? 'Finished' : 'Nothing on right now';
+  const draft = tab === 'drafts' && page.drafts.find((d) => d.id === opened);
+  const panel = tab === 'me' ? myEventHtml() : tab === 'overall' ? overallHtml(standings(), { me: me.player, left: page.drafts.filter((d) => !d.counts).map((d) => d.name || 'Draft') }) : draft ? draftHtml(draft) : scheduleHtml();
+  draw(page.name, state, '', EVENT_TABS, tab, panel);
+}
+const standings = () => overallStandings(page.drafts.map((d) => ({ data: d, who: d.who, counts: d.counts })), page.people);
+function startText(ms) {
+  const at = new Date(ms);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  return days === 0 ? time : `${days > 0 && days < 7 ? at.toLocaleDateString([], { weekday: 'long' }) : at.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
+}
+/** Its name, where it is and its clock. The clock is told apart by the draft's id. */
+const draftHead = () => `<div class="le-head"><div><h3>${titleOf(live)}</h3><p>${[live.cube && esc(live.cube), stateOf()].filter(Boolean).join(' · ')}</p></div>
+  ${hasClock(live) ? `<span class="tn-time" data-clock="${live.id}" role="timer"></span>` : ''}</div>`;
+
+/** What to do now, in whichever draft; then what comes next, and how it went. */
+function myEventHtml() {
+  if (me.player == null) return pickerHtml();
+  const mine = myDrafts();
+  const inIt = (d) => stillPlaying(d).some((id) => d.who[id] === me.player);
+  const on = mine.filter((d) => d.phase === 'playing').sort((a, b) => inIt(b) - inIt(a));
+  const cards = on.map((d) => {
+    use(d);
+    return `<section class="le-draft">${draftHead()}${isTeam(live) ? teamMineHtml() : `<div class="lv-me">${mineHtml()}</div>${historyHtml()}`}</section>`;
+  }).join('');
+  const { next, later: rest, done } = scheduleOf(mine.map((d) => ({ ...d, data: d })));
+  const coming = [...next, ...rest];
+  const row = (d, text) => `<li><button type="button" data-act="open" data-id="${d.id}"><strong>${titleOf(d)}</strong><span>${text}</span></button></li>`;
+  const soon = coming.map((d) => row(d, [d.startsAt ? startText(d.startsAt) : 'Not started yet', d.cube && esc(d.cube), `you're in seat ${d.players.findIndex((p) => d.who[p.id] === me.player) + 1}`].filter(Boolean).join(' · '))).join('');
+  const over_ = done.map((d) => {
+    use(d);
+    const place = isTeam(d) || d.playoff ? null : table(d).find((r) => r.id === self);
+    const at = d.playoff && placesOf(d).find((p) => p.id === self);
+    return row(d, place ? `${ordinal(place.rank)} of ${d.players.length}, ${place.wins}-${place.losses}-${place.draws}` : at ? `${placeText(at)} of ${d.players.length}` : 'Finished');
+  }).join('');
+  const total = standings().find((r) => r.id === me.player);
+  const idle = on.length ? '' : `<section class="lv-me"><h2>${coming.length ? "You're not playing right now" : done.length ? "You've played all your drafts" : "You're not in a draft yet"}</h2>
+    <p>${coming.length ? 'Your table shows up here when your next draft starts.' : 'The organizer puts you in one. It shows up here by itself.'}</p></section>`;
+  return `<div class="le-now">${said_()}${cards}${idle}
+    ${soon ? `<section><h3 class="le-title">Coming up for you</h3><ul class="le-list">${soon}</ul></section>` : ''}
+    ${total ? `<section><h3 class="le-title">Overall: ${ordinal(total.rank)}, ${total.points} points, ${total.wins}-${total.losses}-${total.draws}</h3>${over_ ? `<ul class="le-list">${over_}</ul>` : ''}</section>` : ''}</div>${linkHtml()}${notMe()}`;
+}
+/** A message that isn't about one of the drafts. */
+const said_ = () => (message && messageAt == null ? `<p class="tn-notice" role="status">${esc(message)}</p>` : '');
+
+function scheduleHtml() {
+  const s = scheduleOf(page.drafts.map((d) => ({ ...d, data: d })));
+  const part = (title, list) => (list.length ? `<h3 class="le-title">${title}</h3><ul class="le-list">${list.map((d) => {
+    use(d);
+    const mine = Object.values(d.who).includes(me.player);
+    return `<li><button type="button" data-act="open" data-id="${d.id}"><strong>${titleOf(d)}</strong><span>${[d.cube && esc(d.cube), d.phase === 'setup' ? (d.startsAt ? startText(d.startsAt) : 'not started yet') : stateOf(), `${d.players.length} players`, mine && '<b class="mine">you play</b>'].filter(Boolean).join(' · ')}</span></button></li>`;
+  }).join('')}</ul>` : '');
+  return page.drafts.length ? part('On now', s.now) + part(s.next.some((d) => d.startsAt) ? 'Next' : 'Not started', s.next) + part('Later', s.later) + part('Finished', s.done) : later('The drafts show up here when the organizer adds them.');
+}
+
+let draftTab = 'round';
+function draftHtml(d) {
+  use(d);
+  const tabs = tabsOf(live).slice(1);
+  return `<button type="button" class="btn btn-secondary btn-sm le-back" data-act="open" data-id="">All drafts</button>${draftHead()}
+    <div class="lv-rounds" role="group" aria-label="Show">${tabs.map(([id, label]) => `<button type="button" class="btn btn-sm ${draftTab === id ? 'btn-primary' : 'btn-secondary'}" data-act="draft-tab" data-tab="${id}" aria-pressed="${draftTab === id}">${label}</button>`).join('')}</div>
+    ${panelHtml(draftTab)}`;
+}
+
 const later = (text) => `<p class="lv-later">${text}</p>`;
 
 function tick() {
-  const el = root.querySelector('.tn-time');
-  if (el && live) showClock(el, live, now());
+  if (!page) return;
+  for (const el of root.querySelectorAll('.tn-time')) {
+    const t = page.event ? page.drafts.find((d) => d.id === Number(el.dataset.clock)) : page;
+    if (t) showClock(el, t, now());
+  }
 }
 
+const notMe = () => `<p class="lv-notme">You're following ${esc(personName(me.player))}. <button type="button" class="btn btn-ghost btn-sm" data-act="unpick">Not you?</button></p>`;
 function meHtml() {
   return me.player == null ? pickerHtml() : `${isTeam(live) ? teamMineHtml() : `<section class="lv-me">${mineHtml()}</section>${historyHtml()}`}${linkHtml()}
-    <p class="lv-notme">You're following ${esc(nameOf(me.player))}. <button type="button" class="btn btn-ghost btn-sm" data-act="unpick">Not you?</button></p>`;
+    ${notMe()}`;
 }
 
 function pickerHtml() {
-  if (!live.players.length) return later('The organizer is still adding players. This page fills in by itself.');
-  const names = [...live.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => {
-    const taken = live.picked.includes(p.id);
+  if (!everyone().length) return later('The organizer is still adding players. This page fills in by itself.');
+  const names = [...everyone()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => {
+    const taken = page.picked.includes(p.id);
     return `<button type="button" class="btn btn-secondary" data-act="pick" data-id="${p.id}"><span>${esc(p.name)}</span>${taken ? '<small>picked</small>' : ''}</button>`;
   }).join('');
   return `<section class="lv-pick"><h2>Which one is you?</h2>
-    ${message ? `<p class="tn-notice" role="status">${esc(message)}</p>` : '<p class="muted">Pick your name to see your table each round. This phone remembers it.</p>'}
+    ${message ? `<p class="tn-notice" role="status">${esc(message)}</p>` : `<p class="muted">Pick your name to see your table${page.event ? ' in every draft' : ' each round'}. This phone remembers it.</p>`}
     <div class="lv-names">${names}</div></section>`;
 }
 
 function mineHtml() {
-  const seat = live.players.findIndex((p) => p.id === me.player);
-  const row = live.phase === 'setup' ? null : table(live).find((r) => r.id === me.player);
+  const seat = live.players.findIndex((p) => p.id === self);
+  const row = live.phase === 'setup' ? null : table(live).find((r) => r.id === self);
   if (live.phase === 'setup') return `<h2>You're in seat ${seat + 1}</h2><p>${live.format === 'single' ? "The bracket hasn't" : "Round 1 hasn't"} started. Your table shows up here when it does.</p>`;
   if (live.playoff) return bracketMineHtml(seat);
   if (live.phase === 'done') {
@@ -311,7 +461,7 @@ function mineHtml() {
 
 /** Where this player stands in the bracket: playing, waiting for an opponent, out, or the winner. */
 function bracketMineHtml(seat) {
-  const place = placesOf(live).find((p) => p.id === me.player);
+  const place = placesOf(live).find((p) => p.id === self);
   const champion = winnerOf(live);
   const won = champion != null ? ` ${esc(nameOf(champion))} won.` : '';
   const m = myMatch();
@@ -326,7 +476,7 @@ function bracketMineHtml(seat) {
   const rival = mySide(m) === 'a' ? m.seat_b : m.seat_a;
   const result = m.seat_b == null || slot.walkover ? '' : resultHtml(m, nameOf(rival));
   if (slot.winner == null) return `<p class="lv-table">${matchName(live, m.round)}, table <strong>${m.table}</strong></p><h2>You're playing ${esc(nameOf(rival))}</h2>${result}`;
-  if (slot.winner !== me.player) {
+  if (slot.winner !== self) {
     const why = live.players[seat].dropped ? "You've dropped out." : `${esc(nameOf(rival))} goes through.`;
     return `<h2>You finished ${placeText(place)}</h2><p>${champion != null ? won : why}</p>${result}`;
   }
@@ -346,16 +496,16 @@ const words = (s) => `${s[0] > s[1] ? 'you won' : s[0] < s[1] ? 'you lost' : 'a 
 function resultHtml(m, rival) {
   const opp = esc(rival);
   // In a team draft there can be two of these at once, so it's said above them
-  const note = message && !isTeam(live) ? `<p class="tn-notice" role="status">${esc(message)}</p>` : '';
+  const note = said() && !isTeam(live) && (!page.event || messageAt != null) ? `<p class="tn-notice" role="status">${esc(said())}</p>` : '';
   const score = turn(m, scoreOf(m));
   const side = mySide(m);
   const act = (what) => `data-act="${what}" data-match="${keyOf(m)}"`;
-  if (me.pending && `${me.pending.round}:${me.pending.opponent}` === keyOf(m)) return `<div class="lv-result"><p><strong>Sending: ${words(me.pending.score)}…</strong></p><p class="muted">Keep this page open. It goes through as soon as there's a connection.</p></div>`;
+  if (me.pending && `${me.pending.draft ?? ''}:${me.pending.round}:${me.pending.opponent}` === keyOf(m)) return `<div class="lv-result"><p><strong>Sending: ${words(me.pending.score)}…</strong></p><p class="muted">Keep this page open. It goes through as soon as there's a connection.</p></div>`;
   // Two of the people running it entered different scores, or players did before reporting was turned off
   if (m.other && (m.by === 'staff' || !live.reporting)) return `<div class="lv-result disputed">${note}<p><strong>Two different scores were entered</strong></p><p class="muted">The organizer will settle it.</p></div>`;
   if (!live.reporting || live.phase === 'done') return score ? `<div class="lv-result"><p><strong>Result: ${words(score)}</strong></p></div>` : '<p class="muted">Tell the organizer your result when you finish.</p>';
   if (!me.claimed) {
-    return `<div class="lv-result">${score ? `<p><strong>Result: ${words(score)}</strong></p>` : ''}<p class="muted">Another phone already picked ${esc(nameOf(me.player))}, so this one can't report results. If that's you, ask the organizer to free the name.</p>
+    return `<div class="lv-result">${score ? `<p><strong>Result: ${words(score)}</strong></p>` : ''}<p class="muted">Another phone already picked ${esc(nameOf(self))}, so this one can't report results. If that's you, ask the organizer to free the name.</p>
       <button type="button" class="btn btn-secondary" data-act="claim">Try again</button></div>`;
   }
   if (m.by === 'staff') return `<div class="lv-result">${note}<p><strong>Result: ${words(score)}</strong></p><p class="muted">Entered by the organizer. Tell them if it's wrong.</p></div>`;
@@ -390,7 +540,7 @@ function scoresHtml(m, mine, again) {
 
 /** Where this player's pod is; without a name, or a team, where the last one is. */
 function teamState() {
-  const at = me.player == null ? null : seatOf(live, me.player);
+  const at = self == null ? null : seatOf(live, self);
   if (at || pods(live) === 1) {
     const pod = at ? at.team >> 1 : 0;
     return `${pods(live) > 1 ? `Pod ${pod + 1}, ` : ''}${podScore(live, pod).left ? `round ${podRound(live, pod)} of ${live.rounds}` : 'all played'}`.replace(/^[ra]/, (c) => c.toUpperCase());
@@ -400,7 +550,7 @@ function teamState() {
 
 /** The team, its score, who to play now, and the last result while it can still be changed here. */
 function teamMineHtml() {
-  const at = seatOf(live, me.player);
+  const at = seatOf(live, self);
   const card = (html) => `<section class="lv-me">${html}</section>`;
   const setup = live.phase === 'setup';
   if (!at) return card(setup ? "<h2>You're not in a team yet</h2><p>The organizer is still making them. Yours shows up here.</p>" : "<h2>You're not in a team</h2><p>If that's wrong, tell the organizer.</p>");
@@ -413,8 +563,8 @@ function teamMineHtml() {
   const next = myMatch();
   const last = mine.filter((m) => m.reported).at(-1);
   // Agreed on, or entered by the organizer: nothing to do about it here
-  const open = last && live.phase === 'playing' && live.reporting && me.claimed && (last.other || ['a', 'b'].includes(last.by)) && canStillReport(live, last.round, me.player) ? last : null;
-  const myself = live.players.find((p) => p.id === me.player);
+  const open = last && live.phase === 'playing' && live.reporting && me.claimed && (last.other || ['a', 'b'].includes(last.by)) && canStillReport(live, last.round, self) ? last : null;
+  const myself = live.players.find((p) => p.id === self);
   let now;
   if (!at.holds) now = `<h2>${esc(nameOf(holderOf(live.teams[at.team].seats[at.seat])))} took your place</h2><p>The matches you played still count, for you and for ${name}.</p>`;
   else if (myself.dropped) now = `<h2>You've left</h2><p>Matches you hadn't played are wins for your opponents. If that's wrong, tell the organizer.</p>`;
@@ -430,7 +580,7 @@ function teamMineHtml() {
     now = `<h2>${s.winner == null ? s.drawn ? 'Your pod ended in a draw' : "You've played all your matches" : s.winner === at.team ? `${name} won${pods(live) > 1 ? ' the pod' : ''}` : `${esc(teamName(live, s.winner))} won${pods(live) > 1 ? ' the pod' : ''}`}</h2>
       <p>${s.winner === at.team ? 'Congratulations! ' : ''}${s.winner == null && !s.drawn ? left.trim() : `${s.wins[at.team % 2]} matches to ${s.wins[1 - (at.team % 2)]}.${left}`}</p>`;
   }
-  const said = message ? `<p class="tn-notice" role="status">${esc(message)}</p>` : '';
+  const note = said() && (!page.event || messageAt != null) ? `<p class="tn-notice" role="status">${esc(said())}</p>` : '';
   const rest = mine.filter((m) => m !== next && m !== open);
   const rows = rest.map((m) => {
     const won = walkover(live, m);
@@ -438,7 +588,7 @@ function teamMineHtml() {
     const how = m.other ? 'being settled' : score ? `${score[0] > score[1] ? 'won' : score[0] < score[1] ? 'lost' : 'drew'} ${score[0]}-${score[1]}` : won === 'none' ? 'not played' : won ? (myself.dropped ? 'you left' : 'they left, 2-0') : 'to come';
     return `<li><span>Round ${m.round}</span><strong>${esc(nameOf(rivalOf(m)))}</strong><span>${how}</span></li>`;
   }).join('');
-  return `${scoreHtml(live, pod, { me: at.team })}${said}${card(team + now)}
+  return `${scoreHtml(live, pod, { me: at.team })}${note}${card(team + now)}
     ${open ? `<section class="lv-me lv-last"><h3>Round ${open.round} against ${esc(nameOf(rivalOf(open)))}</h3>${resultHtml(open, nameOf(rivalOf(open)))}</section>` : ''}
     ${rows ? `<section class="lv-history"><h3>Your ${next || open ? 'other ' : ''}matches</h3><ul>${rows}</ul></section>` : ''}`;
 }
@@ -446,10 +596,10 @@ function teamMineHtml() {
 /** Every pod's score and matches, this player's own first. */
 function podsHtml() {
   if (!live.matches.length) return later('The matches show up here when play starts.');
-  const at = me.player == null ? null : seatOf(live, me.player);
+  const at = self == null ? null : seatOf(live, self);
   const mine = at ? at.team >> 1 : 0;
   const order = Array.from({ length: pods(live) }, (_, i) => i).sort((x, y) => (y === mine) - (x === mine) || x - y);
-  const side = (m, id, won) => `<strong class="${won ? 'won' : ''} ${id === me.player ? 'me' : ''}">${esc(nameOf(id))}${!m.reported && live.players.find((p) => p.id === id).dropped ? '<small>left</small>' : ''}</strong>`;
+  const side = (m, id, won) => `<strong class="${won ? 'won' : ''} ${id === self ? 'me' : ''}">${esc(nameOf(id))}${!m.reported && live.players.find((p) => p.id === id).dropped ? '<small>left</small>' : ''}</strong>`;
   const row = (m) => {
     const s = countedScore(live, m);
     const score = m.other ? '<span class="lv-score" title="Two different scores were entered">being settled</span>' : `<span class="lv-score">${s ? (walkover(live, m) === 'none' ? 'not played' : `${s[0]}-${s[1]}`) : 'vs'}</span>`;
@@ -468,7 +618,7 @@ function historyHtml() {
     return `<li><span>${matchName(live, m.round)}</span><strong>${text}</strong><span>${m.seat_b == null && inBracket(live, m.round) ? 'went through' : m.other ? 'being settled' : !score ? 'no result' : `${score[0] > score[1] ? 'won' : score[0] < score[1] ? 'lost' : 'drew'} ${score[0]}-${score[1]}`}</span></li>`;
   });
   if (!rows.length) return '';
-  const r = table(live).find((x) => x.id === me.player);
+  const r = table(live).find((x) => x.id === self);
   return `<section class="lv-history"><h3>Your ${live.playoff ? 'other ' : ''}matches${live.phase === 'done' || live.format === 'single' ? '' : ` <span class="muted">${r.points} points, ${r.wins}-${r.losses}-${r.draws}, ${ordinal(r.rank)}</span>`}</h3><ul>${rows.join('')}</ul></section>`;
 }
 
@@ -476,18 +626,18 @@ function roundHtml() {
   if (!live.round) return later(live.format === 'single' ? 'The bracket shows up here.' : 'Round 1 pairings show up here.');
   const swiss = live.playoff ? live.playoff.from - 1 : live.round;
   const round = shownRound ?? live.round;
-  const side = (m, id, won) => `<strong class="${won ? 'won' : ''} ${id === me.player ? 'me' : ''}">${esc(nameOf(id))}</strong>`;
+  const side = (m, id, won) => `<strong class="${won ? 'won' : ''} ${id === self ? 'me' : ''}">${esc(nameOf(id))}</strong>`;
   const rows = live.matches.filter((m) => m.round === round).map((m) => {
     if (m.seat_b == null) return `<li class="bye"><span class="lv-no"></span>${side(m, m.seat_a)}<span class="lv-score">bye</span><span></span></li>`;
     const score = m.other ? '<span class="lv-score" title="Two different scores were reported">being settled</span>'
       : `<span class="lv-score">${m.reported ? `${m.wins_a}-${m.wins_b}` : 'vs'}</span>`;
-    return `<li class="${[m.seat_a, m.seat_b].includes(me.player) ? 'mine' : ''}"><span class="lv-no" aria-label="Table ${m.table}">${m.table}</span>${side(m, m.seat_a, m.wins_a > m.wins_b)}${score}${side(m, m.seat_b, m.wins_b > m.wins_a)}</li>`;
+    return `<li class="${[m.seat_a, m.seat_b].includes(self) ? 'mine' : ''}"><span class="lv-no" aria-label="Table ${m.table}">${m.table}</span>${side(m, m.seat_a, m.wins_a > m.wins_b)}${score}${side(m, m.seat_b, m.wins_b > m.wins_a)}</li>`;
   }).join('');
   const chip = (r, label, on) => `<button type="button" class="btn btn-sm ${on ? 'btn-primary' : 'btn-secondary'}" data-act="round" data-round="${r}" aria-pressed="${on}">${label}</button>`;
   const rounds = swiss > (live.playoff ? 0 : 1) ? `<div class="lv-rounds" role="group" aria-label="Round">${live.playoff ? chip(live.round, 'Playoff', inBracket(live, round)) : ''}${Array.from({ length: swiss }, (_, i) => i + 1).map((r) => chip(r, `Round ${r}`, r === round)).join('')}</div>` : '';
   if (inBracket(live, round)) {
-    return `${rounds}${championHtml(live)}${bracketHtml(live, { me: me.player })}
-      ${winnerOf(live) != null && live.format !== 'single' ? `<h3 class="tn-part">Final places</h3>${placesHtml(live, { me: me.player })}` : ''}`;
+    return `${rounds}${championHtml(live)}${bracketHtml(live, { me: self })}
+      ${winnerOf(live) != null && live.format !== 'single' ? `<h3 class="tn-part">Final places</h3>${placesHtml(live, { me: self })}` : ''}`;
   }
   return `${rounds}<ul class="lv-pairs"><li class="lv-pairs-head" aria-hidden="true"><span class="lv-no">Table</span></li>${rows}</ul>`;
 }
@@ -496,33 +646,41 @@ function roundHtml() {
 
 root.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-act]');
-  if (!btn || !live) return;
+  if (!btn || !page) return;
   switch (btn.dataset.act) {
-    case 'tab': tab = btn.dataset.tab; shownRound = null; break;
+    case 'tab': tab = btn.dataset.tab; shownRound = null; opened = null; break;
+    case 'open':
+      tab = 'drafts';
+      opened = Number(btn.dataset.id) || null;
+      draftTab = 'round';
+      shownRound = null;
+      window.scrollTo(0, 0);
+      break;
+    case 'draft-tab': draftTab = btn.dataset.tab; shownRound = null; break;
     case 'round': shownRound = Number(btn.dataset.round); break;
     case 'pick':
-      message = '';
+      say('');
       keep({ player: Number(btn.dataset.id), claimed: false, taken: null });
-      if (live.reporting) act(claim);
+      if (page.reporting) act(claim);
       break;
     case 'claim': act(claim); return;
     case 'link': account('PUT', { player: me.player }); return;
     case 'unlink': account('DELETE'); return;
     case 'unpick': {
       const { claimed } = me;
-      message = '';
+      say('');
       changing = null;
       keep({ player: null, claimed: false, pending: null, taken: null });
-      if (claimed) act(async () => hear(await ask('/me', 'DELETE')));
+      if (claimed) act(async () => hear(await ask(`/me${known()}`, 'DELETE')));
       break;
     }
-    case 'change': changing = btn.dataset.match; message = ''; break;
+    case 'change': changing = btn.dataset.match; say(''); break;
     case 'keep': changing = null; break;
     case 'score': {
-      const [round, opponent] = btn.dataset.match.split(':').map(Number);
+      const [draft, round, opponent] = btn.dataset.match.split(':').map(Number);
       changing = null;
-      message = '';
-      keep({ pending: { id: randomId(12), round, opponent, score: btn.dataset.score.split(',').map(Number) } });
+      say('');
+      keep({ pending: { id: randomId(12), ...(draft && { draft }), round, opponent, score: btn.dataset.score.split(',').map(Number) } });
       act(sendResult);
       break;
     }
@@ -536,7 +694,7 @@ async function act(todo) {
   try {
     await todo();
   } catch (error) {
-    if (error.gone) { problem = 'gone'; live = null; } else fails = Math.max(1, fails);
+    if (error.gone) { problem = 'gone'; page = null; } else fails = Math.max(1, fails);
   }
   whenIdle(render);
   schedule();

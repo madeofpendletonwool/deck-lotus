@@ -30,6 +30,19 @@ export function standingsHtml(t, { action = null, me = null } = {}) {
     <p class="an-note">Ties break on OMW%, then GW%, then OGW%. A dropped player isn't paired again; their results still count for everyone they played.${lateFrom.size ? " Rounds that a late player missed don't count in anybody else's tiebreaks." : ''}</p>`;
 }
 
+/** An event's standings over all its drafts. rows: see overallStandings. `left`: names of the drafts that don't count. */
+export function overallHtml(rows, { me = null, left = [] } = {}) {
+  const table = rows.length ? `<div class="tn-scroll"><table class="tn-standings"><thead><tr><th class="num">#</th><th>Player</th><th class="num" title="Match points: 3 for a win, 1 for a draw">MP</th><th class="num" title="Wins, losses, draws">Record</th>
+      <th class="num">Drafts</th><th class="num" title="Match-win percentage">MW%</th><th class="num" title="Opponents' match-win percentage">OMW%</th><th class="num" title="Game-win percentage">GW%</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr class="${r.id === me ? 'me' : ''}"><td class="num">${r.rank}</td><th scope="row">${esc(r.name)}${r.gone ? ' <span class="muted">went home</span>' : ''}</th>
+        <td class="num"><strong>${r.points}</strong></td><td class="num">${r.wins}-${r.losses}-${r.draws}</td><td class="num">${r.drafts}</td>
+        <td class="num">${pct(r.matchWinPct)}</td><td class="num">${pct(r.oppMatchWinPct)}</td><td class="num">${pct(r.gameWinPct)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">The overall standings start with the first result.</p>';
+  return `${table}<div class="an-note te-rule"><p>3 points for every match won and 1 for a draw, over all drafts together. So whoever plays more can earn more.</p>
+      <p>Level on points? Then the larger share of matches won (MW%) goes first, whoever played fewer. After that, how well their opponents did (OMW%), then the share of games won (GW%).</p>
+      <p>Swiss rounds, single elimination and team drafts all count. A bye is a win. A playoff after Swiss rounds doesn't count, as only a few play in it.</p>
+      ${left.length ? `<p>Left out by the organizer: ${left.map(esc).join(', ')}.</p>` : ''}</div>`;
+}
+
 /** Each pod as a table seen from above, with lines between round one opponents. */
 export function seatingHtml(t, { me = null } = {}) {
   if (isTeam(t)) return teamSeatingHtml(t, me);

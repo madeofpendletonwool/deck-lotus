@@ -14,6 +14,7 @@
  */
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
+import { newTournament } from '../../../shared/tournament.js';
 import { showToast, formatMana, confirmDialog } from '../utils/ui.js';
 import { COLORS, COLOR_NAMES, tagsOf, cubeCards, manaValue } from '../utils/cube.js';
 import {
@@ -281,7 +282,7 @@ function renderEventList() {
     const trophy = trophies.map((d) => `${escapeHtml(d.seat.player)} ${d.profile ? pips(d.profile.colors) : ''}`).join(', ');
     return `<tr>
       <td>${escapeHtml(e.event_date || '')}</td>
-      <th scope="row"><button type="button" class="ev-link" data-ev-open="${e.id}">${escapeHtml(e.name)}</button>${e.source === 'bots' ? ' <span class="an-pill">bots</span>' : ''}</th>
+      <th scope="row"><button type="button" class="ev-link" data-ev-open="${e.id}">${escapeHtml(e.name)}</button>${e.source === 'bots' ? ' <span class="an-pill">bots</span>' : ''}${e.tournament ? ' <span class="an-pill">from a tournament</span>' : ''}</th>
       <td class="num ev-opt">${e.seats.length}</td>
       <td class="num ev-opt">${r.quality.built}</td>
       <td class="num ev-opt">${status.current}${e.rounds ? ` / ${e.rounds}` : ''}</td>
@@ -294,7 +295,12 @@ function renderEventList() {
     <p class="an-note ins-lede">Record the drafts people play with this cube: who sat where, what they drafted and built, and how their matches went. Run the night here with Swiss pairings, or enter an event run elsewhere by pasting each player's deck and adding the results. The Results tab turns the records into color and card win rates.</p>
     <div class="an-grid">
       <section class="an-section an-wide">
-        <h3>New event</h3>
+        <h3>Run a draft now</h3>
+        <p class="an-note">With a round clock, a page for the players' own phones, playoffs and team drafts. The players and results show up here by themselves, and you can add their decks here.</p>
+        <button type="button" class="btn btn-primary" data-ev="tournament"><i class="ph ph-ranking btn-icon"></i> Start a tournament with this cube</button>
+      </section>
+      <section class="an-section an-wide">
+        <h3>Record an event</h3>
         <div class="ev-new">
           <label>Name <input type="text" id="ev-new-name" maxlength="100" placeholder="Cube night #12" data-ev-focus="new-name"></label>
           <label>Date <input type="date" id="ev-new-date" value="${today()}"></label>
@@ -328,6 +334,28 @@ function seatFlags(seat) {
   return flags.join(' ');
 }
 
+/** Pairing the next round, and matches by hand. Not when a tournament does that. */
+function renderRoundTools(event, status, canPair) {
+  return `<div class="btn-row ev-round-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-ev="pair" ${canPair ? '' : 'disabled'}><i class="ph ph-shuffle"></i> Pair round ${status.next}</button>
+          ${status.open ? `<span class="muted">${status.open} match${status.open === 1 ? '' : 'es'} to report</span>` : ''}
+        </div>
+        <details class="ev-manual">
+          <summary>Add a match by hand</summary>
+          <div class="ev-manual-row">
+            <label>Round <input type="number" id="ev-man-round" min="1" max="20" value="${Math.max(1, status.current || 1)}"></label>
+            <select id="ev-man-a" aria-label="Player">${event.seats.map((s) => `<option value="${s.id}">${escapeHtml(s.player)}</option>`).join('')}</select>
+            <input type="number" id="ev-man-wa" min="0" max="${event.best_of}" value="2" aria-label="Their wins">
+            <span>–</span>
+            <input type="number" id="ev-man-wb" min="0" max="${event.best_of}" value="0" aria-label="Opponent's wins">
+            <select id="ev-man-b" aria-label="Opponent"><option value="">Bye</option>${event.seats.map((s, i) => `<option value="${s.id}"${i === 1 ? ' selected' : ''}>${escapeHtml(s.player)}</option>`).join('')}</select>
+            <button type="button" class="btn btn-ghost btn-sm" data-ev="add-match">Add</button>
+          </div>
+        </details>`;
+}
+
+const tournamentUrl = ({ id, event }) => (event ? `/tournament/event/${event}/${id}` : `/tournament/${id}`);
+
 function renderEvent(event) {
   const { cards } = store.data;
   const table = standings(event.seats, event.matches);
@@ -359,7 +387,7 @@ function renderEvent(event) {
         <label class="btn btn-ghost btn-sm ev-cam" title="Take or add a photo of ${escapeHtml(s.player)}'s deck"><i class="ph ph-camera"></i>${photoCount.get(s.id) ? `<span class="ev-cam-n">${photoCount.get(s.id)}</span>` : ''}<input type="file" accept="image/*" capture="environment" data-ev-photo-seat="${s.id}" hidden></label>
         <button type="button" class="btn ${s.main.length ? 'btn-ghost' : 'btn-secondary'} btn-sm" data-ev-entry="${s.id}"><i class="ph ph-cards"></i><span class="ev-btn-text"> ${s.main.length ? 'Edit deck' : 'Enter deck'}</span></button>
         <button type="button" class="btn btn-ghost btn-sm ev-hide-sm" data-ev-seat-edit="${s.id}" title="Paste a list instead"><i class="ph ph-clipboard-text"></i></button>
-        <button type="button" class="btn btn-ghost btn-sm danger" data-ev-seat-remove="${s.id}" aria-label="Remove ${escapeHtml(s.player)}"><i class="ph ph-trash"></i></button>
+        ${event.tournament ? '' : `<button type="button" class="btn btn-ghost btn-sm danger" data-ev-seat-remove="${s.id}" aria-label="Remove ${escapeHtml(s.player)}"><i class="ph ph-trash"></i></button>`}
       </td></tr>`;
   }).join('');
 
@@ -367,10 +395,11 @@ function renderEvent(event) {
   for (let round = 1; round <= status.current; round++) {
     const ms = event.matches.filter((m) => m.round === round);
     rounds.push(`<div class="ev-round">
-      <h4>Round ${round}${round === status.current && !ms.some((m) => m.reported && m.seat_b != null) ? ` <button type="button" class="btn btn-ghost btn-sm" data-ev="unpair" data-round="${round}" title="Take back this round's pairings">Take back</button>` : ''}</h4>
+      <h4>Round ${round}${!event.tournament && round === status.current && !ms.some((m) => m.reported && m.seat_b != null) ? ` <button type="button" class="btn btn-ghost btn-sm" data-ev="unpair" data-round="${round}" title="Take back this round's pairings">Take back</button>` : ''}</h4>
       <ul class="ev-matches">${ms.map((m) => renderMatch(m, seatName, event)).join('')}</ul>
     </div>`);
   }
+  const fed = event.tournament; // its players and results come from there
   const canPair = !status.open && (!event.rounds || status.current < event.rounds) && event.seats.filter((s) => !s.dropped).length >= 2;
 
   const standingRows = table.map((s) => `<tr>
@@ -384,11 +413,12 @@ function renderEvent(event) {
       <input type="text" class="ev-name" value="${escapeHtml(event.name)}" maxlength="100" data-ev-event-field="name" aria-label="Event name">
       <input type="date" value="${escapeHtml(event.event_date || '')}" data-ev-event-field="event_date" aria-label="Date">
       <label>Kind <select data-ev-event-field="kind">${['draft', 'sealed', 'other'].map((k) => `<option value="${k}"${event.kind === k ? ' selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></label>
-      <label>Rounds <input type="number" min="0" max="20" value="${event.rounds}" data-ev-event-field="rounds"></label>
-      <label>Best of <input type="number" min="1" max="7" value="${event.best_of}" data-ev-event-field="best_of"></label>
+      ${fed ? '' : `<label>Rounds <input type="number" min="0" max="20" value="${event.rounds}" data-ev-event-field="rounds"></label>
+      <label>Best of <input type="number" min="1" max="7" value="${event.best_of}" data-ev-event-field="best_of"></label>`}
       <span class="spacer"></span>
       <button type="button" class="btn btn-ghost btn-sm danger" data-ev="delete-event"><i class="ph ph-trash"></i> Delete event</button>
     </div>
+    ${fed ? `<p class="an-note ev-fed">The players and results come from the tournament ${escapeHtml(fed.name || 'you ran')}, and change there. Decks, photos and notes are yours to add here. <a class="btn btn-secondary btn-sm" data-nav-link href="${tournamentUrl(fed)}">Open the tournament</a></p>` : ''}
     <div class="an-grid">
       <section class="an-section an-wide">
         <h3>Players and decks <span class="muted">${event.seats.length}</span></h3>
@@ -396,10 +426,10 @@ function renderEvent(event) {
         ${event.seats.length ? `<table class="an-table ev-table">
           <thead><tr><th class="num ev-opt">Seat</th><th>Player</th><th>Colors</th><th class="num ev-opt">Main</th><th class="num ev-opt">Side</th><th class="num ev-opt">Lands</th>${key ? `<th class="num ev-opt">${escapeHtml(key)}</th>` : ''}<th class="num">Record</th><th class="ev-opt">Flags</th><th></th></tr></thead>
           <tbody>${seatRows}</tbody></table>` : ''}
-        ${editingSeat && event.seats.some((s) => s.id === editingSeat.id) ? renderSeatEditor() : ''}
+        ${editingSeat && event.seats.some((s) => s.id === editingSeat.id) ? renderSeatEditor(!!fed) : ''}
         <div class="ev-add-seat">
-          <input type="text" id="ev-add-player" maxlength="60" placeholder="Add a player" data-ev-focus="add-player">
-          <button type="button" class="btn btn-ghost btn-sm" data-ev="add-seat"><i class="ph ph-user-plus"></i> Add</button>
+          ${fed ? '' : `<input type="text" id="ev-add-player" maxlength="60" placeholder="Add a player" data-ev-focus="add-player">
+          <button type="button" class="btn btn-ghost btn-sm" data-ev="add-seat"><i class="ph ph-user-plus"></i> Add</button>`}
           <span class="spacer"></span>
           <label class="btn btn-ghost btn-sm" title="Several photos at once; match them to players afterwards"><i class="ph ph-images"></i> Add photos<input type="file" accept="image/*" multiple data-ev-photo-bulk hidden></label>
           ${event.seats.length && entered < event.seats.length ? `<button type="button" class="btn btn-primary btn-sm" data-ev="start-entry"><i class="ph ph-lightning"></i> Enter decks (${entered}/${event.seats.length})</button>` : ''}
@@ -409,22 +439,7 @@ function renderEvent(event) {
       <section class="an-section">
         <h3>Rounds</h3>
         ${rounds.join('') || '<p class="an-note">No rounds yet. Round one pairs players across the table (seat 1 against the middle seat), so nobody plays a neighbour; later rounds pair by record without rematches.</p>'}
-        <div class="btn-row ev-round-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-ev="pair" ${canPair ? '' : 'disabled'}><i class="ph ph-shuffle"></i> Pair round ${status.next}</button>
-          ${status.open ? `<span class="muted">${status.open} match${status.open === 1 ? '' : 'es'} to report</span>` : ''}
-        </div>
-        <details class="ev-manual">
-          <summary>Add a match by hand</summary>
-          <div class="ev-manual-row">
-            <label>Round <input type="number" id="ev-man-round" min="1" max="20" value="${Math.max(1, status.current || 1)}"></label>
-            <select id="ev-man-a" aria-label="Player">${event.seats.map((s) => `<option value="${s.id}">${escapeHtml(s.player)}</option>`).join('')}</select>
-            <input type="number" id="ev-man-wa" min="0" max="${event.best_of}" value="2" aria-label="Their wins">
-            <span>–</span>
-            <input type="number" id="ev-man-wb" min="0" max="${event.best_of}" value="0" aria-label="Opponent's wins">
-            <select id="ev-man-b" aria-label="Opponent"><option value="">Bye</option>${event.seats.map((s, i) => `<option value="${s.id}"${i === 1 ? ' selected' : ''}>${escapeHtml(s.player)}</option>`).join('')}</select>
-            <button type="button" class="btn btn-ghost btn-sm" data-ev="add-match">Add</button>
-          </div>
-        </details>
+        ${fed ? '' : renderRoundTools(event, status, canPair)}
       </section>
       <section class="an-section">
         <h3>Standings</h3>
@@ -480,6 +495,10 @@ function quickResults(bestOf) {
 
 function renderMatch(m, seatName, event) {
   const a = escapeHtml(seatName.get(m.seat_a) || '?');
+  if (event.tournament) {
+    const score = m.seat_b == null ? 'bye' : !m.reported ? 'vs' : `${m.wins_a}–${m.wins_b}${m.draws ? `, ${m.draws} drawn` : ''}`;
+    return `<li class="ev-match"><span class="ev-player ev-a">${a}</span><span class="${m.reported ? '' : 'muted'}">${score}</span>${m.seat_b == null ? '' : `<span class="ev-player ev-b">${escapeHtml(seatName.get(m.seat_b) || '?')}</span>`}</li>`;
+  }
   if (m.seat_b == null) {
     return `<li class="ev-match"><span class="ev-player">${a}</span><span class="muted">bye</span>
       <button type="button" class="btn btn-ghost btn-sm" data-ev-match-remove="${m.id}" aria-label="Remove"><i class="ph ph-x"></i></button></li>`;
@@ -497,12 +516,12 @@ function renderMatch(m, seatName, event) {
   </li>`;
 }
 
-function renderSeatEditor() {
+function renderSeatEditor(fed) {
   const s = editingSeat;
   const key = keyCard();
   return `<div class="ins-drill-panel ev-seat-editor" role="region" aria-label="Edit seat">
     <div class="ins-drill-head"><strong>Seat ${s.seat}</strong>
-      <input type="text" value="${escapeHtml(s.player)}" maxlength="60" data-ev-seat-field="player" data-ev-focus="seat-player" aria-label="Player name">
+      <input type="text" value="${escapeHtml(s.player)}" maxlength="60" data-ev-seat-field="player" data-ev-focus="seat-player" aria-label="Player name" ${fed ? 'readonly title="Change the name in the tournament"' : ''}>
       <button type="button" class="btn btn-ghost btn-sm" data-ev="seat-cancel" aria-label="Close"><i class="ph ph-x"></i></button></div>
     <div class="ev-seat-grid">
       <label>Deck, then the rest of the pool under <code>Sideboard</code>
@@ -514,7 +533,7 @@ function renderSeatEditor() {
       <label><input type="checkbox" data-ev-seat-field="built" ${s.built ? 'checked' : ''}> Built deck (not just a pool)</label>
       <label><input type="checkbox" data-ev-seat-field="lands_known" ${s.lands_known ? 'checked' : ''}> Land count is right</label>
       ${key ? `<label><input type="checkbox" data-ev-seat-field="key_known" ${s.key_known ? 'checked' : ''}> ${escapeHtml(key)} count is right</label>` : ''}
-      <label><input type="checkbox" data-ev-seat-field="dropped" ${s.dropped ? 'checked' : ''}> Dropped</label>
+      ${fed ? '' : `<label><input type="checkbox" data-ev-seat-field="dropped" ${s.dropped ? 'checked' : ''}> Dropped</label>`}
       <span class="spacer"></span>
       <button type="button" class="btn btn-primary btn-sm" data-ev="seat-save"><i class="ph ph-floppy-disk"></i> Save</button>
     </div>
@@ -806,6 +825,17 @@ async function onClick(e) {
     tab = tabBtn.dataset.evTab;
     writePref('cubeEventsTab', tab);
     renderCubeEvents();
+    return;
+  }
+
+  if (t.closest('[data-ev="tournament"]')) {
+    try {
+      const made = await api.request('/tournaments', { method: 'POST', body: JSON.stringify({ data: newTournament(), cube: { deckId } }) });
+      window.history.pushState(null, '', tournamentUrl({ id: made.id }));
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
     return;
   }
 

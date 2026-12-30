@@ -32,14 +32,20 @@ export function readNames(text, t) {
 }
 
 /** `html()` draws it, `act(what, button)` handles a tap on [data-do]; it returns true to close. */
-function openDialog({ label, html, act, update = null }) {
+export function openDialog({ label, html, act, update = null }) {
   const overlay = document.createElement('div');
   overlay.className = 'modal';
   overlay.innerHTML = `<form class="modal-content modal-sm tn-share tn-dialog" role="dialog" aria-label="${label}"></form>`;
   const form = overlay.firstChild;
   const draw = () => {
     const at = form.scrollTop;
+    const { names } = form.elements;
+    const typed = names?.value;
+    const focused = names && document.activeElement === names;
     form.innerHTML = html();
+    // Someone else's change can redraw it while a name is being typed
+    if (typed && form.elements.names) form.elements.names.value = typed;
+    if (focused) form.elements.names?.focus();
     form.scrollTop = at;
   };
   const close = () => {
@@ -66,6 +72,7 @@ function openDialog({ label, html, act, update = null }) {
     const el = e.target.closest('button[data-do]');
     if (el) run(el.dataset.do, el);
   });
+  form.redraw = draw;
   refresh = () => { if (update?.() === 'close') close(); else if (update) draw(); };
   document.body.appendChild(overlay);
   draw();
@@ -74,7 +81,7 @@ function openDialog({ label, html, act, update = null }) {
 
 const toggle = (name, on, label, note) => `<label class="tn-share-switch"><span>${label}<small>${note}</small></span>
   <span class="toggle-switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="toggle-slider"></span></span></label>`;
-const foot = (label, off = false) => `<div class="tn-share-foot"><button type="button" class="btn btn-ghost" data-do="close">Cancel</button>
+export const foot = (label, off = false) => `<div class="tn-share-foot"><button type="button" class="btn btn-ghost" data-do="close">Cancel</button>
   <button type="submit" class="btn btn-primary" ${off ? 'disabled' : ''}>${label}</button></div>`;
 
 export function openLatePlayer({ apply }) {

@@ -4,6 +4,7 @@
  */
 import { esc } from '../utils/escape.js';
 import { bracketOf } from '../../../shared/bracket.js';
+import { isTeam, podSeats, podTeams, seatOf, teamName } from '../../../shared/teams.js';
 import { placesOf, podsOf, roundName, scoreOf, table, timeLeft } from '../../../shared/tournament.js';
 
 export const WARN_MS = 5 * 60000;
@@ -31,6 +32,7 @@ export function standingsHtml(t, { action = null, me = null } = {}) {
 
 /** Each pod as a table seen from above, with lines between round one opponents. */
 export function seatingHtml(t, { me = null } = {}) {
+  if (isTeam(t)) return teamSeatingHtml(t, me);
   const first = t.matches.filter((m) => m.round === 1);
   const bye = first.find((m) => m.seat_b == null)?.seat_a;
   let seat = 0;
@@ -38,24 +40,40 @@ export function seatingHtml(t, { me = null } = {}) {
   const later = t.players.filter((p) => p.late);
   const pods = podsOf(t.players.filter((p) => !p.late));
   const drawn = pods.map((pod, i) => {
-    const at = new Map(pod.map((p, j) => {
-      const angle = (j / pod.length) * 2 * Math.PI - Math.PI / 2;
-      return [p.id, { p, no: ++seat, x: 200 + 128 * Math.cos(angle), y: 150 + 92 * Math.sin(angle) }];
-    }));
-    const lines = first.filter((m) => at.has(m.seat_a) && at.has(m.seat_b)).map((m) => {
-      const [a, b] = [at.get(m.seat_a), at.get(m.seat_b)];
-      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
-    }).join('');
-    const seats = [...at.values()].map(({ p, no, x, y }) => {
-      const label = p.name.length > 14 ? `${p.name.slice(0, 13)}…` : p.name;
-      return `<g class="${p.id === bye ? 'bye' : ''} ${p.id === me ? 'me' : ''}"><title>Seat ${no}: ${esc(p.name)}${p.id === bye ? ', bye in round 1' : ''}</title>
-        <circle cx="${x}" cy="${y}" r="15"/><text class="no" x="${x}" y="${y + 4.5}">${no}</text>
-        <text x="${x}" y="${y < 150 ? y - 22 : y + 31}">${esc(label)}${p.id === bye ? ' (bye)' : ''}</text></g>`;
-    }).join('');
-    return `<figure>${pods.length > 1 ? `<figcaption>Pod ${i + 1}</figcaption>` : ''}
-      <svg viewBox="0 0 400 300" role="img" aria-label="Seats in order: ${esc(pod.map((p) => p.name).join(', '))}"><ellipse cx="200" cy="150" rx="128" ry="92"/>${lines}${seats}</svg></figure>`;
+    const seats = pod.map((p) => ({ name: p.name, no: ++seat, look: `${p.id === bye ? 'bye' : ''} ${p.id === me ? 'me' : ''}`, note: p.id === bye ? 'bye' : '' }));
+    const pairs = first.map((m) => [m.seat_a, m.seat_b].map((id) => pod.findIndex((p) => p.id === id))).filter((pair) => !pair.includes(-1));
+    return tableHtml(seats, pairs, pods.length > 1 ? `Pod ${i + 1}` : '');
   }).join('');
   return `<div class="tn-pods">${drawn}</div><p class="an-note">Lines join round 1 opponents. Seat 1 is at the top, then clockwise.${later.length ? ` Came later, without a seat: ${later.map((p) => esc(p.name)).join(', ')}.` : ''}</p>`;
+}
+
+/** A table from above. seats: [{ name, no, look: a class, note }], pairs: [[index, index]] who meet in round 1. */
+function tableHtml(seats, pairs, caption) {
+  const at = seats.map((s, i) => {
+    const angle = (i / seats.length) * 2 * Math.PI - Math.PI / 2;
+    return { ...s, x: 200 + 128 * Math.cos(angle), y: 150 + 92 * Math.sin(angle) };
+  });
+  const lines = pairs.map(([a, b]) => `<line x1="${at[a].x}" y1="${at[a].y}" x2="${at[b].x}" y2="${at[b].y}"/>`).join('');
+  const drawn = at.map(({ name, no, look, note, x, y }) => {
+    const label = name.length > 14 ? `${name.slice(0, 13)}…` : name;
+    return `<g class="${look}"><title>Seat ${no}: ${esc(name)}${note ? `, ${note} in round 1` : ''}</title>
+        <circle cx="${x}" cy="${y}" r="15"/><text class="no" x="${x}" y="${y + 4.5}">${no}</text>
+        <text x="${x}" y="${y < 150 ? y - 22 : y + 31}">${esc(label)}${note ? ` (${note})` : ''}</text></g>`;
+  }).join('');
+  return `<figure>${caption ? `<figcaption>${caption}</figcaption>` : ''}
+      <svg viewBox="0 0 400 300" role="img" aria-label="Seats in order: ${esc(seats.map((s) => s.name).join(', '))}"><ellipse cx="200" cy="150" rx="128" ry="92"/>${lines}${drawn}</svg></figure>`;
+}
+
+/** Team drafts: the teams alternate, and each seat shows who holds it now. */
+function teamSeatingHtml(t, me) {
+  const name = (id) => t.players.find((p) => p.id === id)?.name ?? 'free';
+  const drawn = podTeams(t).map((teams, pod, all) => {
+    const seats = podSeats(t, pod).map((id, i) => ({ name: name(id), no: i + 1, look: `${i % 2 ? 'second' : 'first'} ${id != null && id === me ? 'me' : ''}`, note: '' }));
+    const caption = `${all.length > 1 ? `Pod ${pod + 1}: ` : ''}${teams.map((i) => `<span class="tn-dot ${i % 2 ? 'second' : 'first'}">${esc(teamName(t, i))}</span>`).join(' ')}`;
+    return tableHtml(seats, [[0, 3], [1, 4], [2, 5]], caption);
+  }).join('');
+  const out = t.players.filter((p) => !seatOf(t, p.id));
+  return `<div class="tn-pods">${drawn}</div><p class="an-note">Teams take turns around the table. Lines join round 1 opponents. Seat 1 is at the top, then clockwise.${out.length ? ` Not in a team: ${out.map((p) => esc(p.name)).join(', ')}.` : ''}</p>`;
 }
 
 const ordinal = (n) => `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;

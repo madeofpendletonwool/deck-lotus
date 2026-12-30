@@ -162,7 +162,7 @@ export const someNames = (names) => (names.length > 4 ? `${names.slice(0, 3).joi
 export function openMoveOut({ draft, done }) {
   const inIt = new Set(Object.values(draft.who));
   const elsewhere = new Set(events.current().drafts.filter((d) => d.id !== draft.id).flatMap((d) => Object.values(d.who)));
-  const only = [...inIt].filter((id) => !elsewhere.has(id)).length;
+  const only = [...inIt].filter((id) => !elsewhere.has(id)).map((id) => events.person(id)?.name).filter(Boolean);
   formDialog({
     label: 'Move out of the event',
     html: `<h2>Move ${esc(nameOfDraft(draft))} out?</h2>
@@ -171,7 +171,7 @@ export function openMoveOut({ draft, done }) {
         <li>The event's helpers can't open it any more.</li>
         <li>${draft.shared ? 'Its own link goes on working, for the phones that picked a name here too.' : "The event's link stops showing it. You can turn on a link of its own afterwards."}</li>
         <li>Accounts stay linked, so it stays in players' match histories.</li></ul>
-      ${only ? toggle('forget', false, `Take ${plural(only, 'player')} off the event's list`, only === 1 ? 'They are in no other draft.' : 'Those who are in no other draft.') : ''}
+      ${only.length ? toggle('forget', false, `Take ${plural(only.length, 'player')} off the event's list`, `In no other draft: ${esc(someNames(only))}.`) : ''}
       ${foot('Move it out')}`,
     submit: async (elements) => { await events.change(`/drafts/${draft.id}/out`, 'POST', { forget: !!elements.forget?.checked }); done(); },
   });
@@ -246,8 +246,8 @@ export function openPlayer({ person, done }) {
       ${field('Name', text('name', person.name, 'maxlength="40"'), 'Changes in every draft.')}
       ${toggle('gone', person.gone, 'Went home', `${leaving || 'They stay in the standings.'} Coming back? Turn it off, and add them to a draft.`)}
       ${others.length ? field('On the list twice?', select('into', [['', 'No'], ...others.map((p) => [p.id, `Same person as ${p.name}`])], ''), 'The other one takes over the drafts, phone and account.') : ''}
-      ${foot('Save')}
-      ${started ? '' : '<button type="button" class="btn btn-ghost" data-do="remove">Remove from the event</button>'}`,
+      ${started ? '' : '<button type="button" class="btn btn-ghost" data-do="remove">Remove from the event</button>'}
+      ${foot('Save')}`,
     submit: async (elements, what) => {
       const path = `/players/${person.id}`;
       if (what === 'remove') await events.change(path, 'DELETE');

@@ -93,7 +93,7 @@ const now = () => Date.now() + skew;
 const nameOf = (id) => live.players.find((p) => p.id === id)?.name ?? '';
 const plays = (m) => [m.seat_a, m.seat_b].includes(self);
 const rivalOf = (m) => (m.seat_a === self ? m.seat_b : m.seat_a);
-const keyOf = (m) => `${page.event ? live.id : ''}:${m.round}:${rivalOf(m)}`;
+const keyOf = (m) => `${m.round}:${rivalOf(m)}${page.event ? `:${live.id}` : ''}`;
 /** This round's match. In the bracket, the furthest one this player got to. In a team draft, their next one. */
 const myMatch = () => (isTeam(live) ? live.matches.find((m) => plays(m) && toPlay(live, m)) : live.playoff ? live.matches.filter((m) => inBracket(live, m.round) && plays(m)).at(-1)
   : live.matches.find((m) => m.round === live.round && plays(m)));
@@ -387,12 +387,12 @@ function myEventHtml() {
     const at = d.playoff && placesOf(d).find((p) => p.id === self);
     return row(d, place ? `${ordinal(place.rank)} of ${d.players.length}, ${place.wins}-${place.losses}-${place.draws}` : at ? `${placeText(at)} of ${d.players.length}` : 'Finished');
   }).join('');
-  const total = standings().find((r) => r.id === me.player);
+  const total = standings().find((r) => r.id === me.player && r.wins + r.losses + r.draws);
   const idle = on.length ? '' : `<section class="lv-me"><h2>${coming.length ? "You're not playing right now" : done.length ? "You've played all your drafts" : "You're not in a draft yet"}</h2>
-    <p>${coming.length ? 'Your table shows up here when your next draft starts.' : 'The organizer puts you in one. It shows up here by itself.'}</p></section>`;
+    <p>${coming.length ? 'Your table shows up here when your next draft starts.' : done.length ? 'If you join another one, it shows up here by itself.' : 'The organizer puts you in one. It shows up here by itself.'}</p></section>`;
   return `<div class="le-now">${said_()}${cards}${idle}
     ${soon ? `<section><h3 class="le-title">Coming up for you</h3><ul class="le-list">${soon}</ul></section>` : ''}
-    ${total ? `<section><h3 class="le-title">Overall: ${ordinal(total.rank)}, ${total.points} points, ${total.wins}-${total.losses}-${total.draws}</h3>${over_ ? `<ul class="le-list">${over_}</ul>` : ''}</section>` : ''}</div>${linkHtml()}${notMe()}`;
+    ${total || over_ ? `<section><h3 class="le-title">${total ? `Overall: ${ordinal(total.rank)}, ${total.points} points, ${total.wins}-${total.losses}-${total.draws}` : 'Finished'}</h3>${over_ ? `<ul class="le-list">${over_}</ul>` : ''}</section>` : ''}</div>${linkHtml()}${notMe()}`;
 }
 /** A message that isn't about one of the drafts. */
 const said_ = () => (message && messageAt == null ? `<p class="tn-notice" role="status">${esc(message)}</p>` : '');
@@ -500,7 +500,7 @@ function resultHtml(m, rival) {
   const score = turn(m, scoreOf(m));
   const side = mySide(m);
   const act = (what) => `data-act="${what}" data-match="${keyOf(m)}"`;
-  if (me.pending && `${me.pending.draft ?? ''}:${me.pending.round}:${me.pending.opponent}` === keyOf(m)) return `<div class="lv-result"><p><strong>Sending: ${words(me.pending.score)}…</strong></p><p class="muted">Keep this page open. It goes through as soon as there's a connection.</p></div>`;
+  if (me.pending && [me.pending.round, me.pending.opponent, me.pending.draft].filter(Boolean).join(':') === keyOf(m)) return `<div class="lv-result"><p><strong>Sending: ${words(me.pending.score)}…</strong></p><p class="muted">Keep this page open. It goes through as soon as there's a connection.</p></div>`;
   // Two of the people running it entered different scores, or players did before reporting was turned off
   if (m.other && (m.by === 'staff' || !live.reporting)) return `<div class="lv-result disputed">${note}<p><strong>Two different scores were entered</strong></p><p class="muted">The organizer will settle it.</p></div>`;
   if (!live.reporting || live.phase === 'done') return score ? `<div class="lv-result"><p><strong>Result: ${words(score)}</strong></p></div>` : '<p class="muted">Tell the organizer your result when you finish.</p>';
@@ -677,7 +677,7 @@ root.addEventListener('click', (e) => {
     case 'change': changing = btn.dataset.match; say(''); break;
     case 'keep': changing = null; break;
     case 'score': {
-      const [draft, round, opponent] = btn.dataset.match.split(':').map(Number);
+      const [round, opponent, draft] = btn.dataset.match.split(':').map(Number);
       changing = null;
       say('');
       keep({ pending: { id: randomId(12), ...(draft && { draft }), round, opponent, score: btn.dataset.score.split(',').map(Number) } });

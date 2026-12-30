@@ -32,7 +32,7 @@ export function standingsHtml(t, { action = null, me = null } = {}) {
 
 /** An event's standings over all its drafts. rows: see overallStandings. `left`: names of the drafts that don't count. */
 export function overallHtml(rows, { me = null, left = [] } = {}) {
-  const table = rows.length ? `<div class="tn-scroll"><table class="tn-standings"><thead><tr><th class="num">#</th><th>Player</th><th class="num" title="Match points: 3 for a win, 1 for a draw">MP</th><th class="num" title="Wins, losses, draws">Record</th>
+  const table = rows.some((r) => r.wins + r.losses + r.draws) ? `<div class="tn-scroll"><table class="tn-standings"><thead><tr><th class="num">#</th><th>Player</th><th class="num" title="Match points: 3 for a win, 1 for a draw">MP</th><th class="num" title="Wins, losses, draws">Record</th>
       <th class="num">Drafts</th><th class="num" title="Match-win percentage">MW%</th><th class="num" title="Opponents' match-win percentage">OMW%</th><th class="num" title="Game-win percentage">GW%</th></tr></thead>
       <tbody>${rows.map((r) => `<tr class="${r.id === me ? 'me' : ''}"><td class="num">${r.rank}</td><th scope="row">${esc(r.name)}${r.gone ? ' <span class="muted">went home</span>' : ''}</th>
         <td class="num"><strong>${r.points}</strong></td><td class="num">${r.wins}-${r.losses}-${r.draws}</td><td class="num">${r.drafts}</td>

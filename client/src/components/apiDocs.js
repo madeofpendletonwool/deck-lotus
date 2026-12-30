@@ -5,6 +5,7 @@
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, openModal, closeModal, copyText } from '../utils/ui.js';
+import { PRICE_SOURCE_HEADER, PRICE_SOURCES } from '../../../shared/priceSources.js';
 import { API_GROUPS, curlFor, examplePath, WEBHOOK_HEADERS, VERIFY_NODE, VERIFY_PYTHON } from '../utils/apiCatalog.js';
 import { phaseEnabled, phaseSimEnabled } from '../utils/phase.js';
 import { EVENT_TYPES } from '../../../shared/notificationEvents.js';
@@ -68,6 +69,9 @@ function renderDocs() {
       ${codeBlock('export DECK_LOTUS_KEY=paste-your-key-here')}
       <p class="apidoc-muted">Responses are JSON. Errors come back as <code>{ "error": "message" }</code> with a 4xx or 5xx status.
         While card data is updating, writes answer 503 for a minute or two.</p>
+      <p class="apidoc-muted">Prices are in US dollars unless you name a price source: send <code>${PRICE_SOURCE_HEADER}: cardmarket</code>
+        for euros. The sources are ${PRICE_SOURCES.map((s) => `<code>${s.id}</code>`).join(', ')}, and the response's own
+        <code>${PRICE_SOURCE_HEADER}</code> header says which one it used.</p>
       <p class="apidoc-muted">Connecting an AI assistant? Use the MCP server instead, no API key needed:
         <a href="/settings" data-nav>Settings → MCP server</a>.</p>
       <nav class="apidoc-toc">${toc}</nav>

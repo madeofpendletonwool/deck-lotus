@@ -317,7 +317,7 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 - **API Keys** — generate named API keys for external integrations
 - **MCP Server** — let AI assistants (Claude, ChatGPT, IDE agents) search cards, read and edit decks, and check lists against your collection, with an MCP token from Settings (see [MCP server](#-mcp-server))
 - **Gravatar Support** — profile pictures via Gravatar with colorful initials fallback
-- **Price Source** — each user picks where prices come from in Settings → Prices: the US market (TCGplayer, then Card Kingdom, then Mana Pool), one of those stores, or Cardmarket in euros. Price history, movers, buy signals and new price alerts follow it; an alert or target price keeps the currency it was made in. Sealed prices are Card Kingdom's in dollars or Cardmarket's in euros. Cart optimizing stays in dollars, and so do the Android app, API keys and MCP
+- **Price Source** — each user picks where prices come from in Settings → Prices: the US market (TCGplayer, then Card Kingdom, then Mana Pool), one of those stores, or Cardmarket in euros. Price history, movers, buy signals and new price alerts follow it; an alert or target price keeps the currency it was made in. Sealed prices are Card Kingdom's in dollars or Cardmarket's in euros. Cart optimizing and the Android app stay in dollars. The MCP server follows the setting; API keys get dollars unless they name a source
 - **Purchase and sale currency** — what you paid or sold for keeps its currency. Gains compare it with today's value at the European Central Bank's daily rate, and say so; card prices are never converted. Amounts from before this was recorded count as dollars until you say otherwise (asked on the first switch to Cardmarket). Set `EXCHANGE_RATES_URL=off` to never fetch rates
 - **User Statistics** — deck count, card count, shared decks, and API keys at a glance
 
@@ -586,6 +586,12 @@ Use in requests:
 ```bash
 curl -H "X-API-Key: your-api-key" http://localhost:3000/api/cards/search?q=lightning
 ```
+
+Prices are in US dollars unless a request names another source. For Cardmarket's euros:
+```bash
+curl -H "X-API-Key: your-api-key" -H "X-Price-Source: cardmarket" http://localhost:3000/api/shopping
+```
+The sources are `market` (the default), `tcgplayer`, `cardkingdom`, `manapool` and `cardmarket`. The response's `X-Price-Source` header names the one used. The MCP server follows the account's setting.
 
 </details>
 

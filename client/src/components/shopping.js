@@ -4,7 +4,7 @@
  * and checking cards off never waits on the server. Checked cards are remembered in this
  * browser, so a refresh in the middle of a shop keeps your place.
  */
-import { currencySymbol } from '../utils/priceSource.js';
+import { currencySymbol, inDollars } from '../utils/priceSource.js';
 import { CURRENCY_SYMBOLS } from '../../../shared/currency.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
@@ -823,6 +823,9 @@ function openCopyMenu(anchor) {
   content.innerHTML = `
     <button type="button" class="shop-menu-item" data-copy="checklist"><i class="ph ph-list-checks"></i><span><strong>Checklist</strong><small>Grouped as on screen, with sets and prices</small></span></button>
     <button type="button" class="shop-menu-item" data-copy="mass"><i class="ph ph-clipboard-text"></i><span><strong>Mass entry</strong><small>"2 Card Name" lines for TCGplayer or Mana Pool</small></span></button>`;
+  if (!inDollars()) {
+    content.querySelector('[data-copy="mass"] span').innerHTML = '<strong>Cardmarket wants list</strong><small>"2 Card Name" lines to paste into a wants list on Cardmarket</small>';
+  }
   const pop = popover(anchor, content, { align: 'right' });
   content.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-copy]');

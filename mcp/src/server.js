@@ -30,8 +30,8 @@ const SLOW_MS = slowThreshold();
 
 const WRITE_TOOLS = 'Write tools (create_deck, edit_deck, move_cards, apply_mana_package, add_price_watch, call_api for writes)';
 
-/** The server instructions, for the token's preview setting. */
-function instructionsFor(preview) {
+/** The server instructions, for the token's preview setting and the account's price source. */
+function instructionsFor(preview, prices) {
   return `Deck Lotus is the user's self-hosted Magic: The Gathering deck builder and collection tracker.
 Use list_decks / get_deck for decks, search_collection / find_card / location_contents for what they own and where it is,
 check_decklist to compare any list with the collection, and search_cards / get_card for card data.
@@ -40,7 +40,8 @@ ${preview
 show the user the dry run, then call again with dry_run: false once they agree.`
     : `${WRITE_TOOLS} make the change straight away: the user turned off the preview step, so don't ask before routine changes.
 Deleting or replacing data still needs confirm: true, so get the user's OK for those.`} Deck edits save a version first, so they can be undone.
-list_api_endpoints and call_api reach every other endpoint.`;
+list_api_endpoints and call_api reach every other endpoint.
+Prices are in ${prices.currency} (${prices.label}), the user's price source in Deck Lotus, unless an amount names its own currency. Don't convert them.`;
 }
 
 /** The token from the path, Authorization: Bearer, or X-MCP-Token. */
@@ -89,8 +90,9 @@ app.post(MCP_PATHS, async (req, res) => {
   timing.user = who.user?.username || null;
 
   const preview = who.previewWrites !== false;
-  const server = new McpServer({ name: 'deck-lotus', version }, { instructions: instructionsFor(preview) });
-  registerTools(server, { api: apiFor(token, TIMING ? timing.calls : null), scope: who.scope, user: who.user, preview });
+  const prices = who.priceSource || { currency: 'USD', label: 'US market' };
+  const server = new McpServer({ name: 'deck-lotus', version }, { instructions: instructionsFor(preview, prices) });
+  registerTools(server, { api: apiFor(token, TIMING ? timing.calls : null, prices.id), scope: who.scope, user: who.user, preview, currency: prices.currency });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     transport.close();

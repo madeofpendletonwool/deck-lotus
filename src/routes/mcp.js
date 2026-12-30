@@ -10,8 +10,16 @@ import {
   getMcpSettings, saveMcpToken, setMcpScope, setMcpPreview, clearMcpToken, generateMcpToken,
   isInternalSecret, recordHeartbeat,
 } from '../services/mcpService.js';
+import { getUserById } from '../services/authService.js';
+import { priceSource } from '../../shared/priceSources.js';
 
 const router = express.Router();
+
+/** The user's price source, without its provider list. */
+function accountPriceSource(userId) {
+  const { id, label, currency } = priceSource(getUserById(userId)?.price_source);
+  return { id, label, currency };
+}
 
 const handle = (fn) => (req, res, next) => {
   try {
@@ -56,11 +64,13 @@ router.post('/settings/generate', authenticate, sessionOnly, handle(() => ({ tok
 /** POST /api/mcp/internal/heartbeat { version, publicUrl, tools }: the sidecar checking in. */
 router.post('/internal/heartbeat', internalOnly, handle((req) => recordHeartbeat(req.body || {})));
 
-/** GET /api/mcp/internal/whoami: who an MCP token belongs to, its scope, and whether writes are previewed first. */
+/** GET /api/mcp/internal/whoami: who an MCP token belongs to, its scope, whether writes are previewed first, and
+ *  the account's price source, which the sidecar then asks for prices in. */
 router.get('/internal/whoami', internalOnly, authenticate, handle((req) => ({
   user: { id: req.user.id, username: req.user.username },
   scope: req.user.apiKeyScope,
   previewWrites: req.user.mcpPreviewWrites !== false,
+  priceSource: accountPriceSource(req.user.id),
 })));
 
 export default router;

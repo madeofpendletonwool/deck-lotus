@@ -86,9 +86,10 @@ const LOCATIONS_OFF = 'Storage locations are off for this account. Turn on "Trac
 /**
  * Register every tool the token's scope allows.
  * @param server McpServer
- * @param ctx { api, scope, user, preview } preview: the token's "Preview changes before saving" (default true)
+ * @param ctx { api, scope, user, preview, currency } preview: the token's "Preview changes before saving"
+ *   (default true); currency: what the account's prices are in
  */
-export function registerTools(server, { api, scope, preview = true }) {
+export function registerTools(server, { api, scope, preview = true, currency = 'USD' }) {
   const full = scope === 'full';
   const dryRun = dryRunArg(preview);
   const read = (name, config, fn) => server.registerTool(name, { ...config, annotations: { readOnlyHint: true, openWorldHint: false, ...config.annotations } }, safe(fn));
@@ -503,7 +504,7 @@ export function registerTools(server, { api, scope, preview = true }) {
     description: 'Get told when a card drops to a price (or on every new low). dry_run (default) shows the watch.',
     inputSchema: {
       card_name: z.string(),
-      max_price: z.number().positive().optional().describe('Alert at or below this price (USD). Leave out for every new low.'),
+      max_price: z.number().positive().optional().describe(`Alert at or below this price (${currency}). Leave out for every new low.`),
       condition: z.string().optional().describe('nm, lp, mp…'),
       notes: z.string().optional(),
       dry_run: dryRun,

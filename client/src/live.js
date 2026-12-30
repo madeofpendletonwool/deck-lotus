@@ -351,7 +351,7 @@ function panelHtml(which) {
 const EVENT_TABS = [['me', 'You'], ['drafts', 'Drafts'], ['overall', 'Standings']];
 function renderEvent() {
   const { now: on, next } = scheduleOf(page.drafts.map((d) => ({ ...d, data: d })));
-  const state = on.length ? `On now: ${on.map(titleOf).join(', ')}` : next.length ? `Next: ${titleOf(next[0])}${next[0].startsAt ? `, ${startText(next[0].startsAt)}` : ''}` : over() ? 'Finished' : 'Nothing on right now';
+  const state = on.length ? `On now: ${on.map(titleOf).join(', ')}` : next.length ? `Next: ${titleOf(next[0])}${next[0].startsAt ? ` (${startText(next[0].startsAt)})` : ''}` : over() ? 'Finished' : 'Nothing on right now';
   const draft = tab === 'drafts' && page.drafts.find((d) => d.id === opened);
   const panel = tab === 'me' ? myEventHtml() : tab === 'overall' ? overallHtml(standings(), { me: me.player, left: page.drafts.filter((d) => !d.counts).map((d) => d.name || 'Draft') }) : draft ? draftHtml(draft) : scheduleHtml();
   draw(page.name, state, '', EVENT_TABS, tab, panel);
@@ -402,7 +402,7 @@ function scheduleHtml() {
   const part = (title, list) => (list.length ? `<h3 class="le-title">${title}</h3><ul class="le-list">${list.map((d) => {
     use(d);
     const mine = Object.values(d.who).includes(me.player);
-    return `<li><button type="button" data-act="open" data-id="${d.id}"><strong>${titleOf(d)}</strong><span>${[d.cube && esc(d.cube), d.phase === 'setup' ? (d.startsAt ? startText(d.startsAt) : 'not started yet') : stateOf(), `${d.players.length} players`, mine && '<b class="mine">you play</b>'].filter(Boolean).join(' · ')}</span></button></li>`;
+    return `<li><button type="button" data-act="open" data-id="${d.id}"><strong>${titleOf(d)}</strong><span>${[d.cube && esc(d.cube), d.phase === 'setup' ? (d.startsAt ? startText(d.startsAt) : 'not started yet') : stateOf(), `${d.players.length} players`, mine && `<b class="mine">${d.phase === 'done' ? 'you played' : 'you play'}</b>`].filter(Boolean).join(' · ')}</span></button></li>`;
   }).join('')}</ul>` : '');
   return page.drafts.length ? part('On now', s.now) + part(s.next.some((d) => d.startsAt) ? 'Next' : 'Not started', s.next) + part('Later', s.later) + part('Finished', s.done) : later('The drafts show up here when the organizer adds them.');
 }

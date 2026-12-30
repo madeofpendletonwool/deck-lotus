@@ -501,3 +501,11 @@
 .le-list span { color: var(--text-secondary); font-size: 0.875rem; overflow-wrap: anywhere; }
 .le-list .mine { color: var(--primary); }
 .le-back { margin-bottom: var(--space-3); }
+#live .te-rule p + p, #live .an-note + .an-note { margin-top: var(--space-2); }
+/* The overall standings fit a phone: names wrap, and how many drafts someone played makes room for the tiebreakers. */
+.tn-standings.te-overall tbody th { max-width: none; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .te-overall .drafts { display: none; }
+  .tn-standings.te-overall th, .tn-standings.te-overall td { padding-inline: 3px; font-size: 0.8125rem; }
+  .tn-standings.te-overall thead th { font-size: 0.6875rem; }
+}

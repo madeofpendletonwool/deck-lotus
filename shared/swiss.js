@@ -2,7 +2,7 @@
  * Swiss rounds for a cube night: standings with the usual tiebreakers and next-round pairings.
  * Shared by the server (which stores pairings) and the client (which shows standings).
  *
- * seats:   [{ id, seat, player, dropped }]
+ * seats:   [{ id, seat, player, dropped, missed }]  missed: rounds lost by not being there yet (optional)
  * matches: [{ round, seat_a, seat_b (null for a bye), wins_a, wins_b, draws, reported }]
  */
 
@@ -22,11 +22,13 @@ export function matchOutcome(match, seatId) {
 /**
  * Standings, best first. Byes count as a 2–0 win but not as an opponent for tiebreaks.
  * Ties break on opponents' match-win %, then game-win %, then opponents' game-win %.
+ * A missed round is a 0-2 loss in someone's own record. Their opponents' tiebreaks leave it out.
  */
 export function standings(seats, matches) {
+  const missed = new Map(seats.map((s) => [s.id, s.missed || 0]));
   const rows = new Map(seats.map((s) => [s.id, {
     id: s.id, seat: s.seat, player: s.player, dropped: !!s.dropped,
-    points: 0, wins: 0, losses: 0, draws: 0, played: 0, byes: 0,
+    points: 0, wins: 0, losses: s.missed || 0, draws: 0, played: 0, byes: 0,
     gameWins: 0, gamesPlayed: 0, gamePoints: 0, opponents: [],
   }]));
   for (const m of matches) {
@@ -53,13 +55,14 @@ export function standings(seats, matches) {
       me.opponents.push(other.id);
     }
   }
-  const mwp = (r) => (r.played ? Math.max(FLOOR, r.points / (3 * r.played)) : FLOOR);
-  const gwp = (r) => (r.gamesPlayed ? Math.max(FLOOR, r.gamePoints / (3 * r.gamesPlayed)) : FLOOR);
+  const pct = (points, count) => (count ? Math.max(FLOOR, points / (3 * count)) : FLOOR);
+  const mwp = (r) => pct(r.points, r.played);
+  const gwp = (r) => pct(r.gamePoints, r.gamesPlayed);
   const avg = (ids, f) => (ids.length ? ids.reduce((s, id) => s + f(rows.get(id)), 0) / ids.length : 0);
   const list = [...rows.values()].map((r) => ({
     ...r,
-    matchWinPct: mwp(r),
-    gameWinPct: gwp(r),
+    matchWinPct: pct(r.points, r.played + missed.get(r.id)),
+    gameWinPct: pct(r.gamePoints, r.gamesPlayed + 2 * missed.get(r.id)),
     oppMatchWinPct: avg(r.opponents, mwp),
     oppGameWinPct: avg(r.opponents, gwp),
   }));

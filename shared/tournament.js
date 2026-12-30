@@ -1,21 +1,30 @@
 /**
- * A standalone Swiss tournament: any draft, prerelease or casual night, no cube needed. The whole
- * tournament is one plain object that the browser edits and the server stores as JSON; both run it
- * through cleanTournament. Standings and tiebreakers are the ones cube events use (swiss.js).
+ * A standalone tournament: any draft, prerelease or casual night, no cube needed. Swiss rounds, with or
+ * without a playoff after them, or single elimination from the start. The whole tournament is one plain
+ * object that the browser edits and the server stores as JSON; both run it through cleanTournament.
+ * Standings and tiebreakers are the ones cube events use (swiss.js). The bracket is in bracket.js.
  *
  * { name, phase: 'setup' | 'playing' | 'done',
- *   players: [{ id, name, dropped }],     in seat order: seat 1 first
- *   rounds: number | null,                null: worked out from the player count
- *   acrossTable: bool, timerMinutes, topCut,
+ *   format: 'swiss' | 'single',
+ *   players: [{ id, name, dropped,        in seat order: seat 1 first. Also the seeds of a 'single'
+ *               late: { from, losses } | null }],   came after play started: the first round they could
+ *                                         play, and whether the ones before it count as losses
+ *   rounds: number | null,                Swiss rounds; null: worked out from the player count
+ *   acrossTable: bool, timerMinutes,
+ *   topCut,                               the line in the standings, and the playoff offered after them
+ *   untimed: bool | null,                 the bracket is played without the clock; null: see untimedOf
+ *   playoff: { from, seeds } | null,      once the bracket has started: see bracket.js
  *   matches: [{ round, table, seat_a, seat_b (null: a bye), wins_a, wins_b, draws, reported,
  *               by: who the score is from: 'staff' | 'a' | 'b' (that player) | 'both' (they agree) | null,
  *               other: { score: [wins_a, wins_b, draws], by } | null }],   someone gave a different score
- *   timer: { endsAt: ms | null, leftMs: ms | null } }   running, paused, or neither: not started
+ *   timer: { endsAt: ms | null, leftMs: ms | null,   running, paused, or neither: not started
+ *            round (in a bracket): the round it was last used in, or null } }
  * seat_a and seat_b hold player ids, the shape swiss.js reads. A match with an `other` score needs
- * the organizer: its own score counts until then, but no round can start.
+ * the organizer: its own score counts until then, but no round can start, and nobody goes through.
  *
  * Changes are made by the small named operations in tournamentOps.js, which use the rules here.
  */
+import { bracketOf, bracketPlaces, bracketRounds } from './bracket.js';
 import { standings, roundStatus } from './swiss.js';
 
 export const MAX_PLAYERS = 256;
@@ -25,6 +34,8 @@ export const TOP_CUTS = [0, 2, 4, 8, 16];
 export const RESULTS = [[2, 0, 0], [2, 1, 0], [1, 1, 1], [1, 2, 0], [0, 2, 0]];
 /** When time or a drop cuts a match short. */
 export const SHORT_RESULTS = [[1, 0, 0], [0, 0, 1], [0, 1, 0]];
+/** The most rounds of all: the Swiss ones and a bracket for everybody. */
+const LAST_ROUND = MAX_ROUNDS + bracketRounds(MAX_PLAYERS);
 
 /** Who a score can come from. Matches stored before players could report have none: the organizer. */
 const SOURCES = ['staff', 'a', 'b', 'both'];
@@ -42,13 +53,29 @@ export const sameScore = (x, y) => x === y || (!!x && !!y && x.every((n, i) => n
 /** A match's score as [wins_a, wins_b, draws], or null while it has none. */
 export const scoreOf = (m) => (m.reported ? [m.wins_a, m.wins_b, m.draws] : null);
 
-export function newTournament({ name = '', players = [] } = {}) {
-  return cleanTournament({ name, phase: 'setup', players: players.map((p, i) => ({ id: i + 1, name: p })) });
+/** Is this round, or the tournament as a whole, in the bracket? */
+export const inBracket = (t, round = Infinity) => !!t.playoff && round >= t.playoff.from;
+/** Matches in the bracket have no clock unless someone chose one; a whole tournament of them has. */
+export const untimedOf = (t) => t.untimed ?? t.format !== 'single';
+export const swissMatches = (t) => (t.playoff ? t.matches.filter((m) => m.round < t.playoff.from) : t.matches);
+
+/** What a round is called: 'Round 3', 'Round of 16', 'Quarterfinals', 'Semifinals', 'Final'. */
+export function roundName(t, round) {
+  if (!inBracket(t, round)) return `Round ${round}`;
+  const left = 2 ** (t.playoff.from + bracketRounds(t.playoff.seeds.length) - round);
+  return { 2: 'Final', 4: 'Semifinals', 8: 'Quarterfinals' }[left] ?? `Round of ${left}`;
+}
+/** The same for one match of it: 'Semifinal'. */
+export const matchName = (t, round) => roundName(t, round).replace(/finals$/, 'final');
+
+export function newTournament({ name = '', players = [], ...settings } = {}) {
+  return cleanTournament({ ...settings, name, phase: 'setup', players: players.map((p, i) => ({ id: i + 1, name: p })) });
 }
 
 /** A well-formed tournament out of whatever arrived: bad fields get defaults, impossible matches go. */
 export function cleanTournament(input) {
   const src = input && typeof input === 'object' ? input : {};
+  const phase = ['setup', 'playing', 'done'].includes(src.phase) ? src.phase : 'setup';
   const ids = new Set();
   const players = [];
   for (const p of Array.isArray(src.players) ? src.players : []) {
@@ -56,13 +83,16 @@ export function cleanTournament(input) {
     const name = text(p?.name, 40);
     if (!Number.isInteger(id) || id < 1 || ids.has(id) || !name || players.length >= MAX_PLAYERS) continue;
     ids.add(id);
-    players.push({ id, name, dropped: !!p.dropped });
+    const late = phase !== 'setup' && p.late && typeof p.late === 'object'
+      ? { from: int(p.late.from, 1, MAX_ROUNDS + 1, 1), losses: p.late.losses !== false } : null;
+    players.push({ id, name, dropped: !!p.dropped, late });
   }
-  const phase = ['setup', 'playing', 'done'].includes(src.phase) ? src.phase : 'setup';
+  const format = src.format === 'single' ? 'single' : 'swiss';
+  const playoff = phase === 'setup' ? null : cleanPlayoff(src.playoff, format, players);
   const matches = [];
   const seen = new Set();
   for (const m of phase !== 'setup' && Array.isArray(src.matches) ? src.matches : []) {
-    const round = int(m?.round, 1, MAX_ROUNDS, 0);
+    const round = int(m?.round, 1, playoff ? LAST_ROUND : MAX_ROUNDS, 0);
     const a = Number(m?.seat_a);
     const b = m?.seat_b == null ? null : Number(m.seat_b);
     if (!round || !ids.has(a) || (b != null && (!ids.has(b) || a === b))) continue;
@@ -93,15 +123,31 @@ export function cleanTournament(input) {
   return {
     name: text(src.name, 80),
     phase,
+    format,
     players,
     rounds: int(src.rounds, 1, MAX_ROUNDS, null),
     acrossTable: src.acrossTable == null ? null : !!src.acrossTable,
     timerMinutes: int(src.timerMinutes, 1, 600, 50),
     topCut: TOP_CUTS.includes(Number(src.topCut)) ? Number(src.topCut) : 0,
-    matches,
-    timer: { endsAt: running ? endsAt : null, leftMs: running ? null : int(src.timer?.leftMs, 0, dayMs, null) },
+    untimed: src.untimed == null ? null : !!src.untimed,
+    playoff,
+    matches: playoff ? [...matches.filter((m) => m.round < playoff.from), ...bracketMatches({ players, playoff, matches })] : matches,
+    timer: {
+      endsAt: running ? endsAt : null,
+      leftMs: running ? null : int(src.timer?.leftMs, 0, dayMs, null),
+      ...(playoff && { round: int(src.timer?.round, 1, LAST_ROUND, null) }),
+    },
   };
 }
+
+function cleanPlayoff(src, format, players) {
+  const ids = new Set(players.map((p) => p.id));
+  const seeds = [...new Set(Array.isArray(src?.seeds) ? src.seeds.map(Number) : [])].filter((id) => ids.has(id));
+  if (seeds.length >= 2) return { from: format === 'single' ? 1 : int(src.from, 1, MAX_ROUNDS + 1, 1), seeds };
+  return format === 'single' && players.length >= 2 ? { from: 1, seeds: players.map((p) => p.id) } : null;
+}
+/** The bracket's matches as its results have them. Ones that can't be, any more or yet, aren't there. */
+const bracketMatches = (t) => bracketOf(t).flat().filter((s) => s.match).map((s) => s.match);
 
 /** Whether round one pairs across the table: on for even tables unless someone chose. */
 export const pairsAcross = (t) => t.acrossTable ?? t.players.length % 2 === 0;
@@ -158,7 +204,8 @@ export function nextPairs(t, random = Math.random) {
   if (current === 0 && pairsAcross(t)) return acrossPairs(active);
 
   const points = new Map(table(t).map((r) => [r.id, r.points]));
-  const byes = new Map(active.map((p) => [p.id, 0]));
+  // Someone who came late has sat out enough: the bye goes to another player if it can
+  const byes = new Map(active.map((p) => [p.id, missedRounds(t, p) ? 1 : 0]));
   const met = new Set();
   for (const m of t.matches) {
     if (m.seat_b == null) byes.set(m.seat_a, (byes.get(m.seat_a) || 0) + 1);
@@ -198,17 +245,73 @@ export function nextPairs(t, random = Math.random) {
   return pairs;
 }
 
-export const table = (t) => standings(t.players.map((p, i) => ({ ...p, player: p.name, seat: i + 1 })), t.matches);
+/** Rounds that went by before this player came. */
+export function missedRounds(t, player) {
+  if (!player.late) return 0;
+  const swiss = swissMatches(t);
+  const { current } = roundStatus(swiss);
+  let missed = 0;
+  for (let r = 1; r <= Math.min(current, player.late.from - 1); r++) {
+    if (!swiss.some((m) => m.round === r && [m.seat_a, m.seat_b].includes(player.id))) missed++;
+  }
+  return missed;
+}
+
+/** The Swiss standings. A playoff doesn't change them. */
+export const table = (t) => standings(
+  t.players.map((p, i) => ({ ...p, player: p.name, seat: i + 1, missed: p.late?.losses ? missedRounds(t, p) : 0 })), swissMatches(t),
+);
+
+/** Two rows of the standings that only the seat order keeps apart. */
+export const fullyTied = (x, y) => ['points', 'oppMatchWinPct', 'gameWinPct', 'oppGameWinPct'].every((k) => Math.abs(x[k] - y[k]) < 1e-9);
+
+/** The players a playoff of this size would have, best first: rows of the standings, without anyone who dropped. */
+export const qualifiers = (t, size) => table(t).filter((r) => !r.dropped).slice(0, size);
+
+/**
+ * Where everybody finished: [{ id, name, dropped, from, to, seed }] best first. `from` and `to` differ
+ * for players who share places, and are null for one who can still win. `seed` is null outside the bracket.
+ */
+export function placesOf(t) {
+  const rows = t.format === 'single' ? [] : table(t);
+  const player = new Map(t.players.map((p) => [p.id, p]));
+  const row = (id, place, seed = null) => ({ id, name: player.get(id).name, dropped: player.get(id).dropped, from: place?.from ?? null, to: place?.to ?? null, seed });
+  if (!t.playoff) return rows.map((r) => row(r.id, { from: r.rank, to: r.rank }));
+  const { seeds } = t.playoff;
+  const places = bracketPlaces(bracketOf(t));
+  const rest = t.format === 'single' ? t.players : rows;
+  return [
+    ...seeds.map((id, i) => row(id, places.get(id), i + 1)).sort((x, y) => (x.from ?? 0) - (y.from ?? 0) || x.seed - y.seed),
+    ...rest.filter((r) => !seeds.includes(r.id)).map((r, i) => row(r.id, { from: seeds.length + i + 1, to: seeds.length + i + 1 })),
+  ];
+}
+
+/** The winner's id: of the final, or of the standings when the tournament ended with those. Null while it's open. */
+export function winnerOf(t) {
+  if (t.playoff) return bracketOf(t).at(-1)[0].winner;
+  return t.phase === 'done' ? table(t)[0]?.id ?? null : null;
+}
 
 /**
  * Where the tournament stands: { current, open, disputed, unsettled, total, canPair, canFinish }.
  * `disputed`: matches with two different scores. `unsettled`: earlier rounds with a match that is
- * disputed or has no result.
+ * disputed or has no result. In the bracket, `current` is the first round that isn't decided yet;
+ * matches of the one after can be under way already.
  */
 export function progress(t) {
-  const { current, open } = roundStatus(t.matches);
-  const total = Math.max(roundsOf(t), current);
   const disputed = t.matches.filter((m) => m.other).length;
+  if (t.playoff) {
+    const rounds = bracketOf(t);
+    const slots = rounds.find((r) => r.some((s) => s.winner == null)) ?? rounds.at(-1);
+    const unsettled = [...new Set(swissMatches(t).filter((m) => m.other || !m.reported).map((m) => m.round))];
+    return {
+      current: slots[0].round, open: slots.filter((s) => s.winner == null && !s.match?.other).length, disputed, unsettled,
+      total: t.playoff.from + rounds.length - 1, canPair: false,
+      canFinish: t.phase === 'playing' && rounds.at(-1)[0].winner != null && !disputed && !unsettled.length,
+    };
+  }
+  const { current, open } = roundStatus(t.matches);
+  const total = Math.max(t.format === 'single' ? bracketRounds(t.players.length) : roundsOf(t), current);
   const unsettled = [...new Set(t.matches.filter((m) => m.round < current && (m.other || !m.reported)).map((m) => m.round))];
   const settled = t.phase === 'playing' && current > 0 && open === 0 && !disputed && !unsettled.length;
   const enough = t.players.filter((p) => !p.dropped).length >= 2;
@@ -240,12 +343,25 @@ export function startRound(t, random = Math.random, announced = null) {
   };
 }
 
-/** Take back the latest round's pairings. Only while none of its results are in. */
+/** Start the bracket with these players, best first. */
+export function startPlayoff(t, seeds) {
+  if (seeds.length < 2) throw new Error('At least two players are needed for a bracket');
+  const from = t.format === 'single' ? 1 : roundStatus(t.matches).current + 1;
+  return cleanTournament({ ...t, phase: 'playing', playoff: { from, seeds }, timer: null });
+}
+
+/** Take back the latest round's pairings, or the whole bracket. Only while none of its results are in. */
 export function undoRound(t) {
-  const { current } = roundStatus(t.matches);
-  if (t.matches.some((m) => m.round === current && m.seat_b != null && m.reported)) throw new Error('This round already has results');
-  const matches = t.matches.filter((m) => m.round !== current);
-  return { ...t, phase: matches.length ? 'playing' : 'setup', matches, timer: { endsAt: null, leftMs: null } };
+  const current = t.playoff?.from ?? roundStatus(t.matches).current;
+  if (t.matches.some((m) => m.round >= current && m.seat_b != null && m.reported)) {
+    throw new Error(t.playoff ? 'The bracket already has results. Clear them first' : 'This round already has results');
+  }
+  const matches = t.matches.filter((m) => m.round < current);
+  return {
+    ...t, phase: matches.length ? 'playing' : 'setup', playoff: null, matches, timer: { endsAt: null, leftMs: null },
+    // Whoever missed this round hasn't any more
+    players: t.players.map((p) => (p.late && !t.playoff ? { ...p, late: { ...p.late, from: Math.min(p.late.from, current) } } : p)),
+  };
 }
 
 /** Set a match's score ([wins_a, wins_b, draws]), or clear it with null. Byes stay as they are. */

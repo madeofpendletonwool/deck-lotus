@@ -7,6 +7,7 @@
  * (shared/cartSplit.js) runs here, so every knob answers instantly. Store costs are saved to the
  * account; the knobs are remembered in this browser like the shopping list's own options.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, openDrawer, copyText } from '../utils/ui.js';
 import { manaPoolListUrl } from '../utils/manaPool.js';
@@ -23,7 +24,6 @@ let result = null;
 let openCarts = new Set();
 let saveTimer = null;
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${Number(n || 0).toFixed(2)}`;
 const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 

@@ -5,6 +5,7 @@
  * facets, sorting and grouping answer as you type even with tens of thousands of cards. Results
  * render in chunks as you scroll, so a big collection doesn't build ten thousand tiles at once.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { formatMana, showToast, showError, confirmDialog, openDrawer, closeDrawer, copyText, popover } from '../utils/ui.js';
 import { toItems, filterItems, sortItems, setFacets, totals, activeFilterCount, EMPTY_FILTERS, SORTS, groupByLocation } from '../utils/inventory.js';
@@ -52,7 +53,6 @@ let expanded = new Set(); // card ids whose stacks are shown in the table
 const copySettings = () => index?.copySettings || null;
 const copyLocations = () => index?.locations || [];
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 

@@ -3,6 +3,7 @@
  * pick its events, send a test, read the delivery log, rotate a webhook secret. Also wires the
  * admin "allow private network targets" toggle under Access Control.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog, openModal, closeModal, copyText } from '../utils/ui.js';
 import { timeAgo } from './apiDocs.js';
@@ -13,11 +14,6 @@ const KIND_ICONS = { ntfy: 'ph-bell-ringing', discord: 'ph-discord-logo', webhoo
 let catalog = null; // { events, kinds, allowPrivateTargets }
 let channels = [];
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML;
-}
 
 function target(channel) {
   const c = channel.config || {};

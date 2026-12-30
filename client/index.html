@@ -44,16 +44,6 @@
             } catch (e) {}
         </script>
         <link rel="stylesheet" href="/mana.min.css" />
-        <link
-            rel="stylesheet"
-            type="text/css"
-            href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css"
-        />
-        <link
-            rel="stylesheet"
-            type="text/css"
-            href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/fill/style.css"
-        />
         <link rel="stylesheet" href="/src/styles/main.css" />
     </head>
     <body>
@@ -1258,8 +1248,8 @@
                 <div class="modal-content" style="max-width: 600px;">
                     <span class="modal-close" id="pm-history-modal-close">&times;</span>
                     <h2 id="pm-history-title" style="margin-bottom: 1.5rem;">Price History</h2>
-                    <div id="pm-history-chart-wrap" class="hidden" style="margin-bottom: 1.25rem; position: relative; height: 220px;">
-                        <canvas id="pm-history-chart"></canvas>
+                    <div id="pm-history-chart-wrap" class="hidden" style="margin-bottom: 1.25rem;">
+                        <div id="pm-history-chart"></div>
                     </div>
                     <div id="pm-history-list" style="max-height: 300px; overflow-y: auto;"></div>
                 </div>
@@ -1357,6 +1347,7 @@
                                 <input type="password" name="next" autocomplete="new-password" minlength="8" required></label>
                             <label class="form-group"><span>New password again</span>
                                 <input type="password" name="again" autocomplete="new-password" minlength="8" required></label>
+                            <label class="checkbox-row"><input type="checkbox" name="revoke"> Also remove my API keys and MCP token</label>
                             <button type="submit" class="btn btn-primary">Change password</button>
                         </form>
                     </section>
@@ -1519,7 +1510,7 @@
                         </div>
                     </section>
 
-                    <section class="settings-section" style="margin-top: 2rem;">
+                    <section id="price-schedule-section" class="settings-section hidden" style="margin-top: 2rem;">
                         <h3>Price Check Schedule</h3>
                         <p style="font-size:0.875rem;color:var(--text-secondary);margin-bottom:1rem;">
                             How often the server checks price watches against Mana Pool. Changes take effect immediately without a restart.

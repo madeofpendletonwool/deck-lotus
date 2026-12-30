@@ -12,6 +12,7 @@
  *
  * cubeTools owns the view switching; this module draws into #cube-view when Events is open.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, formatMana, confirmDialog } from '../utils/ui.js';
 import { COLORS, COLOR_NAMES, tagsOf, cubeCards, manaValue } from '../utils/cube.js';
@@ -70,9 +71,6 @@ function writePref(key, value) {
   }
 }
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 const container = () => document.getElementById('cube-view');
 const deck = () => host?.getDeck();
@@ -854,7 +852,7 @@ async function onClick(e) {
   if (seatRemove && event) {
     const seat = event.seats.find((s) => s.id === Number(seatRemove.dataset.evSeatRemove));
     if (!seat) return;
-    const ok = await confirmDialog({ title: `Remove ${escapeHtml(seat.player)}?`, message: 'Their deck and matches go too.', confirmText: 'Remove', danger: true });
+    const ok = await confirmDialog({ title: `Remove ${seat.player}?`, message: 'Their deck and matches go too.', confirmText: 'Remove', danger: true });
     if (ok) await act(() => api.deleteEventSeat(deckId, event.id, seat.id));
     return;
   }
@@ -932,7 +930,7 @@ async function onClick(e) {
       return;
     case 'delete-event': {
       if (!event) return;
-      const ok = await confirmDialog({ title: `Delete ${escapeHtml(event.name)}?`, message: 'Its seats, decks and results are deleted too.', confirmText: 'Delete', danger: true });
+      const ok = await confirmDialog({ title: `Delete ${event.name}?`, message: 'Its seats, decks and results are deleted too.', confirmText: 'Delete', danger: true });
       if (!ok) return;
       openEventId = null;
       await act(() => api.deleteCubeEvent(deckId, event.id), 'Event deleted');

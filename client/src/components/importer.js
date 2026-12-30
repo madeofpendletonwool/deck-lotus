@@ -5,6 +5,7 @@
  * preview by status (matched / ambiguous / unmatched / skipped), pick printings for ambiguous
  * rows, untick rows to leave out → merge or replace → result.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { dryRun } from '../utils/importPlan.js';
@@ -25,11 +26,6 @@ const HOW_TO = [
 
 const FINISH_LABEL = { nonfoil: '', foil: 'Foil', etched: 'Etched' };
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML;
-}
 
 const state = {
   formats: null,

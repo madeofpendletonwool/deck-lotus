@@ -7,6 +7,7 @@
  * together by utils/printPdf.js, with images prepared on a canvas by utils/printImages.js.
  */
 
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog, debounce } from '../utils/ui.js';
 import {
@@ -43,7 +44,6 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
-const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /* ---------------------------------------------------------------- persistence */

@@ -3,14 +3,12 @@
  * shown in the shared modal. Lists which cards make each one and can send them all to the print
  * queue. Maybeboard cards are left out, since they aren't in the deck.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import { showToast } from '../utils/ui.js';
 import { fetchDeckTokens } from '../services/scryfall.js';
 
 const cache = new Map(); // deck signature -> result
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 const boardOf = (card) => card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard');
 

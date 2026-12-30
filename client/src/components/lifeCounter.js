@@ -15,6 +15,7 @@
  * /api/decks/:id/games, queued offline by utils/gameQueue.js); the end screen offers details and
  * undo, never a required form.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
 import * as LC from '../../../shared/lifeCounter.js';
@@ -100,7 +101,6 @@ const cardInfo = new Map(); // lowercased card name → { colors, art } seen in 
 let spinAfterSheet = false; // pick a first player once the settings sheet closes
 let swallowClick = false; // the tap that skipped the spin isn't also a tap on the table
 
-const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const readJson = (key, fallback) => {
   try {
     const v = JSON.parse(localStorage.getItem(key) || 'null');

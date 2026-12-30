@@ -5,7 +5,7 @@
  * Network first, cache as the fallback: online you always get the current build, offline the
  * last one that loaded. API calls are never cached (the counter queues game logs itself).
  */
-const CACHE = 'dl-table-v3';
+const CACHE = 'dl-table-v4';
 const SHELL = '/table';
 
 self.addEventListener('install', (event) => {
@@ -45,8 +45,8 @@ self.addEventListener('activate', (event) => {
 
 const cacheable = (url) => {
   if (url.origin === self.location.origin) return !url.pathname.startsWith('/api/');
-  // Icon font and card art from the CDNs the page uses
-  return /(^|\.)jsdelivr\.net$|(^|\.)scryfall\.(io|com)$/.test(url.hostname);
+  // Card art
+  return /(^|\.)scryfall\.io$/.test(url.hostname);
 };
 
 self.addEventListener('fetch', (event) => {

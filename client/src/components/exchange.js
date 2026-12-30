@@ -250,10 +250,10 @@ async function renderMatches(body) {
       </label>
       <p class="muted">${m.sharingUsers ? `${plural(m.sharingUsers, 'other user')} ${m.sharingUsers === 1 ? 'shares' : 'share'} their spares.` : 'Nobody else on this instance shares their spares yet.'}</p>
     </section>
-    <div class="ex-columns">
+    ${!m.sharing ? `<p class="muted">Turn sharing on to see who has what you're missing, and who's missing what you have. It goes both ways.</p>` : `<div class="ex-columns">
       <section class="ex-panel"><h3><i class="ph ph-magnifying-glass"></i> Who has my wants</h3>${matchList(m.theyHave, 'have', m.sharing)}</section>
       <section class="ex-panel"><h3><i class="ph ph-hand-coins"></i> Who wants my spares</h3>${matchList(m.theyWant, 'want', m.sharing)}</section>
-    </div>`;
+    </div>`}`;
   body.querySelector('#ex-share-toggle').addEventListener('change', async (e) => {
     try {
       await exchangeApi.saveSettings({ shareSpares: e.target.checked });
@@ -264,7 +264,7 @@ async function renderMatches(body) {
       e.target.checked = !e.target.checked;
     }
   });
-  body.querySelector('.ex-columns').addEventListener('click', (e) => {
+  body.querySelector('.ex-columns')?.addEventListener('click', (e) => {
     const card = e.target.closest('[data-card]');
     if (card) showCardDetail(Number(card.dataset.card));
   });

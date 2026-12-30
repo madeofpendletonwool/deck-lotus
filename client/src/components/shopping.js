@@ -4,6 +4,7 @@
  * and checking cards off never waits on the server. Checked cards are remembered in this
  * browser, so a refresh in the middle of a shop keeps your place.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { optimizedListUrl } from '../utils/manaPool.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
@@ -38,7 +39,6 @@ let collapsed = new Set();
 let query = '';
 let current = { items: [], filtered: [], shown: [], groups: [] };
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${n.toFixed(2)}`;
 const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 const small = (url) => (url ? url.replace('/normal/', '/small/') : '');

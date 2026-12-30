@@ -2,6 +2,7 @@
  * The Play page (/play): every deck's record side by side, which decks are gathering dust, and
  * the people you play against. Games are logged on each deck's Games tab.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, formatMana } from '../utils/ui.js';
 import { leaderboard, playgroup, DUSTY_DAYS, parseTime, ordinal } from '../../../shared/playStats.js';
@@ -20,9 +21,6 @@ const SORTS = [
 ];
 const RESULT_LABEL = { win: 'Win', loss: 'Loss', draw: 'Draw' };
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 const pct = (x) => (x == null ? '–' : `${Math.round(x * 100)}%`);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const dateLabel = (d) => (d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');

@@ -2,13 +2,13 @@
  * Settings → Phase: the private deck feed URL with the steps for adding it in Phase, whether games
  * played there are logged, and the state of the card support data. Built only when the server has Phase configured (utils/phase.js).
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { phaseEnabled, phaseUrl } from '../utils/phase.js';
 import { showToast, copyText, confirmDialog } from '../utils/ui.js';
 import { supportNote } from './phaseCoverage.js';
 import '../styles/phase.css';
 
-const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, word) => `${Number(n).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 

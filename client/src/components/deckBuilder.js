@@ -1,3 +1,4 @@
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { manaPoolUrl, manaPoolListUrl, optimizedListUrl } from '../utils/manaPool.js';
 import { showLoading, hideLoading, debounce, formatMana, showToast, hideModal, copyText } from '../utils/ui.js';
@@ -359,7 +360,7 @@ export function setupDeckBuilder() {
       renderOptimizerResults(result, resultsEl, optimizedListUrl(items, result.unmatched));
     } catch (err) {
       resultsEl.innerHTML = `<div style="color:#f87171;padding:1rem;border-radius:6px;background:rgba(248,113,113,0.1);">
-        <i class="ph ph-warning"></i> ${err.message}
+        <i class="ph ph-warning"></i> ${escapeHtml(err.message)}
         ${!err.message.includes('token') ? '' : '<br><small>Set MANAPOOL_API_TOKEN in your server .env file.</small>'}
       </div>`;
     } finally {
@@ -392,7 +393,7 @@ export function setupDeckBuilder() {
       renderValidatorResults(result, resultsEl);
     } catch (err) {
       resultsEl.innerHTML = `<div style="color:#f87171;padding:1rem;border-radius:6px;background:rgba(248,113,113,0.1);">
-        <i class="ph ph-warning"></i> ${err.message}
+        <i class="ph ph-warning"></i> ${escapeHtml(err.message)}
         ${!err.message.includes('token') ? '' : '<br><small>Set MANAPOOL_API_TOKEN in your server .env file.</small>'}
       </div>`;
     } finally {
@@ -749,7 +750,7 @@ function displaySearchResults(cards) {
 
   searchResults.innerHTML = cards.map((card, index) => `
     <div class="search-result-item" role="option" id="search-result-${index}" data-card-id="${card.id}" data-printing-id="${card.printing_id ?? ''}" data-card-name="${escapeHtml(card.name)}">
-      ${card.small_image_url ? `<img src="${card.small_image_url}" class="search-result-image" width="36" height="50" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">` : '<span class="search-result-image"></span>'}
+      ${card.small_image_url ? `<img src="${escapeHtml(card.small_image_url)}" class="search-result-image" width="36" height="50" alt="" loading="lazy" decoding="async" data-on-error="blank">` : '<span class="search-result-image"></span>'}
       <div class="search-result-text">
         <div class="card-name">${escapeHtml(card.name)}</div>
         <div class="card-type">${escapeHtml(card.type_line || '')}</div>
@@ -806,11 +807,6 @@ function addSearchResult(item) {
   addCardToDeck(item.dataset.cardId, item.dataset.printingId, item.dataset.cardName);
 }
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML.replace(/"/g, '&quot;');
-}
 
 async function addCardToDeck(cardId, knownPrintingId = null, cardName = 'Card') {
   try {
@@ -1430,22 +1426,22 @@ function renderCardItem(card) {
   // Ultra-compact view - minimal text-only with dropdown
   if (layoutView === 'ultra-compact') {
     return `
-      <div class="deck-card-item ultra-compact ${card.is_commander ? 'is-commander' : ''}" data-deck-card-id="${card.deck_card_id}" data-printing-id="${card.printing_id}" data-is-sideboard="${card.is_sideboard}" data-board-type="${card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard')}" data-card-id="${card.card_id}" draggable="true">
+      <div class="deck-card-item ultra-compact ${card.is_commander ? 'is-commander' : ''}" data-deck-card-id="${card.deck_card_id}" data-printing-id="${card.printing_id}" data-is-sideboard="${card.is_sideboard}" data-board-type="${escapeHtml(card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard'))}" data-card-id="${card.card_id}" draggable="true">
         ${renderOwnershipToggle(card)}
-        <span class="card-quantity-badge">${card.quantity}</span>
+        <span class="card-quantity-badge">${Number(card.quantity)}</span>
         <div class="deck-card-info-ultra-compact">
-          <span class="card-name">${card.name}</span>
+          <span class="card-name">${escapeHtml(card.name)}</span>
           <span class="card-mana">${formatMana(card.mana_cost || '')}</span>
         </div>
         ${renderCompactPrinting(card)}
         <div class="card-actions-dropdown">
-          <button class="card-actions-menu-btn" data-deck-card-id="${card.deck_card_id}" onclick="event.stopPropagation(); this.nextElementSibling.classList.toggle('hidden')">
+          <button class="card-actions-menu-btn" data-deck-card-id="${card.deck_card_id}">
             <i class="ph ph-dots-three-vertical"></i>
           </button>
           <div class="card-actions-menu hidden">
             <div class="card-actions-menu-item quantity-adjuster">
               <button class="quantity-adjuster-btn quantity-btn btn-decrease" data-deck-card-id="${card.deck_card_id}">-</button>
-              <span class="quantity-adjuster-value">${card.quantity}</span>
+              <span class="quantity-adjuster-value">${Number(card.quantity)}</span>
               <button class="quantity-adjuster-btn quantity-btn btn-increase" data-deck-card-id="${card.deck_card_id}">+</button>
             </div>
             <div class="card-actions-menu-item move-card-submenu">
@@ -1474,7 +1470,7 @@ function renderCardItem(card) {
   // Compact view - with small images
   if (layoutView === 'compact') {
     return `
-      <div class="deck-card-item compact ${card.is_commander ? 'is-commander' : ''}" data-deck-card-id="${card.deck_card_id}" data-printing-id="${card.printing_id}" data-is-sideboard="${card.is_sideboard}" data-board-type="${card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard')}" data-card-id="${card.card_id}" draggable="true" style="position: relative;">
+      <div class="deck-card-item compact ${card.is_commander ? 'is-commander' : ''}" data-deck-card-id="${card.deck_card_id}" data-printing-id="${card.printing_id}" data-is-sideboard="${card.is_sideboard}" data-board-type="${escapeHtml(card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard'))}" data-card-id="${card.card_id}" draggable="true" style="position: relative;">
         ${renderOwnershipToggle(card)}
         ${showCommanderIcon ? `
           <button class="commander-toggle-btn ${card.is_commander ? 'active' : ''}"
@@ -1484,29 +1480,29 @@ function renderCardItem(card) {
             <i class="${card.is_commander ? 'ph-fill' : 'ph'} ph-crown-simple"></i>
           </button>
         ` : ''}
-        <img src="${smallImage(card.image_url)}"
+        <img src="${escapeHtml(smallImage(card.image_url))}"
              class="deck-card-image-compact"
              alt="" width="29" height="40" loading="lazy" decoding="async"
-             onerror="this.style.visibility='hidden'">
+             data-on-error="blank">
         <div class="deck-card-info-compact">
-          <span class="card-name">${card.name}</span>
+          <span class="card-name">${escapeHtml(card.name)}</span>
           <span class="card-mana">${formatMana(card.mana_cost || '')}</span>
         </div>
         ${renderCompactPrinting(card)}
         <div class="deck-card-controls">
           <div class="quantity-control">
             <button class="quantity-btn btn-decrease" data-deck-card-id="${card.deck_card_id}">-</button>
-            <input type="number" class="quantity-input" data-deck-card-id="${card.deck_card_id}" value="${card.quantity}" min="1" max="99">
+            <input type="number" class="quantity-input" data-deck-card-id="${card.deck_card_id}" value="${Number(card.quantity)}" min="1" max="99">
             <button class="quantity-btn btn-increase" data-deck-card-id="${card.deck_card_id}">+</button>
           </div>
-          <button class="remove-btn" data-deck-card-id="${card.deck_card_id}" title="Remove" aria-label="Remove ${card.name}"><i class="ph ph-x"></i></button>
+          <button class="remove-btn" data-deck-card-id="${card.deck_card_id}" title="Remove" aria-label="Remove ${escapeHtml(card.name)}"><i class="ph ph-x"></i></button>
         </div>
       </div>
     `;
   }
 
   return `
-    <div class="deck-card-item ${card.is_commander ? 'is-commander' : ''}" data-deck-card-id="${card.deck_card_id}" data-printing-id="${card.printing_id}" data-is-sideboard="${card.is_sideboard}" data-board-type="${card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard')}" data-card-id="${card.card_id}" draggable="true" style="position: relative;">
+    <div class="deck-card-item ${card.is_commander ? 'is-commander' : ''}" data-deck-card-id="${card.deck_card_id}" data-printing-id="${card.printing_id}" data-is-sideboard="${card.is_sideboard}" data-board-type="${escapeHtml(card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard'))}" data-card-id="${card.card_id}" draggable="true" style="position: relative;">
       ${renderOwnershipToggle(card)}
       ${showCommanderIcon ? `
         <button class="commander-toggle-btn ${card.is_commander ? 'active' : ''}"
@@ -1516,24 +1512,24 @@ function renderCardItem(card) {
             <i class="${card.is_commander ? 'ph-fill' : 'ph'} ph-crown-simple"></i>
           </button>
       ` : ''}
-      <img src="${smallImage(card.image_url)}"
+      <img src="${escapeHtml(smallImage(card.image_url))}"
            class="deck-card-image"
            alt="" width="50" height="70" loading="lazy" decoding="async"
-           onerror="this.style.visibility='hidden'">
+           data-on-error="blank">
       <div class="deck-card-info">
-        <div class="card-name">${card.name}</div>
-        <div class="card-type">${card.type_line || ''}</div>
+        <div class="card-name">${escapeHtml(card.name)}</div>
+        <div class="card-type">${escapeHtml(card.type_line || '')}</div>
         <div class="deck-card-meta">
-          ${renderPrintingLink(card)} ${renderFoilToggle(card)} · ${card.artist || 'Unknown'}${showPrices() ? ` · ${renderCardPrice(card)}` : ''}
+          ${renderPrintingLink(card)} ${renderFoilToggle(card)} · ${escapeHtml(card.artist || 'Unknown')}${showPrices() ? ` · ${renderCardPrice(card)}` : ''}
         </div>
       </div>
       <div class="deck-card-controls">
         <div class="quantity-control">
           <button class="quantity-btn btn-decrease" data-deck-card-id="${card.deck_card_id}">-</button>
-          <input type="number" class="quantity-input" data-deck-card-id="${card.deck_card_id}" value="${card.quantity}" min="1" max="99">
+          <input type="number" class="quantity-input" data-deck-card-id="${card.deck_card_id}" value="${Number(card.quantity)}" min="1" max="99">
           <button class="quantity-btn btn-increase" data-deck-card-id="${card.deck_card_id}">+</button>
         </div>
-        <button class="remove-btn" data-deck-card-id="${card.deck_card_id}" title="Remove" aria-label="Remove ${card.name}"><i class="ph ph-trash"></i></button>
+        <button class="remove-btn" data-deck-card-id="${card.deck_card_id}" title="Remove" aria-label="Remove ${escapeHtml(card.name)}"><i class="ph ph-trash"></i></button>
       </div>
     </div>
   `;
@@ -1544,6 +1540,12 @@ function setupCardControls() {
   setupDragAndDrop();
 
   // Card click to show modal
+  document.querySelectorAll('.card-actions-menu-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      btn.nextElementSibling.classList.toggle('hidden');
+    });
+  });
   document.querySelectorAll('.deck-card-item').forEach(item => {
     // Click on card (not on controls)
     item.addEventListener('click', async (e) => {
@@ -2078,7 +2080,7 @@ function displayDeckPrice(price) {
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
           <span style="color: var(--text-secondary);">Most Expensive:</span>
           <div style="text-align: right;">
-            <div style="font-weight: 600;">${price.mostExpensive.name}</div>
+            <div style="font-weight: 600;">${escapeHtml(price.mostExpensive.name)}</div>
             <div style="color: var(--primary); font-weight: 600;">$${price.mostExpensive.price.toFixed(2)}</div>
           </div>
         </div>
@@ -2209,7 +2211,7 @@ function exportToTCGPlayer() {
         showToast('Copy the deck list below and paste into TCGPlayer', 'warning', 4000);
         return;
       }
-      window.open('https://www.tcgplayer.com/massentry', '_blank');
+      window.open('https://www.tcgplayer.com/massentry', '_blank', 'noopener');
       document.getElementById('buy-deck-modal').classList.add('hidden');
       showToast('Deck list copied! Paste it into TCGPlayer Mass Entry.', 'success', 4000);
     });
@@ -2241,7 +2243,7 @@ function exportToManapool() {
         return;
       }
       const url = manaPoolListUrl(deckText);
-      window.open(url, '_blank');
+      window.open(url, '_blank', 'noopener');
       document.getElementById('buy-deck-modal').classList.add('hidden');
       showToast(url.includes('deck=') ? 'Opened Mana Pool with your list' : 'Deck list copied! Paste it into Mana Pool Mass Entry.', 'success', 4000);
     });
@@ -2314,7 +2316,7 @@ function renderPrintingOption(printing, isCurrent) {
   return `
     <button type="button" class="printing-option ${isCurrent ? 'is-current' : ''}" data-printing-id="${printing.id}" ${isCurrent ? 'aria-current="true"' : ''}>
       <span class="printing-option-image">
-        ${printing.image_url ? `<img src="${escapeHtml(printing.image_url)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">` : ''}
+        ${printing.image_url ? `<img src="${escapeHtml(printing.image_url)}" alt="" loading="lazy" decoding="async" data-on-error="blank">` : ''}
         ${isCurrent ? '<span class="printing-option-current">Current</span>' : ''}
       </span>
       <span class="printing-option-price-row">
@@ -3034,7 +3036,7 @@ function renderExampleHand() {
 
   handContainer.innerHTML = exampleHand.map((card, index) => `
     <div class="example-hand-card" data-card-index="${index}" data-printing-id="${card.printing_id}" data-card-id="${card.card_id}">
-      <img src="${card.image_url}" alt="${card.name}" onerror="this.style.display='none'">
+      <img src="${escapeHtml(card.image_url)}" alt="${escapeHtml(card.name)}" data-on-error="hide">
     </div>
   `).join('');
 
@@ -3172,18 +3174,18 @@ function renderValidatorResults(result, el) {
         <i class="ph ${valid ? 'ph-check-circle' : 'ph-x-circle'}"></i>
         ${valid ? 'Deck is Legal' : 'Deck has Violations'}
       </div>
-      ${cardCount != null ? `<div style="font-size:0.85rem;color:var(--text-secondary);margin-top:0.25rem;">${cardCount} cards</div>` : ''}
+      ${cardCount != null ? `<div style="font-size:0.85rem;color:var(--text-secondary);margin-top:0.25rem;">${escapeHtml(cardCount)} cards</div>` : ''}
     </div>
     ${commander ? `
       <div style="margin-bottom:0.75rem;">
         <span style="font-size:0.75rem;text-transform:uppercase;color:var(--text-secondary);font-weight:600;">Commander</span>
-        <div style="font-weight:600;margin-top:0.2rem;">${Array.isArray(commander) ? commander.join(' // ') : commander}</div>
+        <div style="font-weight:600;margin-top:0.2rem;">${escapeHtml(Array.isArray(commander) ? commander.join(' // ') : commander)}</div>
       </div>
     ` : ''}
     ${colorIdentity.length ? `
       <div style="margin-bottom:0.75rem;">
         <span style="font-size:0.75rem;text-transform:uppercase;color:var(--text-secondary);font-weight:600;">Color Identity</span>
-        <div style="font-size:1.2rem;margin-top:0.2rem;">${colorIdentity.map(c => colorMap[c] || c).join(' ')}</div>
+        <div style="font-size:1.2rem;margin-top:0.2rem;">${colorIdentity.map(c => colorMap[c] || escapeHtml(c)).join(' ')}</div>
       </div>
     ` : ''}
     ${violations.length ? `
@@ -3194,7 +3196,7 @@ function renderValidatorResults(result, el) {
             const card = v.card ?? v.name ?? '';
             const reason = v.reason ?? v.message ?? v.error ?? String(v);
             return `<div style="font-size:0.85rem;padding:0.4rem 0.6rem;background:rgba(239,68,68,0.08);border-radius:4px;">
-              ${card ? `<strong>${card}</strong> — ` : ''}${reason}
+              ${card ? `<strong>${escapeHtml(card)}</strong> — ` : ''}${escapeHtml(reason)}
             </div>`;
           }).join('')}
         </div>

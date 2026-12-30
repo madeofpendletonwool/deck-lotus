@@ -1,3 +1,4 @@
+import { esc as escapeHtml } from '../utils/escape.js';
 import { copyText, showToast } from '../utils/ui.js';
 import {
   EXPORT_FORMATS,
@@ -39,7 +40,6 @@ let activeDeck = null;
 let activeCards = [];
 let activeFormat = 'mtgprint';
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 const filterInput = () => document.getElementById('export-filter');
 

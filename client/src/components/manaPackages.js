@@ -321,7 +321,7 @@ export class ManaPackages {
       ? ` The deck goes ${this.data.sizeChange > 0 ? 'up' : 'down'} by ${Math.abs(this.data.sizeChange)} ${Math.abs(this.data.sizeChange) === 1 ? 'card' : 'cards'}.`
       : '';
     const ok = await confirmDialog({
-      title: `Use the ${escapeHtml(p.label)} mana base?`,
+      title: `Use the ${p.label} mana base?`,
       message: `${p.totals.removed} ${p.totals.removed === 1 ? 'land goes' : 'lands go'} out and ${p.totals.added} ${p.totals.added === 1 ? 'comes' : 'come'} in${p.totals.buy > 0 ? ` (${money(p.totals.buy)} to buy)` : ''}.${sizeNote} The deck is saved as a version first, so you can undo this.`,
       confirmText: 'Swap lands',
       icon: 'ph-swap',

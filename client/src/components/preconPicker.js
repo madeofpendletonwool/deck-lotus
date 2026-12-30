@@ -2,16 +2,12 @@
  * Reusable Commander Precon picker backed by MTGJSON (https://mtgjson.com/downloads/all-decks/).
  * Used in the New Deck dialog.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 
 let cachedCatalog = null;
 let catalogPromise = null;
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML;
-}
 
 function formatPreconSubline(precon) {
   const year = precon.releaseDate ? String(precon.releaseDate).slice(0, 4) : '';

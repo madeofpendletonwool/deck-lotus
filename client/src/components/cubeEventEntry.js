@@ -8,6 +8,7 @@
  *
  * cubeEvents owns the container and routes its events here while entry is open.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, formatMana, confirmDialog } from '../utils/ui.js';
 import { COLORS, COLOR_NAMES, colorsOf, isLand, manaValue, colorCategoryOf, cubeCards } from '../utils/cube.js';
@@ -21,9 +22,6 @@ const CATEGORY_ORDER = { W: 0, U: 1, B: 2, R: 3, G: 4, M: 5, H: 6, C: 7, L: 8 };
 let ctx = null; // { deckId, getEvent(), getDeck(), keyCard, reload(), rerender(), close() }
 let st = null; // entry state for the open seat
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 const smallImage = (url) => (url ? url.replace('/normal/', '/small/') : '');
 const sum = (map) => [...map.values()].reduce((s, q) => s + q, 0);
 

@@ -1,147 +1,329 @@
 /**
- * The open tournament and getting it saved. Every change shows at once and is saved in the
- * background. Until the server has it, a copy stays in this browser, so a venue's bad wifi, a
- * closed tab or a flat battery doesn't lose results.
+ * The open tournament and getting changes to it saved. Each change is a small operation
+ * (shared/tournamentOps.js) that shows at once, joins a queue and is sent in the background. The
+ * server applies it to its latest version and answers with that, and what's still queued is applied
+ * on top. Until the server has a change, a copy stays in this browser, so a venue's bad wifi, a closed
+ * tab or a flat battery doesn't lose results.
  */
 import api from './api.js';
 import { cleanTournament, newTournament } from '../../../shared/tournament.js';
+import { applyOp } from '../../../shared/tournamentOps.js';
 
 const RETRY_MS = 5000;
+const TIMEOUT_MS = 12000; // a venue's wifi can swallow a request without ever failing it
+const BATCH = 100;
+const ME = { role: 'owner' };
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-let writer = randomId(); // tells the server which page a save came from
-let open = null; // { id, rev, ref, data, dirty }
-let saving = false;
+const page = randomId(); // two tabs keep their unsent work apart
+/**
+ * { user, id (null: not on the server yet), ref, rev, base: the server's version, queue: [op],
+ *   data: base with the queue applied, create: store it even without changes, shared, reporting,
+ *   problems: [text], legacy: { data, writer } from a page that saved whole tournaments }
+ */
+let open = null;
+let saving = null; // the save under way, as a promise
+let waiting = false; // the last try didn't get through
 let timer = null;
+let skew = 0; // the server's clock minus this device's
 let onChange = () => {};
 
-/** Unsaved work is kept per account, so signing in as someone else doesn't pick it up. */
-function localKey() {
+export const current = () => open;
+export const isWaiting = () => waiting;
+/** The time on the server, which the round clock runs on. */
+export const now = () => Date.now() + skew;
+/**
+ * `fn(reason, text)` runs when the open tournament changes other than by act():
+ * 'saved' | 'waiting' | 'gone' | 'remote', and 'hint' with something worth a passing mention.
+ */
+export function subscribe(fn) { onChange = fn; }
+
+function userId() {
   try {
-    return `tournament:${JSON.parse(atob(api.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).userId}`;
-  } catch {
-    return 'tournament:0';
-  }
-}
-function keepLocal() {
-  try {
-    if (open?.dirty) localStorage.setItem(localKey(), JSON.stringify({ ...open, writer }));
-    else localStorage.removeItem(localKey());
-  } catch {
-    // Storage full or off: the save to the server still goes ahead
-  }
-}
-function readLocal() {
-  try {
-    const kept = JSON.parse(localStorage.getItem(localKey()));
-    return kept?.data ? { ...kept, data: cleanTournament(kept.data) } : null;
+    return JSON.parse(atob(api.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).userId;
   } catch {
     return null;
   }
 }
 
-export const current = () => open;
-export const list = () => api.request('/tournaments');
-/** `fn(reason)` runs when the open tournament changes other than by change(): 'saved' | 'waiting' | 'conflict' | 'gone' | 'remote'. */
-export function subscribe(fn) { onChange = fn; }
+async function request(path, method = 'GET', body = undefined) {
+  const started = Date.now();
+  const row = await api.request(`/tournaments${path}`, { method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const ended = Date.now();
+  if (row.now && ended - started < 4000) skew = row.now - Math.round((started + ended) / 2);
+  return row;
+}
+export const list = () => request('');
 
-/** Pick up work this browser never got to save, or null. */
+// ---- Work the server doesn't have yet -------------------------------------------------------
+
+const unsent = (doc) => doc.queue.length > 0 || !!doc.create || !!doc.legacy;
+/** Kept per account, so signing in as someone else doesn't pick it up. */
+const keyOf = (doc) => `tournament:${doc.user}:${page}`;
+
+function keepLocal(doc = open) {
+  try {
+    if (doc && (unsent(doc) || doc.problems.length)) localStorage.setItem(keyOf(doc), JSON.stringify(doc));
+    else if (doc) localStorage.removeItem(keyOf(doc));
+  } catch {
+    // Storage full or off: sending it still goes ahead
+  }
+}
+
+/** Everything other tabs, or this browser earlier, left behind, as [key, doc]. */
+function leftovers() {
+  const user = userId();
+  const found = [];
+  for (const key of Object.keys(localStorage)) {
+    if (key !== `tournament:${user}` && !(key.startsWith(`tournament:${user}:`) && !key.endsWith(page))) continue;
+    try {
+      const kept = JSON.parse(localStorage.getItem(key));
+      if (kept?.base) found.push([key, { ...kept, user, base: cleanTournament(kept.base), data: cleanTournament(kept.data) }]);
+      // From before operations: the whole tournament, still to be saved
+      else if (kept?.data) {
+        const data = cleanTournament(kept.data);
+        found.push([key, blank({ user, id: kept.id, ref: kept.ref, rev: kept.rev, base: data, legacy: { data, writer: kept.writer } })]);
+      }
+    } catch {
+      localStorage.removeItem(key);
+    }
+  }
+  return found;
+}
+
+/** Pick up work this browser never got to send, or null. */
 export function resumeUnsaved() {
-  if (open?.dirty) return open;
-  const kept = readLocal();
-  if (!kept) return null;
-  const { writer: was, ...rest } = kept;
-  if (was) writer = was; // so a save whose answer got lost is recognised as ours
-  open = { ...rest, dirty: true };
+  if (open && unsent(open)) { save(); return open; }
+  if (open) return null;
+  const [first, ...rest] = leftovers();
+  if (!first) return null;
+  [, open] = first;
+  keepLocal();
+  localStorage.removeItem(first[0]);
   save();
+  sendOthers(rest);
   return open;
+}
+
+/** Unsent work on other tournaments goes in the background. Sending twice does no harm. */
+async function sendOthers(rest) {
+  for (const [key, doc] of rest) {
+    try {
+      await push(doc);
+      localStorage.removeItem(key);
+      if (open && doc.problems.length) {
+        open.problems.push(...doc.problems);
+        onChange('remote');
+      }
+    } catch (error) {
+      if (error.status === 404) localStorage.removeItem(key);
+    }
+  }
+}
+
+// ---- Opening --------------------------------------------------------------------------------
+
+const blank = (fields) => ({ id: null, rev: 0, ref: null, queue: [], problems: [], data: fields.base, ...fields });
+
+function take(doc, row) {
+  Object.assign(doc, { id: row.id, rev: row.rev, base: cleanTournament(row.data), shared: row.shared, reporting: row.reporting });
+  doc.data = doc.base;
+  for (const op of doc.queue) {
+    try {
+      doc.data = applyOp(doc.data, op, ME, now());
+    } catch {
+      // Overtaken by someone else's change. The server says so when it gets there
+    }
+  }
 }
 
 export async function load(id) {
   await settle();
-  const row = await api.request(`/tournaments/${id}`);
-  open = { id: row.id, rev: row.rev, data: row.data, dirty: false };
+  const row = await request(`/${id}`);
+  open = blank({ user: userId(), base: row.data });
+  take(open, row);
   return open;
 }
 
-/** A blank tournament. Nothing is stored until it's changed. */
-export async function start(options) {
+/** A blank tournament. Nothing is stored until it's changed, unless `create`. */
+export async function start({ create = false, ...options } = {}) {
   await settle();
-  open = { id: null, rev: 0, ref: randomId(), data: newTournament(options), dirty: false };
+  open = blank({ user: userId(), ref: randomId(), base: newTournament(options), create });
+  keepLocal();
+  if (create) save();
   return open;
 }
 
-/** Leaving a tournament with unsaved changes: try once more, and refuse if they can't be saved. */
+/** Leaving a tournament with unsent changes: try once more, and refuse if they can't be sent. */
 async function settle() {
-  if (!open?.dirty) return;
-  await save();
-  if (open?.dirty) throw new Error("The open tournament isn't saved yet. Check your connection and try again.");
-}
-
-export function change(data) {
-  open = { ...open, data, dirty: true };
-  keepLocal();
-  clearTimeout(timer);
-  timer = setTimeout(save, 300);
-}
-
-export async function save() {
-  clearTimeout(timer);
-  if (!open?.dirty || saving) return;
-  saving = true;
-  const sent = open;
-  const sentKey = localKey();
-  try {
-    const row = sent.id
-      ? await api.request(`/tournaments/${sent.id}`, { method: 'PUT', body: JSON.stringify({ data: sent.data, rev: sent.rev, writer }) })
-      : await api.request('/tournaments', { method: 'POST', body: JSON.stringify({ data: sent.data, ref: sent.ref, writer }) });
-    // A resent create answers with what was first stored, so anything newer still has to go
-    const complete = sent.id || JSON.stringify(row.data) === JSON.stringify(cleanTournament(sent.data));
-    open = { ...open, id: row.id, rev: row.rev, dirty: open.data !== sent.data || !complete };
+  if (!open) return;
+  if (unsent(open)) {
+    await save();
+    if (open && unsent(open)) throw new Error("The open tournament isn't saved yet. Check your connection and try again.");
+  }
+  if (open) {
+    open.problems = [];
     keepLocal();
-    onChange('saved');
-    if (open.dirty) timer = setTimeout(save, 50);
-  } catch (error) {
-    if (error.status === 409) {
-      const row = await api.request(`/tournaments/${sent.id}`).catch(() => null);
-      if (row) {
-        open = { id: row.id, rev: row.rev, data: row.data, dirty: false };
-        keepLocal();
-        onChange('conflict');
-      } else timer = setTimeout(save, RETRY_MS);
-    } else if (error.status === 404) {
-      open = null;
-      keepLocal();
-      onChange('gone');
-    } else if (localKey() === sentKey) {
-      timer = setTimeout(save, RETRY_MS);
-      onChange('waiting');
-    }
-  } finally {
-    saving = false;
   }
 }
 
-/** Pick up changes from another device, if there are none here. */
+export function dismissProblems() {
+  open.problems = [];
+  keepLocal();
+}
+
+// ---- Changing -------------------------------------------------------------------------------
+
+/** Apply an operation here and send it. Throws, and changes nothing, when it isn't allowed. */
+export function act(op) {
+  const full = { ...op, id: randomId() };
+  if (op.type === 'round') [full.seed] = crypto.getRandomValues(new Uint32Array(1));
+  if (op.type === 'clock') full.at = now();
+  open.data = applyOp(open.data, full, ME, now());
+  open.queue.push(full);
+  if (waiting || !navigator.onLine) announce(open);
+  keepLocal();
+  save();
+}
+
+/**
+ * Pairings made while offline are read out to the room, so they go along with the operation and the
+ * server keeps them. Online, the server pairs by itself, from results this page may not have yet.
+ */
+function announce(doc) {
+  let t = doc.base;
+  for (const op of doc.queue) {
+    try {
+      t = applyOp(t, op, ME, now());
+      if (op.type === 'round') op.pairs ||= t.matches.filter((m) => m.round === op.round).map((m) => [m.seat_a, m.seat_b]);
+    } catch {
+      // Didn't apply here either
+    }
+  }
+}
+
+/** Send everything `doc` has waiting. Throws when the server can't be reached or won't have it. */
+async function push(doc) {
+  if (doc.legacy) await pushWhole(doc);
+  if (!doc.id) {
+    take(doc, await request('', 'POST', { data: doc.base, ref: doc.ref }));
+    doc.create = false;
+  }
+  while (doc.queue.length) {
+    const sent = doc.queue.slice(0, BATCH);
+    const row = await request(`/${doc.id}/ops`, 'POST', { ops: sent });
+    doc.queue = doc.queue.slice(sent.length);
+    sent.forEach((op, i) => {
+      const { error } = row.results[i];
+      // Two people started the round at once: both see the same pairings now, and nothing was lost
+      if (error && op.type === 'round' && !op.pairs) onChange('hint', error);
+      else if (error) doc.problems.push(`${describe(op, doc.data)}: ${error}`);
+      else if (op.pairs && !samePairs(op, row.data)) doc.problems.push(`The tables for round ${op.round} are not the ones shown here before. Read them out again`);
+    });
+    take(doc, row);
+  }
+}
+const samePairs = (op, data) => {
+  const made = data.matches.filter((m) => m.round === op.round);
+  return op.pairs.every(([a, b]) => made.some((m) => m.seat_a === a && m.seat_b === b));
+};
+
+/** Unsaved work from before operations existed: the whole tournament, over the revision it knew. */
+async function pushWhole(doc) {
+  const { data, writer } = doc.legacy;
+  try {
+    if (!doc.id) {
+      const row = await request('', 'POST', { data, ref: doc.ref, writer });
+      Object.assign(doc, { id: row.id, rev: row.rev });
+    }
+    take(doc, await request(`/${doc.id}`, 'PUT', { data, rev: doc.rev, writer }));
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    doc.problems.push("Changes made here while offline weren't saved, because it was changed on another device since");
+    take(doc, await request(`/${doc.id}`));
+  }
+  doc.legacy = null;
+}
+
+const NAMES = {
+  add: 'Add players', remove: 'Remove a player', order: 'Change the seats', rename: 'Rename a player', settings: 'Change the settings',
+  finish: 'Finish the tournament', reopen: 'Reopen the tournament', clock: 'Change the clock',
+};
+function describe(op, t) {
+  const name = (id) => t.players.find((p) => p.id === id)?.name ?? 'A player';
+  if (op.type === 'result') return `Round ${op.round}, ${name(op.a)} against ${name(op.b)}, ${op.score ? op.score.slice(0, 2).join('-') : 'clear the result'}`;
+  if (op.type === 'round') return `Start round ${op.round}`;
+  if (op.type === 'undo') return `Undo round ${op.round}`;
+  if (op.type === 'drop') return `${op.dropped ? 'Drop' : 'Return'} ${name(op.player)}`;
+  return NAMES[op.type] ?? 'A change';
+}
+
+export function save() {
+  clearTimeout(timer);
+  if (!saving && open && unsent(open) && open.user === userId()) saving = send(open).finally(() => { saving = null; });
+  return saving;
+}
+
+async function send(doc) {
+  const shown = JSON.stringify([doc.data, doc.problems]);
+  try {
+    await push(doc);
+    waiting = false;
+    keepLocal(doc);
+    if (doc === open) onChange(JSON.stringify([doc.data, doc.problems]) === shown ? 'saved' : 'remote');
+  } catch (error) {
+    keepLocal(doc);
+    if (error.status === 404) {
+      Object.assign(doc, { queue: [], create: false, legacy: null, problems: [] });
+      keepLocal(doc);
+      if (doc === open) open = null;
+      onChange('gone');
+    } else {
+      waiting = true;
+      announce(doc);
+      keepLocal(doc);
+      timer = setTimeout(save, RETRY_MS);
+      onChange('waiting');
+    }
+  }
+}
+
+/** Pick up what others changed, when nothing here is waiting to be sent. */
 export async function pull() {
-  if (!open?.id || open.dirty || saving) return;
-  const before = open;
-  const row = await api.request(`/tournaments/${before.id}`).catch((error) => (error.status === 404 ? 'gone' : null));
-  if (open !== before || !row) return;
+  if (!open?.id || saving || unsent(open)) return;
+  const doc = open;
+  const { rev } = doc;
+  const row = await request(`/${doc.id}`).catch((error) => (error.status === 404 ? 'gone' : null));
+  if (open !== doc || saving || unsent(doc) || doc.rev !== rev || !row) return;
   if (row === 'gone') {
     open = null;
     onChange('gone');
-  } else if (row.rev !== before.rev) {
-    open = { ...before, rev: row.rev, data: row.data };
+  } else if (row.rev !== rev || row.shared !== doc.shared || row.reporting !== doc.reporting) {
+    take(doc, row);
     onChange('remote');
   }
 }
 
 export async function remove(id) {
-  await api.request(`/tournaments/${id}`, { method: 'DELETE' });
+  await request(`/${id}`, 'DELETE');
   if (open?.id === id) {
     clearTimeout(timer);
-    open = null;
+    Object.assign(open, { queue: [], create: false, legacy: null, problems: [] });
     keepLocal();
+    open = null;
   }
+}
+
+// ---- The public page ------------------------------------------------------------------------
+
+/** { token, reporting, picked }. `path` and `method` as in src/routes/tournaments.js. */
+export async function share(method = 'GET', body = undefined, path = '') {
+  if (!open.id) {
+    open.create = true;
+    await save();
+  }
+  if (!open?.id) throw new Error('No connection. Try again in a moment');
+  const state = await request(`/${open.id}/share${path}`, method, body);
+  Object.assign(open, { shared: !!state.token, reporting: state.reporting });
+  return state;
 }

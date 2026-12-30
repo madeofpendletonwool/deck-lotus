@@ -497,7 +497,7 @@ function renderMatch(m, seatName, event) {
   const a = escapeHtml(seatName.get(m.seat_a) || '?');
   if (event.tournament) {
     const score = m.seat_b == null ? 'bye' : !m.reported ? 'vs' : `${m.wins_a}–${m.wins_b}${m.draws ? `, ${m.draws} drawn` : ''}`;
-    return `<li class="ev-match"><span class="ev-player ev-a">${a}</span><span class="${m.reported ? '' : 'muted'}">${score}</span>${m.seat_b == null ? '' : `<span class="ev-player ev-b">${escapeHtml(seatName.get(m.seat_b) || '?')}</span>`}</li>`;
+    return `<li class="ev-fed-match"><span>${a}</span><strong>${score}</strong><span>${m.seat_b == null ? '' : escapeHtml(seatName.get(m.seat_b) || '?')}</span></li>`;
   }
   if (m.seat_b == null) {
     return `<li class="ev-match"><span class="ev-player">${a}</span><span class="muted">bye</span>

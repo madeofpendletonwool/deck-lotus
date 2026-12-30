@@ -49,8 +49,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       # No card index here: it's only needed to scan, and the app says so when it's missing
-      - name: Unit tests and debug APK
-        run: ./gradlew test :app:assembleDebug
+      # The release build too (with the debug key): it's the one R8 shrinks, which can fail on its own
+      - name: Unit tests, debug APK and a trial release build
+        run: ./gradlew test :app:assembleDebug :app:assembleRelease
 
       # Keep the debug APK downloadable from the run (Artifacts section)
       - name: Upload debug APK

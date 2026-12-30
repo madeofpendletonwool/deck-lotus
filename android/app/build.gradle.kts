@@ -41,7 +41,10 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = false
+            // Drops the library code and resources the app never uses (most of Compose's icons, say)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Not debuggable, so ART compiles it properly: the debug build runs
             // the index loader many times slower.
             signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
@@ -56,6 +59,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    packaging {
+        // The app is downloaded as an APK, and OpenCV and ML Kit are most of it: compressed they
+        // take about 14 MB instead of 36. Android unpacks them when it installs the app.
+        jniLibs.useLegacyPackaging = true
     }
 
     androidResources {

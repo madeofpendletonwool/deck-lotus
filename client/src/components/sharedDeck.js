@@ -440,7 +440,7 @@ function getCMCColor(cmc) {
 
 function formatColorIcons(colors) {
   if (!colors) return '<i class="ms ms-c ms-cost"></i>';
-  return colors.split('').map(color => {
+  return colors.replace(/[^A-Z]/gi, '').split('').map(color => {
     const colorLower = color.toLowerCase();
     return `<i class="ms ms-${colorLower} ms-cost ms-cost-shadow"></i>`;
   }).join('');
@@ -457,7 +457,7 @@ function getColorBackground(colors) {
     'G': '#9fcba6'
   };
 
-  const colorValues = colors.split('').map(c => colorMap[c] || '#ccc');
+  const colorValues = colors.replace(/[^A-Z]/gi, '').split('').map(c => colorMap[c] || '#ccc');
 
   if (colorValues.length === 1) {
     return `linear-gradient(135deg, ${colorValues[0]}, ${adjustBrightness(colorValues[0], -20)})`;

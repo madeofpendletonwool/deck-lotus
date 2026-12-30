@@ -462,6 +462,12 @@
                                 <i class="ph-fill ph-play btn-icon"></i>
                                 <span class="btn-text">Play</span>
                             </a>
+                            <button id="deck-more-btn" class="btn btn-ghost" aria-haspopup="true" aria-expanded="false" aria-controls="deck-more">
+                                <i class="ph ph-dots-three-outline btn-icon"></i>
+                                <span class="btn-text">More</span>
+                            </button>
+                            <!-- A row of buttons on a wide screen, the More menu on a phone -->
+                            <div id="deck-more" class="deck-more">
                             <button id="play-phase-btn" class="btn btn-ghost phase-only hidden" title="Open this deck in Phase, in a new tab">
                                 <i class="ph ph-game-controller btn-icon"></i>
                                 <span class="btn-text">Play in Phase</span>
@@ -502,6 +508,7 @@
                                 <i class="ph ph-export btn-icon"></i>
                                 <span class="btn-text">Export</span>
                             </button>
+                            </div>
                             <button id="buy-deck-btn" class="btn btn-primary">
                                 <i class="ph ph-shopping-cart-simple btn-icon"></i>
                                 <span class="btn-text">Buy</span>
@@ -1414,9 +1421,7 @@
                         </p>
 
                         <!-- Quick Backup Actions -->
-                        <div
-                            style="display: flex; gap: 0.5rem; margin-top: 1rem"
-                        >
+                        <div class="settings-actions">
                             <button
                                 id="backup-data-btn"
                                 class="btn btn-primary"
@@ -1453,7 +1458,7 @@
                                 Automatically create backups on a schedule. Backups are saved to the server and can be restored below.
                             </p>
 
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
+                            <div class="settings-grid">
                                 <div>
                                     <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; user-select: none;">
                                         <input type="checkbox" id="backup-schedule-enabled" style="width: 18px; height: 18px; cursor: pointer;">
@@ -1516,7 +1521,7 @@
                         <p style="font-size:0.875rem;color:var(--text-secondary);margin-bottom:1rem;">
                             How often the server checks price watches against Mana Pool. Changes take effect immediately without a restart.
                         </p>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:end;margin-bottom:1rem;">
+                        <div class="settings-grid" style="align-items:end">
                             <div>
                                 <label style="display:block;margin-bottom:0.5rem;font-weight:600;">Frequency</label>
                                 <select id="price-schedule-preset" style="width:100%;padding:0.5rem;border-radius:6px;border:1px solid var(--border);background:var(--bg-secondary);">

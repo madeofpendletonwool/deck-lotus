@@ -1,7 +1,7 @@
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { manaPoolUrl, manaPoolListUrl, optimizedListUrl } from '../utils/manaPool.js';
-import { showLoading, hideLoading, debounce, formatMana, showToast, hideModal, copyText } from '../utils/ui.js';
+import { showLoading, hideLoading, debounce, formatMana, showToast, hideModal, copyText, revealTab } from '../utils/ui.js';
 import { showCardDetail } from './cards.js';
 import { setupExportModal, openExportModal } from './exportModal.js';
 import { PRINTING_SORTS, printingPrice, printingFinishNote, formatPrice, sortPrintings, uniquePrintings, printingMatches, priceRange } from '../utils/printings.js';
@@ -252,6 +252,7 @@ export function setupDeckBuilder() {
     getDeckId: () => currentDeckId,
     onVersionsChanged: () => deckHistory.reset(),
   });
+  setupMoreMenu();
   document.getElementById('play-phase-btn').addEventListener('click', () => playInPhase(currentDeckId));
   deckSims = new DeckSims({ container: document.getElementById('deck-sims-view'), getDeckId: () => currentDeckId });
   document.getElementById('save-version-btn-header').addEventListener('click', (e) => {
@@ -1087,6 +1088,7 @@ function applyDeckView() {
   document.querySelectorAll('.deck-view-btn').forEach((btn) => {
     const active = btn.dataset.deckView === view;
     btn.classList.toggle('active', active);
+    if (active) revealTab(btn);
     btn.setAttribute('aria-selected', String(active));
   });
   const panel = view !== 'build';
@@ -2809,6 +2811,23 @@ function getTypeColor(type) {
   return colors[type] || colors['Other'];
 }
 
+/** On a phone the deck's other actions sit behind a More button; a pick or a tap elsewhere closes it. */
+function setupMoreMenu() {
+  const btn = document.getElementById('deck-more-btn');
+  const menu = document.getElementById('deck-more');
+  const show = (open) => {
+    menu.classList.toggle('is-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  };
+  btn.addEventListener('click', () => show(!menu.classList.contains('is-open')));
+  document.addEventListener('click', (e) => { if (!btn.contains(e.target)) show(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !menu.classList.contains('is-open')) return;
+    show(false);
+    btn.focus();
+  });
+}
+
 function formatColorIcons(colors) {
   if (!colors) return '<i class="ms ms-c ms-cost"></i>'; // Colorless
 
@@ -2836,7 +2855,7 @@ function getColorBackground(colors) {
     'G': '#9fcba6'
   };
 
-  const colorValues = colors.split('').map(c => colorMap[c] || '#ccc');
+  const colorValues = colors.replace(/[^A-Z]/gi, '').split('').map(c => colorMap[c] || '#ccc');
 
   if (colorValues.length === 1) {
     return `linear-gradient(135deg, ${colorValues[0]}, ${adjustBrightness(colorValues[0], -20)})`;

@@ -296,3 +296,10 @@ export function popover(anchorEl, contentEl, { align = 'left', gap = 6 } = {}) {
 
   return { el: pop, close };
 }
+
+/** Scroll a row of tabs sideways so this one is in sight (phones; it all fits on a wide screen). */
+export function revealTab(tab) {
+  const row = tab.parentElement;
+  const [t, r] = [tab.getBoundingClientRect(), row.getBoundingClientRect()];
+  if (t.left < r.left || t.right > r.right) row.scrollLeft += t.left - r.left - (r.width - t.width) / 2;
+}

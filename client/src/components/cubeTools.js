@@ -7,7 +7,7 @@
  */
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
-import { showToast, formatMana, popover, confirmDialog } from '../utils/ui.js';
+import { showToast, formatMana, popover, confirmDialog, revealTab } from '../utils/ui.js';
 import { CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } from '../../../shared/formats.js';
 import { formatPrice } from '../utils/printings.js';
 import {
@@ -197,6 +197,7 @@ function applyView() {
   document.querySelectorAll('.cube-view-btn').forEach((b) => {
     const active = b.dataset.cubeView === view;
     b.classList.toggle('active', active);
+    if (active) revealTab(b);
     b.setAttribute('aria-selected', String(active));
   });
   const panelView = ['analysis', 'insights', 'events', 'playtest', 'history'].includes(view);

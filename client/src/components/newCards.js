@@ -46,6 +46,7 @@ export function setupNewCards() {
   document.getElementById('nc-bar')?.addEventListener('click', onBarClick);
   document.getElementById('nc-bar')?.addEventListener('change', onBarChange);
   document.getElementById('nc-list')?.addEventListener('click', onListClick);
+  document.getElementById('nc-list')?.addEventListener('toggle', onListToggle, true);
   document.getElementById('nc-sets')?.addEventListener('click', onListClick);
   document.getElementById('new-card-watch-settings')?.addEventListener('change', onSettingsChange);
 }
@@ -147,20 +148,34 @@ function cardHtml(card) {
           <span class="nc-set-name">${esc(card.set_name || String(card.set_code || '').toUpperCase())}</span>
           ${card.preview ? `<span class="nc-preview" title="Previewed; releases ${esc(card.release_date)}">preview · out ${esc(card.release_date)}</span>` : ''}
         </div>
-        <ul class="nc-fits">${card.fits.map((f) => fitHtml(f)).join('')}</ul>
       </div>
+      ${fitsHtml(card)}
     </article>`;
+}
+
+const SHOWN_FITS = 3;
+const opened = new Set(); // cards whose other decks are unfolded, so adding to one doesn't fold them
+
+function fitsHtml(card) {
+  const list = (fits) => `<ul class="nc-fits">${fits.map(fitHtml).join('')}</ul>`;
+  const rest = card.fits.slice(SHOWN_FITS);
+  if (rest.length < 2) return `<div class="nc-body">${list(card.fits)}</div>`;
+  return `<div class="nc-body">${list(card.fits.slice(0, SHOWN_FITS))}
+      <details class="nc-more" ${opened.has(card.name) ? 'open' : ''}><summary>${rest.length} more decks</summary>${list(rest)}</details>
+    </div>`;
 }
 
 function fitHtml(fit) {
   return `
     <li class="nc-fit" data-deck="${fit.deck_id}">
-      <span class="nc-reasons">${fit.reasons.map((r) => `<span class="nc-reason" data-kind="${esc(r.kind)}">${esc(r.label)}</span>`).join('')}</span>
-      <span class="nc-deck" title="${esc(fit.summary)}">fits <strong>${esc(fit.deck_name)}</strong>${tribeNote(fit)}</span>
+      <div class="nc-fit-main">
+        <span class="nc-deck" title="${esc(fit.summary)}">fits <strong>${esc(fit.deck_name)}</strong>${tribeNote(fit)}</span>
+        <span class="nc-reasons">${fit.reasons.map((r) => `<span class="nc-reason" data-kind="${esc(r.kind)}">${esc(r.label)}</span>`).join('')}</span>
+      </div>
       <span class="nc-actions">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="add" data-board="maybeboard" title="Add to ${esc(fit.deck_name)}'s maybeboard">Maybeboard</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-action="add" data-board="mainboard" title="Add to ${esc(fit.deck_name)}; it then shows on your shopping list">Add to deck</button>
-        <button type="button" class="btn btn-ghost btn-sm nc-mute" data-action="mute" title="Don't suggest cards for ${esc(fit.deck_name)}"><i class="ph ph-bell-slash"></i></button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="add" data-board="maybeboard" title="Add to ${esc(fit.deck_name)}'s maybeboard">Maybe<span class="nc-long">board</span></button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="add" data-board="mainboard" title="Add to ${esc(fit.deck_name)}; it then shows on your shopping list">Add<span class="nc-long"> to deck</span></button>
+        <button type="button" class="btn btn-ghost btn-sm nc-mute" data-action="mute" title="Don't suggest cards for ${esc(fit.deck_name)}" aria-label="Don't suggest cards for ${esc(fit.deck_name)}"><i class="ph ph-bell-slash"></i></button>
       </span>
     </li>`;
 }
@@ -191,6 +206,11 @@ function onBarChange(e) {
   prefs.deck = e.target.value;
   savePrefs();
   render();
+}
+
+function onListToggle(e) {
+  const name = e.target.closest('[data-name]')?.dataset.name;
+  if (name) opened[e.target.open ? 'add' : 'delete'](name);
 }
 
 async function onListClick(e) {

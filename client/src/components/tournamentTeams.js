@@ -109,7 +109,9 @@ export function openMove({ player, apply }) {
  * without one it follows the pod, and matches of the round after that can begin already show too.
  */
 export function podsHtml(t, rounds) {
-  const records = new Map(playerTable(t).map((r) => [r.id, `${teamName(t, r.team)}, ${r.wins}-${r.losses}-${r.draws}`]));
+  const table = playerTable(t);
+  const under = new Map(table.map((r) => [r.id, `${r.wins}-${r.losses}-${r.draws}`]));
+  const teams = new Map(table.map((r) => [r.id, teamName(t, r.team)]));
   const pods = podTeams(t).map((_, pod) => {
     const matches = matchesOfPod(t, pod);
     const playing = matches.some((m) => toPlay(t, m));
@@ -124,7 +126,7 @@ export function podsHtml(t, rounds) {
     return `<section class="tn-pod">${scoreHtml(t, pod)}
       <div class="tn-pod-rounds" role="group" aria-label="Round">${chips}</div>
       ${decided ? "<p class=\"an-note\">Play on: every match counts in the standings. Someone who'd rather stop concedes, so enter 2-0 for the opponent.</p>" : ''}
-      ${shown.length ? `<ul class="tn-matches">${shown.map((m) => matchHtml(t, m, { under: records, title: m.round === (picked ?? now) && playing ? '' : `Round ${m.round}` })).join('')}</ul>` : ''}
+      ${shown.length ? `<ul class="tn-matches">${shown.map((m) => matchHtml(t, m, { under, teams, title: m.round === (picked ?? now) && playing ? '' : `Round ${m.round}` })).join('')}</ul>` : ''}
       ${!shown.length && t.phase !== 'done' ? '<p class="muted">All nine results are in. Pick a round to correct one.</p>' : ''}</section>`;
   }).join('');
   return `<div class="tn-pod-list">${pods}</div><p class="an-note">${RULES} Want a winner after all? Play one more game in a drawn match, and correct its score.</p>`;

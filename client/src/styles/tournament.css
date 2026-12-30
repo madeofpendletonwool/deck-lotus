@@ -45,7 +45,8 @@
 .tn-table, .tn-bye, .tn-vs { color: var(--text-muted); font-size: 0.75rem; }
 .tn-players { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-2); margin: 6px 0 10px; }
 .tn-side strong { display: block; font-weight: 500; overflow-wrap: anywhere; }
-.tn-side span { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.tn-side span { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tn-record { white-space: nowrap; }
 .tn-side.won strong { color: var(--primary); font-weight: 700; }
 .tn-vs + .tn-side { text-align: right; }
 .tn-results { display: flex; gap: 4px; }
@@ -423,6 +424,7 @@
 .tn-pod .tn-players { align-items: start; }
 .tn-team-table tbody th { width: 100%; max-width: none; white-space: normal; overflow-wrap: anywhere; }
 .tn-pods .second circle { stroke: var(--text-secondary); }
+.tn-dot { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .tn-dot::before { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid var(--primary); border-radius: 50%; content: ''; }
 .tn-dot.second::before { border-color: var(--text-secondary); }
 .tn-dot + .tn-dot { margin-left: var(--space-3); }

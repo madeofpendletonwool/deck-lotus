@@ -5,10 +5,10 @@ import { isTeam, walkover } from '../../../shared/teams.js';
 
 const scoreText = (s) => (s[0] === s[1] ? `draw ${s[0]}-${s[1]}` : `${s[0]}-${s[1]}`);
 
-/** `under`: a line for below each player's name, by id. `title`: before the table's number. */
-export function matchHtml(t, m, { under, title = '' }) {
+/** `under`: a record for below each player's name, by id, and `teams`: their team before it. `title`: before the table's number. */
+export function matchHtml(t, m, { under, teams, title = '' }) {
   const name = (id) => esc(t.players.find((p) => p.id === id).name);
-  const side = (id, won) => `<div class="tn-side ${won ? 'won' : ''}"><strong>${name(id)}</strong><span>${esc(under.get(id) ?? '')}</span></div>`;
+  const side = (id, won) => `<div class="tn-side ${won ? 'won' : ''}"><strong>${name(id)}</strong><span>${teams ? `${esc(teams.get(id))}, ` : ''}<span class="tn-record">${esc(under.get(id) ?? '')}</span></span></div>`;
   if (m.seat_b == null) return `<li class="tn-match bye">${side(m.seat_a, false)}<span class="tn-bye">Bye</span></li>`;
   const done = t.phase === 'done';
   const bracket = inBracket(t, m.round);
@@ -20,7 +20,7 @@ export function matchHtml(t, m, { under, title = '' }) {
     const on = !m.other && sameScore(scoreOf(m), s);
     return `<button type="button" class="${on ? 'active' : ''}" ${fields(s)} aria-pressed="${on}">${label}</button>`;
   };
-  const claim = (score, by, latest) => `<button type="button" class="btn btn-secondary btn-sm" ${fields(score)}>${claimant(by, latest)} ${scoreText(score)}</button>`;
+  const claim = (score, by, latest) => `<button type="button" class="btn btn-secondary btn-sm" ${fields(score)}><span>${claimant(by, latest)} <span class="tn-record">${scoreText(score)}</span></span></button>`;
   const scores = (list) => list.filter((s) => !bracket || s[0] !== s[1]);
 
   // Someone left: who gets it, unless a result is entered

@@ -1,5 +1,5 @@
 /**
- * Standalone Swiss tournaments. `data` is the tournament in the shape shared/tournament.js describes.
+ * Standalone tournaments. `data` is the tournament in the shape shared/tournament.js describes.
  * Change it with POST /:id/ops, whose operations are in shared/tournamentOps.js. Replacing the whole
  * of it with PUT needs the `rev` you read, and gets a 409 if it has changed since.
  *

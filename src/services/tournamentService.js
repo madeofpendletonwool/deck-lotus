@@ -5,7 +5,7 @@
  */
 import crypto from 'crypto';
 import db from '../db/connection.js';
-import { cleanTournament, progress, roundsOf, sameScore, scoreOf, table } from '../../shared/tournament.js';
+import { cleanTournament, inBracket, progress, roundName, sameScore, scoreOf, winnerOf } from '../../shared/tournament.js';
 import { applyOp } from '../../shared/tournamentOps.js';
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
@@ -73,9 +73,12 @@ export function changeTournament(userId, id, { ops } = {}) {
 export function listTournaments(userId) {
   return db.all(`SELECT * FROM tournaments WHERE user_id = ? ORDER BY created_at DESC, id DESC`, [userId]).map((row) => {
     const { data, now, ...rest } = full(row);
+    const { current, total } = progress(data);
+    const winner = winnerOf(data);
     return {
-      ...rest, name: data.name, phase: data.phase, players: data.players.length, round: progress(data).current, rounds: roundsOf(data),
-      winner: data.phase === 'done' ? table(data)[0]?.player ?? null : null,
+      ...rest, name: data.name, format: data.format, phase: data.phase, players: data.players.length, round: current, rounds: total,
+      stage: inBracket(data) ? roundName(data, current) : null, // 'Semifinals'
+      winner: data.players.find((p) => p.id === winner)?.name ?? null,
     };
   });
 }
@@ -90,14 +93,17 @@ export function createTournament(userId, { data, ref, writer } = {}) {
   return full(db.get(`SELECT * FROM tournaments WHERE user_id = ? AND ref = ?`, [userId, name]));
 }
 
-/** What an older page doesn't know to send back: who reported a score, and that it's disputed. */
-function keepReports(sent, stored) {
+/** What an older page doesn't know to send back: who reported a score, that it's disputed, who came late. */
+function keepUnknown(sent, stored) {
   const matches = (Array.isArray(sent.matches) ? sent.matches : []).map((m) => {
     if (!m || m.by !== undefined) return m;
     const was = stored.matches.find((x) => x.round === m.round && x.seat_a === m.seat_a && x.seat_b === m.seat_b);
     return was?.reported && m.reported && sameScore(scoreOf(was), scoreOf(m)) ? { ...m, by: was.by, other: was.other } : m;
   });
-  return { ...sent, matches };
+  const players = (Array.isArray(sent.players) ? sent.players : []).map((p) => (
+    !p || p.late !== undefined ? p : { ...p, late: stored.players.find((x) => x.id === p.id)?.late ?? null }));
+  const { format, untimed } = stored;
+  return { format, untimed, ...sent, players, matches };
 }
 
 /**
@@ -112,7 +118,9 @@ export function saveTournament(userId, id, { data, rev, writer } = {}) {
     throw fail(409, 'This tournament was changed on another device');
   }
   const stored = cleanTournament(JSON.parse(row.data));
-  const next = cleanTournament(keepReports(data, stored));
+  // A page from before brackets would turn its matches into Swiss rounds
+  if (stored.playoff && data.playoff === undefined) throw fail(409, 'This tournament has a bracket. Reload the page to change it');
+  const next = cleanTournament(keepUnknown(data, stored));
   db.transaction(() => {
     store(row.id, next, key(writer));
     // An id used again for somebody else doesn't bring along the phone that held it

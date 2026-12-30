@@ -5567,7 +5567,7 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .shop-row-price small { color: var(--text-muted); font-size: 0.6875rem; }
 
 /* Want list / purchase pipeline (Shopping tabs) */
-.shop-tabs { display: flex; gap: 6px; margin: 2px 0 12px; }
+.shop-tabs { display: flex; gap: 6px; margin: 10px 0 12px; }
 .shop-tab {
   appearance: none; border: 1px solid var(--border); background: var(--bg-secondary);
   color: var(--text-muted); padding: 6px 14px; border-radius: 999px; cursor: pointer;
@@ -5583,6 +5583,8 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 #shopping-page.is-pipeline .shop-decks-btn,
 #shopping-page.is-pipeline .shop-seg,
 #shopping-page.is-pipeline .shop-view,
+#shopping-page.is-pipeline #shop-view,
+#shopping-page.is-pipeline #shop-summary,
 #shopping-page.is-pipeline .shop-options { display: none; }
 
 .pipeline-row { align-items: center; }
@@ -5621,6 +5623,18 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .shop-qty-stepper .qty-btn:hover { border-color: var(--primary); color: var(--primary); }
 .shop-qty { min-width: 20px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 .shop-target-input { display: block; width: 76px; margin-top: 3px; text-align: right; font-size: 0.72rem; }
+
+/* Phones: the name gets the first line to itself, the controls share the second */
+@media (max-width: 640px) {
+  .shop-tab { white-space: nowrap; padding: 6px 11px; min-height: 0; }
+  .pipeline-row { flex-wrap: wrap; row-gap: 8px; padding-block: 10px; }
+  .pipeline-row .shop-row-main { flex-basis: calc(100% - 64px); }
+  .pipeline-row .shop-row-price { flex-direction: row; align-items: center; gap: 8px; }
+  .pipeline-row .shop-target-input { width: 84px; min-height: 0; margin: 0; padding: 6px 8px; }
+  .pipeline-row .shop-row-actions { margin-left: auto; padding-left: 0; }
+  .shop-qty-stepper .qty-btn { width: 32px; height: 32px; }
+  .rcv-field select { max-width: 60vw; }
+}
 
 .cd-receive-fields { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 .rcv-field { display: inline-flex; flex-direction: column; gap: 2px; font-size: 0.72rem; color: var(--text-muted); }

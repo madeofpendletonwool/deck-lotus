@@ -456,6 +456,7 @@ async function onPipelineClick(target, action) {
       const quantity = qtyEl ? (Number(qtyEl.value) || 1) : null;
       const r = await wants.transition(id, 'received', { printing_id: sel ? Number(sel.value) : null, finish: row.querySelector('.rcv-finish') ? finish : null, quantity });
       receivingId = null;
+      render(); // a part delivery leaves the row here, so close its editor
       stale = true; // owned count changed; the deck-needs list should refetch next time it shows
       showToast(`Added ${r.added} to your collection${r.remaining ? `, ${r.remaining} still on the way` : ''}`, 'success');
       return;

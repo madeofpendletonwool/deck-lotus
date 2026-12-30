@@ -323,11 +323,18 @@ export function changeDraft(userId, id, draftId, { name, ...rest } = {}) {
  *
  * Its own link, helpers, history and activity stay. The phones and accounts of its players become the
  * event's. An account that is somebody else at the event already keeps its link to this draft alone.
+ *
+ * Both have to be the caller's own: an organizer who only helps can't give the event's helpers a tournament.
+ * `helpers`: ids of the event's helpers the caller was told will get in. If that isn't who helps now, nothing moves.
  */
-export function moveIn(userId, id, tournamentId, { who, ...rest } = {}) {
+export function moveIn(userId, id, tournamentId, { who, helpers, ...rest } = {}) {
   const { row, actor } = eventAccess(userId, id, OWNER);
   const { row: t } = accessTo(userId, tournamentId, OWNER);
   if (t.event_id) throw fail(409, 'That tournament is in an event already');
+  if (Array.isArray(helpers)) {
+    const now = db.all(`SELECT id FROM tournament_people WHERE event_id = ? AND role <> 'player' AND state = 'on'`, [row.id]).map((p) => p.id);
+    if (now.length !== helpers.length || now.some((p) => !helpers.includes(p))) throw fail(409, "The event's helpers changed. Look at who gets in, and try again");
+  }
   const data = cleanTournament(JSON.parse(t.data));
   const people = db.all(`SELECT id, name FROM event_players WHERE event_id = ?`, [row.id]);
   const list = (Array.isArray(who) ? who : []).filter((w) => w && typeof w === 'object');

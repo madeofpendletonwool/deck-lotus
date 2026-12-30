@@ -140,7 +140,7 @@ export const ROUTES = [
   ['POST /api/events/:id/players/:player/merge', F, 'The same person is listed twice: { into: the other id } takes over their drafts.'],
   ['POST /api/events/:id/drafts', F, 'Add a draft. { name, format?: swiss|single|team, people?: [ids from the list, in seat order], like?: a draft id to copy settings from, startsAt?: ms, counts?, cube?: { id: from the list } | { deckId } | { name }, feeds? }. Then run it with POST /api/tournaments/:id/ops.'],
   ['PUT /api/events/:id/drafts/:draft', F, 'Any of { name, startsAt, counts, cube, feeds } of a draft.'],
-  ['POST /api/events/:id/drafts/:draft/in', F, 'Make one of your single tournaments a draft in the event. { who: [{ player, person: id on the list | null for someone new, name? }] for every player }'],
+  ['POST /api/events/:id/drafts/:draft/in', F, 'Make one of your single tournaments a draft in your event, which lets the event helpers into it. { who: [{ player, person: id on the list | null for someone new, name? }] for every player }'],
   ['POST /api/events/:id/drafts/:draft/out', F, 'Make a draft a single tournament again. { forget?: true takes players who are in no other draft off the list }'],
   ['GET /api/events/:id/share', X('The public link is a credential: it is managed in the app.')],
   ['PUT /api/events/:id/share', X('Making an event public is up to a person, in the app.')],

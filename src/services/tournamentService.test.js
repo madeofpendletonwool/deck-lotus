@@ -107,3 +107,18 @@ test('a page from before brackets keeps late players, and can’t save over a br
   assert.throws(() => svc.saveTournament(1, made.id, { data: old(now.data), rev: now.rev, writer: 'old-page' }), { statusCode: 409 });
   assert.deepEqual(svc.saveTournament(1, made.id, { data: now.data, rev: now.rev, writer: 'new-page' }).data, now.data);
 });
+
+test('team drafts: an older page can’t save over one, and the list says how it stands', () => {
+  const players = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const made = svc.createTournament(1, { data: newTournament({ players, format: 'team', teams: [{ name: 'Reds', players: players.slice(0, 3) }, { players: players.slice(3) }] }), ref: 'teams' });
+  const now = svc.changeTournament(1, made.id, { ops: [{ type: 'round', round: 1 }] });
+  // As a page from the version before sends it: it takes the tournament for Swiss rounds
+  const { teams, ...old } = { ...now.data, format: 'swiss', matches: now.data.matches.map((m) => ({ ...m, reported: true, wins_a: 2 })) };
+  assert.throws(() => svc.saveTournament(1, made.id, { data: old, rev: now.rev, writer: 'old-page' }), { statusCode: 409, message: /team draft/ });
+  assert.deepEqual(svc.getTournament(1, made.id).data, now.data);
+  assert.deepEqual(svc.saveTournament(1, made.id, { data: now.data, rev: now.rev, writer: 'new-page' }).data, now.data);
+  const listed = () => { const { stage, winner, format } = svc.listTournaments(1).find((t) => t.id === made.id); return { stage, winner, format }; };
+  assert.deepEqual(listed(), { stage: 'Reds 0, Team B 0', winner: null, format: 'team' });
+  svc.changeTournament(1, made.id, { ops: [...now.data.matches.map((m) => ({ type: 'result', round: m.round, a: m.seat_a, b: m.seat_b, score: [2, 0, 0] })), { type: 'finish', round: 3 }] });
+  assert.equal(listed().winner, 'Reds');
+});

@@ -87,8 +87,8 @@
 @media (max-width: 720px) {
   .tn-setup { grid-template-columns: minmax(0, 1fr); }
   .tn-tabs button { flex: 1; padding: 10px 4px; }
-  .tn-standings th, .tn-standings td { padding: 8px 6px; }
-  .tn-standings tbody th { max-width: 8.5rem; overflow: hidden; text-overflow: ellipsis; }
+  .tn-standings th, .tn-standings td { padding: 8px 4px; }
+  .tn-standings tbody th { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; }
   /* Within reach without scrolling sideways */
   .tn-standings .act { position: sticky; right: 0; padding-right: 0; background: var(--bg); }
 }
@@ -109,7 +109,7 @@
 .tn-pods .me circle { fill: var(--primary); }
 .tn-pods .me .no { fill: var(--on-primary); }
 
-.tn-share { display: grid; gap: var(--space-3); padding-bottom: 0; }
+.tn-share { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding-bottom: 0; }
 .tn-share p { margin: 0; }
 .tn-share .tn-qr { display: block; width: min(100%, 220px); margin: 0 auto; border-radius: var(--radius-md); }
 .tn-share-url { color: var(--text-secondary); font-size: 0.8125rem; text-align: center; overflow-wrap: anywhere; user-select: all; }

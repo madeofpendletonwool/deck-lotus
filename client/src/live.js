@@ -12,6 +12,7 @@ import {
 import { bracketOf } from '../../shared/bracket.js';
 import { RULES, members, pods, scoreHtml, teamStandingsHtml } from './components/teamViews.js';
 import {
+  listNames,
   canStillReport, countedScore, holderOf, isReady, isTeam, matchesOfPod, podRound, podScore, seatOf, teamName, toPlay, walkover,
 } from '../../shared/teams.js';
 import {
@@ -405,7 +406,7 @@ function teamMineHtml() {
   if (!at) return card(setup ? "<h2>You're not in a team yet</h2><p>The organizer is still making them. Yours shows up here.</p>" : "<h2>You're not in a team</h2><p>If that's wrong, tell the organizer.</p>");
   const name = esc(teamName(live, at.team));
   const mates = members(live, at.team).filter((p, seat) => seat !== at.seat).map((p) => esc(p.name));
-  const team = `<p class="lv-team"><strong>${name}</strong>${mates.length ? ` with ${mates.join(' and ')}` : ''}</p>`;
+  const team = `<p class="lv-team"><strong>${name}</strong>${mates.length ? ` with ${listNames(mates)}` : ''}</p>`;
   const pod = at.team >> 1;
   if (setup) return card(`${team}<h2>You're in seat ${at.no}${live.teams.length > 2 ? ` of pod ${pod + 1}` : ''}</h2><p>Round 1 hasn't started. Your table shows up here when it does.</p>`);
   const mine = live.matches.filter(plays);

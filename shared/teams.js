@@ -103,7 +103,8 @@ export function teamMatches(teams, matches) {
   return out;
 }
 
-const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+/** 'Ann', 'Ann and Bob', 'Ann, Bob and Cat'. */
+export const listNames = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 
 /** What still has to happen before a team draft can start, in words, or null. */
 export function teamProblem(t) {
@@ -113,7 +114,7 @@ export function teamProblem(t) {
   const pods = spare ? ` A pod is six players, so add ${POD_SIZE - spare} more or remove ${spare}.` : '';
   const out = withoutTeam(t);
   if (out.length) {
-    const who = out.length > 4 ? `${out.length} players aren't` : `${list(out.map((p) => p.name))} ${out.length > 1 ? "aren't" : "isn't"}`;
+    const who = out.length > 4 ? `${out.length} players aren't` : `${listNames(out.map((p) => p.name))} ${out.length > 1 ? "aren't" : "isn't"}`;
     return `${who} in a team yet.${pods || ' Put everybody in a team.'}`;
   }
   const small = t.teams.findIndex((x) => x.seats.length < TEAM_SIZE);

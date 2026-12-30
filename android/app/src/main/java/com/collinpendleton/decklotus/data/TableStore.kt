@@ -94,7 +94,7 @@ const val LOG_GRACE_MS = 2_500L
  */
 @OptIn(FlowPreview::class)
 class TableStore(
-    private val file: File,
+    private val root: File,
     private val queue: GameLogQueue,
     private val api: Api,
     private val auth: AuthStore,
@@ -102,7 +102,9 @@ class TableStore(
     private val scope: CoroutineScope,
 ) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
-    private val _state = MutableStateFlow(read())
+    /** Whose game this is; each account has its own. */
+    private var whose = auth.owner
+    private val _state = MutableStateFlow(read(whose))
     val state: StateFlow<TableState> = _state.asStateFlow()
     val pending get() = queue.pending
     private val _status = MutableStateFlow<LogStatus?>(null)
@@ -117,20 +119,38 @@ class TableStore(
 
     init {
         // Written shortly after each change; a burst of taps is one write
-        scope.launch { _state.drop(1).debounce(250).collect { save(it) } }
+        scope.launch { _state.drop(1).debounce(250).collect { if (it === _state.value) save(whose, it) } }
+        scope.launch { changes.events.collect { if (it == Change.Session) switchAccount() } }
         // A game that ended just before the app was killed still gets logged
         afterChange()
     }
 
-    private fun read(): TableState = try {
-        if (file.exists()) json.decodeFromString<TableState>(file.readText()).let { s -> s.copy(table = s.table?.withoutTurns()) } else TableState()
+    /** Someone signed in or out: their table, not the last person's. */
+    private fun switchAccount() {
+        val next = auth.owner
+        if (next == whose) return
+        val before = _state.value
+        val last = whose
+        scope.launch { save(last, before) }
+        autoLog?.cancel()
+        autoLog = null
+        _status.value = null
+        _history.value = emptyList()
+        unlogged.clear()
+        whose = next
+        _state.value = read(next)
+    }
+
+    private fun read(owner: String?): TableState = try {
+        val file = accountFile(root, owner, "table.json")
+        if (file?.exists() == true) json.decodeFromString<TableState>(file.readText()).let { s -> s.copy(table = s.table?.withoutTurns()) } else TableState()
     } catch (_: Exception) {
         TableState()
     }
 
-    private suspend fun save(s: TableState) = withContext(Dispatchers.IO) {
+    private suspend fun save(owner: String?, s: TableState) = withContext(Dispatchers.IO) {
         try {
-            file.parentFile?.mkdirs()
+            val file = accountFile(root, owner, "table.json") ?: return@withContext
             val tmp = File(file.path + ".tmp")
             tmp.writeText(json.encodeToString(TableState.serializer(), s))
             tmp.renameTo(file)
@@ -142,7 +162,8 @@ class TableStore(
     /** Writes now, for when the app is going to the background. */
     fun saveNow() {
         val s = _state.value
-        scope.launch { save(s) }
+        val owner = whose
+        scope.launch { save(owner, s) }
     }
 
     private fun now() = System.currentTimeMillis()
@@ -269,7 +290,7 @@ class TableStore(
 
     // ---- Logging ----
 
-    private fun owner(): String? = auth.account?.let { cacheDirName(it.serverUrl, it.username) }
+    private fun owner(): String? = auth.owner
 
     /**
      * Logging happens by itself: a moment after a game with your deck ends it goes to the deck's
@@ -498,7 +519,7 @@ class TableStore(
 
     private val cardPools = mutableMapOf<String, List<TableCard>>()
     private val decks = mutableMapOf<String, ArrayDeque<TableCard>>()
-    private val cardDir = File(file.parentFile, "table-cards")
+    private val cardDir = File(root, "table-cards")
 
     // ---- Commanders ----
 
@@ -662,7 +683,7 @@ class TableStore(
             val bitmap = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return@withContext null
-            val dir = File(file.parentFile, "table-art").apply { mkdirs() }
+            val dir = File(root, "table-art").apply { mkdirs() }
             val out = File(dir, UUID.randomUUID().toString() + ".jpg")
             out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             bitmap.recycle()

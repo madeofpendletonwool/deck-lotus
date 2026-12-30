@@ -62,6 +62,7 @@ fun LoginScreen(
     initialUsername: String,
     initialAllowSelfSigned: Boolean,
     onSignIn: (server: String, username: String, password: String, allowSelfSigned: Boolean) -> Unit,
+    onForgetCertificate: () -> Unit,
 ) {
     var server by rememberSaveable { mutableStateOf(initialServer) }
     var username by rememberSaveable { mutableStateOf(initialUsername) }
@@ -87,8 +88,9 @@ fun LoginScreen(
 
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
-                value = server, onValueChange = { server = it },
-                label = { Text("Server") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                // Trust was given to the old address, not this one
+                value = server, onValueChange = { if (it != server) allowSelfSigned = false; server = it },
+                label = { Text("Server") }, placeholder = { Text("decks.example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 // Self-hosted servers on a home network are often plain http; allowed, but said out loud.
                 supportingText = if (server.trim().startsWith("http://")) {
@@ -111,11 +113,11 @@ fun LoginScreen(
             )
             // Self-hosted servers often use a self-signed certificate the phone doesn't trust.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = allowSelfSigned, onCheckedChange = { allowSelfSigned = it })
+                Checkbox(checked = allowSelfSigned, onCheckedChange = { allowSelfSigned = it; if (!it) onForgetCertificate() })
                 Text("Trust this server's certificate (self-signed)", color = Lotus.text2, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
             if (allowSelfSigned && !server.trim().startsWith("http://")) {
-                Text("Any certificate is accepted for the login and API requests, so the server's authenticity isn't verified. Only on servers you control.", color = Lotus.gold, fontSize = 13.sp)
+                Text("The certificate it shows on this first connection is remembered, and any other is refused later. Do this on a network you trust.", color = Lotus.gold, fontSize = 13.sp)
             }
             state.error?.let { Text(it, color = Lotus.danger, fontSize = 14.sp) }
             Button(onClick = ::submit, enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(54.dp), shape = RoundedCornerShape(18.dp)) {

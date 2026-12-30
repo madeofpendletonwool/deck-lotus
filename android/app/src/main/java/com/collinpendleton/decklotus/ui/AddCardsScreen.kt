@@ -53,7 +53,7 @@ fun AddCardsScreen(route: Route.AddCards) {
     val detail = deck.detail
     var picked by remember { mutableStateOf<CardSearchHit?>(null) }
     // The board you last added to, for the next card
-    var board by rememberSaveable { mutableStateOf("mainboard") }
+    var board by rememberSaveable { mutableStateOf(route.board) }
     val inDeck = remember(detail) { detail?.cards.orEmpty().groupBy { it.cardId }.mapValues { (_, rows) -> rows.sumOf { it.quantity } } }
 
     val scanner = LocalScanner.current

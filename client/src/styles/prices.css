@@ -105,14 +105,15 @@
 .buy-signal[data-kind="rising"] { color: var(--warning); }
 
 /* Price history admin */
-.ph-admin { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border); display: grid; gap: 0.75rem; }
+.ph-admin { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 .ph-admin h4 { margin: 0; }
 .ph-offer { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; padding: 0.75rem; border-radius: var(--radius-md); background: var(--bg-tertiary); border-left: 3px solid var(--primary); }
 .ph-facts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; font-size: 0.8125rem; color: var(--text-secondary); }
 .ph-facts strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .ph-settings { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: flex-end; }
-.ph-settings label { display: grid; gap: 0.25rem; font-size: 0.75rem; color: var(--text-secondary); }
+.ph-settings label { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: 0.25rem; font-size: 0.75rem; color: var(--text-secondary); }
 .ph-settings select {
+  max-width: 100%;
   height: 34px; padding: 0 2.25rem 0 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-md);
   background-color: var(--bg-tertiary); color: var(--text); font: inherit; font-size: 0.8125rem; max-width: 100%;
 }

@@ -33,6 +33,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,7 +81,9 @@ import com.collinpendleton.decklotus.data.DeckOwnership
 import com.collinpendleton.decklotus.data.DeckState
 import com.collinpendleton.decklotus.data.OwnershipCard
 import com.collinpendleton.decklotus.data.deckListText
-import com.collinpendleton.decklotus.data.deckSections
+import com.collinpendleton.decklotus.data.boardLabel
+import com.collinpendleton.decklotus.data.boardOf
+import com.collinpendleton.decklotus.data.boardSections
 import com.collinpendleton.decklotus.data.hasCommander
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -107,6 +112,7 @@ fun DeckScreen(route: Route.Deck) {
     val scope = rememberCoroutineScope()
     val deck by remember(route.id) { store.observe(route.id) }.collectAsStateWithLifecycle()
     var view by rememberSaveable(route.id) { mutableStateOf(DeckView.LIST) }
+    var board by rememberSaveable(route.id) { mutableStateOf("mainboard") }
     val detail = deck.detail
     // The card being edited, and the row of it that was tapped; 0 for none
     var editCard by rememberSaveable { mutableIntStateOf(0) }
@@ -167,7 +173,7 @@ fun DeckScreen(route: Route.Deck) {
                             Text("Play", color = Lotus.onGold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 5.dp))
                         }
                     }
-                    IconButton(onClick = { nav.push(Route.AddCards(route.id, name)) }) { Icon(Icons.Default.Add, "Add cards", tint = Lotus.text) }
+                    IconButton(onClick = { nav.push(Route.AddCards(route.id, name, board)) }) { Icon(Icons.Default.Add, "Add cards", tint = Lotus.text) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Lotus.text) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lotus.surface2, shape = RoundedCornerShape(14.dp)) {
@@ -242,9 +248,9 @@ fun DeckScreen(route: Route.Deck) {
             detail == null -> ErrorRetry(deck.error ?: "Couldn't load that deck", onRetry = { store.load(route.id) })
             else -> PullToRefreshBox(isRefreshing = deck.refreshing, onRefresh = { store.load(route.id, pullToRefresh = true) }, modifier = Modifier.fillMaxSize()) {
                 DeckBody(
-                    deck, view, onView = { view = it },
+                    deck, view, onView = { view = it }, board, onBoard = { board = it },
                     onEdit = { editCard = it.cardId; editRow = it.deckCardId },
-                    onAdd = { nav.push(Route.AddCards(route.id, name)) },
+                    onAdd = { nav.push(Route.AddCards(route.id, name, board)) },
                     onClaim = {
                         action {
                             val n = store.claimFree(route.id)
@@ -267,7 +273,7 @@ fun DeckScreen(route: Route.Deck) {
 
 @Composable
 private fun DeckBody(
-    deck: DeckState, view: DeckView, onView: (DeckView) -> Unit, onEdit: (DeckCard) -> Unit, onAdd: () -> Unit, onClaim: () -> Unit, onShop: () -> Unit,
+    deck: DeckState, view: DeckView, onView: (DeckView) -> Unit, board: String, onBoard: (String) -> Unit, onEdit: (DeckCard) -> Unit, onAdd: () -> Unit, onClaim: () -> Unit, onShop: () -> Unit,
 ) {
     val nav = nav
     val detail = deck.detail ?: return
@@ -275,7 +281,11 @@ private fun DeckBody(
     val byCard = remember(report) { report?.cards.orEmpty().associateBy { it.cardId } }
     val notIn = remember(report) { report?.cards.orEmpty().filter { it.missing > 0 || it.spare > 0 } }
     val shared = remember(report) { report?.cards.orEmpty().filter { it.status == "shared" } }
-    val sections = remember(detail) { deckSections(detail.cards) }
+    val sections = remember(detail, board) { boardSections(detail.cards, board) }
+    val counts = remember(detail) { detail.cards.groupBy(::boardOf).mapValues { (_, rows) -> rows.sumOf { it.quantity } } }
+    // Each board keeps its own place in the list
+    val lists = SHORT_BOARDS.associate { (b, _) -> b to rememberLazyListState() }
+    val grids = SHORT_BOARDS.associate { (b, _) -> b to rememberLazyGridState() }
     // The report only knows cards, so a printing comes from the deck's own rows
     val printingOf = remember(detail) { detail.cards.associate { it.cardId to it.printingId } }
     val open = { cardId: Int -> nav.openCard(cardId, printingOf[cardId] ?: 0) }
@@ -305,20 +315,38 @@ private fun DeckBody(
             }
             return
         }
+        // Above the list, so the other boards are a tap away instead of a long scroll down
+        if ((view == DeckView.LIST || view == DeckView.PICTURES) && (board != "mainboard" || counts.keys.any { it != "mainboard" })) {
+            Segmented(
+                SHORT_BOARDS.map { (b, label) -> b to "$label  ${counts[b] ?: 0}" }, board, onBoard,
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
+            )
+        }
         when (view) {
-            DeckView.LIST -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                detail.description?.takeIf { it.isNotBlank() }?.let { text ->
+            DeckView.LIST -> LazyColumn(Modifier.fillMaxSize(), state = lists.getValue(board), contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (sections.isEmpty()) item(key = "none") { NothingOn(board) }
+                if (board == "mainboard") detail.description?.takeIf { it.isNotBlank() }?.let { text ->
                     item(key = "about") { Text(text, color = Lotus.text2, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
                 }
-                report?.let { item(key = "own") { OwnershipHeader(it.summary) } }
+                if (board == "mainboard") report?.let { item(key = "own") { OwnershipHeader(it.summary) } }
                 listSections(sections, byCard, onEdit)
             }
-            DeckView.PICTURES -> Pictures(sections, byCard, onEdit)
+            DeckView.PICTURES -> Pictures(sections, board, grids.getValue(board), byCard, onEdit)
             DeckView.STATS -> DeckStatsView(deck, onOpen = { nav.openCard(it.cardId, it.printingId) })
             DeckView.MISSING -> MissingView(detail.name, notIn, report?.summary, open, onClaim, onShop)
             DeckView.SHARED -> SharedView(shared, open)
         }
     }
+}
+
+private val SHORT_BOARDS = listOf("mainboard" to "Main", "sideboard" to "Side", "maybeboard" to "Maybe")
+
+@Composable
+private fun NothingOn(board: String) {
+    Text(
+        "Nothing on the ${boardLabel(board).lowercase()} yet. Cards you add from here go to it.",
+        color = Lotus.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+    )
 }
 
 @Composable
@@ -418,14 +446,16 @@ private fun status(c: OwnershipCard): Pair<String, Color> = when (c.status) {
 
 /** The deck as card images, section by section; cards to buy are dimmed. */
 @Composable
-private fun Pictures(sections: List<Pair<String, List<DeckLine>>>, byCard: Map<Int, OwnershipCard>, onOpen: (DeckCard) -> Unit) {
+private fun Pictures(sections: List<Pair<String, List<DeckLine>>>, board: String, state: LazyGridState, byCard: Map<Int, OwnershipCard>, onOpen: (DeckCard) -> Unit) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 104.dp),
+        state = state,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (sections.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) { NothingOn(board) }
         sections.forEach { (name, lines) ->
             item(key = "h-$name", span = { GridItemSpan(maxLineSpan) }) { SectionTitle(name, lines.sumOf { it.quantity }, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp)) }
             items(lines, key = { "$name-${it.card.cardId}" }) { line ->

@@ -5,19 +5,21 @@ fun deckSection(c: DeckCard): String = when {
     c.board == "sideboard" -> "Sideboard"
     c.board == "maybeboard" -> "Maybeboard"
     c.isCommander != 0 -> "Commander"
-    else -> {
-        val t = frontType(c)
-        when {
-            "Creature" in t -> "Creatures"
-            "Planeswalker" in t -> "Planeswalkers"
-            "Battle" in t -> "Battles"
-            "Instant" in t -> "Instants"
-            "Sorcery" in t -> "Sorceries"
-            "Artifact" in t -> "Artifacts"
-            "Enchantment" in t -> "Enchantments"
-            "Land" in t -> "Lands"
-            else -> "Other"
-        }
+    else -> typeSection(c)
+}
+
+private fun typeSection(c: DeckCard): String {
+    val t = frontType(c)
+    return when {
+        "Creature" in t -> "Creatures"
+        "Planeswalker" in t -> "Planeswalkers"
+        "Battle" in t -> "Battles"
+        "Instant" in t -> "Instants"
+        "Sorcery" in t -> "Sorceries"
+        "Artifact" in t -> "Artifacts"
+        "Enchantment" in t -> "Enchantments"
+        "Land" in t -> "Lands"
+        else -> "Other"
     }
 }
 
@@ -30,8 +32,17 @@ val SECTION_ORDER = listOf(
 data class DeckLine(val card: DeckCard, val quantity: Int)
 
 /** The deck's cards by section, in [SECTION_ORDER], cheapest mana value first within one. */
-fun deckSections(cards: List<DeckCard>): List<Pair<String, List<DeckLine>>> =
-    cards.groupBy(::deckSection)
+fun deckSections(cards: List<DeckCard>): List<Pair<String, List<DeckLine>>> = sectionsBy(cards, ::deckSection)
+
+/** The board a card is shown on. The commander, and anything unknown, is with the main deck. */
+fun boardOf(c: DeckCard): String = if (isPlayed(c)) "mainboard" else c.board
+
+/** One board's cards by section: the sideboard and maybeboard split by card type like the main deck. */
+fun boardSections(cards: List<DeckCard>, board: String): List<Pair<String, List<DeckLine>>> =
+    sectionsBy(cards.filter { boardOf(it) == board }) { if (board == "mainboard") deckSection(it) else typeSection(it) }
+
+private fun sectionsBy(cards: List<DeckCard>, section: (DeckCard) -> String): List<Pair<String, List<DeckLine>>> =
+    cards.groupBy(section)
         .mapValues { (_, rows) ->
             rows.groupBy { it.cardId }
                 .map { (_, same) -> DeckLine(same.first(), same.sumOf { it.quantity }) }

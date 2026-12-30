@@ -373,23 +373,21 @@ function renderUsers(users) {
   }
 
   usersList.innerHTML = users.map(user => `
-    <div class="user-item" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: var(--bg-tertiary); border-radius: 8px; margin-bottom: 0.5rem;">
-      <div style="flex: 1;">
-        <div style="display: flex; align-items: center; gap: 0.5rem;">
+    <div class="admin-row">
+      <div class="admin-row-main">
+        <div class="admin-row-title">
           <strong>${esc(user.username)}</strong>
-          ${user.is_admin ? '<span class="badge" style="background: var(--primary); color: var(--on-primary); padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem;">Admin</span>' : ''}
+          ${user.is_admin ? '<span class="admin-tag" data-kind="primary">Admin</span>' : ''}
         </div>
-        <div style="font-size: 0.875rem; color: var(--text-secondary); margin-top: 0.25rem;">
-          ${esc(user.email)}<br>
-          Created: ${new Date(user.created_at).toLocaleDateString()}
-        </div>
+        <div class="admin-row-sub">${esc(user.email)}</div>
+        <div class="admin-row-sub">Joined ${new Date(user.created_at).toLocaleDateString()}</div>
       </div>
-      <div style="display: flex; gap: 0.5rem;">
+      <div class="admin-row-actions">
         ${user.is_admin ?
-          `<button class="btn btn-secondary btn-sm" data-user-act="demote" data-id="${Number(user.id)}">Remove Admin</button>` :
-          `<button class="btn btn-secondary btn-sm" data-user-act="promote" data-id="${Number(user.id)}">Make Admin</button>`
+          `<button class="btn btn-secondary btn-sm" data-user-act="demote" data-id="${Number(user.id)}">Remove admin</button>` :
+          `<button class="btn btn-secondary btn-sm" data-user-act="promote" data-id="${Number(user.id)}">Make admin</button>`
         }
-        <button class="btn btn-secondary btn-sm" data-user-act="password" data-id="${Number(user.id)}">Reset Password</button>
+        <button class="btn btn-secondary btn-sm" data-user-act="password" data-id="${Number(user.id)}">Reset password</button>
         <button class="btn btn-danger btn-sm" data-user-act="delete" data-id="${Number(user.id)}">Delete</button>
       </div>
     </div>
@@ -551,31 +549,28 @@ function renderBackups(backups) {
 
   backupsList.innerHTML = backups.map(backup => {
     const date = new Date(backup.created);
-    const sizeKB = (backup.size / 1024).toFixed(2);
-    const typeBadge = backup.type === 'scheduled' ? 'Scheduled' :
-                      backup.type === 'pre-sync' ? 'Pre-Sync Safety' : 'Manual';
-    const typeBadgeColor = backup.type === 'scheduled' ? 'var(--success)' :
-                           backup.type === 'pre-sync' ? 'var(--warning)' : 'var(--primary)';
+    const mb = backup.size / 1048576;
+    const size = mb >= 0.1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(backup.size / 1024))} KB`;
+    const [kind, color] = { scheduled: ['Scheduled', 'success'], 'pre-sync': ['Before a card sync', 'warning'] }[backup.type] || ['Manual', 'primary'];
 
     return `
-      <div class="backup-item" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: var(--bg-tertiary); border-radius: 8px;">
-        <div style="flex: 1;">
-          <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">
-            <strong>${esc(backup.filename)}</strong>
-            <span style="background: ${typeBadgeColor}; color: white; padding: 0.125rem 0.5rem; border-radius: 4px; font-size: 0.75rem;">${typeBadge}</span>
+      <div class="admin-row">
+        <div class="admin-row-main">
+          <div class="admin-row-title">
+            <strong>${date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</strong>
+            <span class="admin-tag" data-kind="${color}">${kind}</span>
           </div>
-          <div style="font-size: 0.875rem; color: var(--text-secondary);">
-            ${date.toLocaleString()} • ${sizeKB} KB
-          </div>
+          <div class="admin-row-sub">${size}</div>
+          <div class="admin-row-sub admin-row-file" title="${esc(backup.filename)}">${esc(backup.filename)}</div>
         </div>
-        <div style="display: flex; gap: 0.5rem;">
+        <div class="admin-row-actions">
           <button class="btn btn-secondary btn-sm" data-backup-act="download" data-file="${esc(backup.filename)}">
             <i class="ph ph-download-simple"></i> Download
           </button>
-          <button class="btn btn-primary btn-sm" data-backup-act="restore" data-file="${esc(backup.filename)}">
+          <button class="btn btn-secondary btn-sm" data-backup-act="restore" data-file="${esc(backup.filename)}">
             <i class="ph ph-arrow-counter-clockwise"></i> Restore
           </button>
-          <button class="btn btn-danger btn-sm" data-backup-act="delete" data-file="${esc(backup.filename)}">
+          <button class="btn btn-danger btn-sm" data-backup-act="delete" data-file="${esc(backup.filename)}" title="Delete this backup" aria-label="Delete this backup">
             <i class="ph ph-trash"></i>
           </button>
         </div>

@@ -84,6 +84,21 @@ class DeckMathTest {
         assertEquals(3, sections[1].second.single().quantity)
     }
 
+    @Test
+    fun eachBoardHasItsOwnSections() {
+        val cards = listOf(
+            card("Ragavan", "Legendary Creature", "{R}", 1.0, commander = true, cardId = 1),
+            card("Bolt", "Instant", "{R}", 1.0, cardId = 2),
+            card("Negate", "Instant", "{1}{U}", 2.0, qty = 2, board = "sideboard", cardId = 3),
+            card("Elf", "Creature", "{G}", 1.0, board = "sideboard", cardId = 4),
+            card("Ponder", "Sorcery", "{U}", 1.0, board = "maybeboard", cardId = 5),
+        )
+        assertEquals(listOf("Commander", "Instants"), boardSections(cards, "mainboard").map { it.first })
+        assertEquals(listOf("Creatures", "Instants"), boardSections(cards, "sideboard").map { it.first })
+        assertEquals(listOf("Sorceries"), boardSections(cards, "maybeboard").map { it.first })
+        assertEquals(emptyList<Any>(), boardSections(cards.take(2), "maybeboard"))
+    }
+
     // ---- Deck list ----
 
     private fun item(id: Int, name: String, format: String? = "modern", updated: String = "2026-01-01 00:00:00", price: Double? = null) =

@@ -37,6 +37,8 @@ let line = Promise.resolve(); // one request at a time, so an old answer can't u
 let tab = 'me';
 let shownRound = null; // null: the current one
 let changing = false; // entering a score where there already is one
+let link = null; // when signed in to Deck Lotus here: { account, player: the name it is linked to | null }
+let linkError = '';
 let message = ''; // about this phone's name or result, until the next tap
 
 /** Kept on the phone: { secret, player, claimed: the server knows, pending: a result not sent yet } */
@@ -190,8 +192,48 @@ function wake() {
   if (Date.now() - lastHeard > TIMEOUT_MS) interrupt();
   if (fails) fails = 1;
   setTimeout(poll, 0);
+  if (link) account(); // the organizer may have undone it
 }
 for (const [target, event] of [[document, 'visibilitychange'], [window, 'pageshow'], [window, 'online'], [window, 'focus']]) target.addEventListener(event, wake);
+
+// ---- Someone who has an account here --------------------------------------------------------
+
+/**
+ * Ask about, make or undo the link between this name and the account signed in in this browser. Only
+ * then is the code for signed-in requests fetched. Nobody else's page can tell that there is a link.
+ */
+async function account(method = 'GET', body = undefined) {
+  let signedIn = false;
+  try {
+    signedIn = !!localStorage.getItem('token');
+  } catch {
+    // Storage is off
+  }
+  if (!signedIn) return;
+  linkError = '';
+  const before = JSON.stringify(link);
+  try {
+    const { default: api } = await import('./services/api.js');
+    link = await api.request(`/tournaments/link/${token}`, { method, body: body && JSON.stringify(body), headers: { 'X-Phone-Secret': me.secret } });
+  } catch (error) {
+    if (error.status === 401) link = null;
+    else if (method !== 'GET') linkError = error.status ? error.message : 'No connection. Try again in a moment';
+  }
+  if (linkError || before !== JSON.stringify(link)) whenIdle(render);
+}
+
+function linkHtml() {
+  if (!link) return '';
+  const name = esc(nameOf(me.player));
+  const note = linkError ? `<p class="tn-notice" role="status">${esc(linkError)}</p>` : '';
+  if (link.player === me.player) {
+    return `<section class="lv-link">${note}<p>Your matches as ${name} are in ${esc(link.account)}'s match history.</p>
+      <div class="lv-agree"><a class="btn btn-secondary" href="/tournament/matches">See my matches</a><button type="button" class="btn btn-ghost" data-act="unlink">Undo</button></div></section>`;
+  }
+  const other = link.player != null && nameOf(link.player);
+  return `<section class="lv-link">${note}<p>${other ? `Your account is linked to ${esc(other)}.` : 'Keep your matches after today?'} The organizer will see that ${name} is ${esc(link.account)}. Other players won't.</p>
+    <button type="button" class="btn btn-secondary" data-act="link">${other ? `Link to ${name} instead` : 'Add to my matches'}</button></section>`;
+}
 
 // ---- Drawing --------------------------------------------------------------------------------
 
@@ -228,7 +270,7 @@ function tick() {
 }
 
 function meHtml() {
-  return me.player == null ? pickerHtml() : `<section class="lv-me">${mineHtml()}</section>${historyHtml()}
+  return me.player == null ? pickerHtml() : `<section class="lv-me">${mineHtml()}</section>${historyHtml()}${linkHtml()}
     <p class="lv-notme">You're following ${esc(nameOf(me.player))}. <button type="button" class="btn btn-ghost btn-sm" data-act="unpick">Not you?</button></p>`;
 }
 
@@ -299,6 +341,8 @@ function resultHtml(m, rival) {
   const score = turn(m, scoreOf(m));
   const side = mySide(m);
   if (me.pending) return `<div class="lv-result"><p><strong>Sending: ${words(me.pending.score)}…</strong></p><p class="muted">Keep this page open. It goes through as soon as there's a connection.</p></div>`;
+  // Two of the people running it entered different scores, or players did before reporting was turned off
+  if (m.other && (m.by === 'staff' || !live.reporting)) return `<div class="lv-result disputed">${note}<p><strong>Two different scores were entered</strong></p><p class="muted">The organizer will settle it.</p></div>`;
   if (!live.reporting || live.phase === 'done') return score ? `<div class="lv-result"><p><strong>Result: ${words(score)}</strong></p></div>` : '<p class="muted">Tell the organizer your result when you finish.</p>';
   if (!me.claimed) {
     return `<div class="lv-result">${score ? `<p><strong>Result: ${words(score)}</strong></p>` : ''}<p class="muted">Another phone already picked ${esc(nameOf(me.player))}, so this one can't report results. If that's you, ask the organizer to free the name.</p>
@@ -378,6 +422,8 @@ root.addEventListener('click', (e) => {
       if (live.reporting) act(claim);
       break;
     case 'claim': act(claim); return;
+    case 'link': account('PUT', { player: me.player }); return;
+    case 'unlink': account('DELETE'); return;
     case 'unpick': {
       const { claimed } = me;
       message = '';
@@ -425,4 +471,5 @@ document.querySelector('meta[name="theme-color"]').content = getComputedStyle(do
 
 render();
 poll();
+account();
 setInterval(tick, 500);

@@ -11,9 +11,9 @@
 #
 # Three pins that go together. To move to another Phase release, take the commit from its tag and
 # the card-data.json hash from https://data.phase-rs.dev/desktop/release-server-<tag>.json
-ARG PHASE_REF=v0.149.0
-ARG PHASE_COMMIT=74f777c6d767cd33ee81cfc7a7eb93c1c04d15cf
-ARG CARD_DATA_SHA256=0c1aa202b7a586d2481ffcf5f8a5aa13af05dd2c35509b40f56028e7683702e0
+ARG PHASE_REF=v0.152.0
+ARG PHASE_COMMIT=229df7d6247f387b645da95862ecddd4572f6f89
+ARG CARD_DATA_SHA256=18cd98e658b6572c8069ddf439abe51f986f00cf335485a03688a37392d25ca8
 
 FROM --platform=$BUILDPLATFORM rust:slim-bookworm AS source
 ARG PHASE_REF PHASE_COMMIT

@@ -9,12 +9,12 @@
 # the engine inside it, the card pool and phase-server's protocol all match. To move to a newer
 # Phase, change all five ARGs (build.sh --help says where each comes from) and rebuild; git stops the
 # build if a patch no longer applies.
-ARG PHASE_WEB_IMAGE=ghcr.io/phase-rs/phase-web@sha256:d308ae4a6eb2e5d5e9fb507bc365144abc144794a2e823001eae862fbdb8cd82
+ARG PHASE_WEB_IMAGE=ghcr.io/phase-rs/phase-web@sha256:9b323967c832f10d53791f4f6dcc33c7b1ca113ee799423f629601adb8ccd457
 ARG PHASE_REPO=https://github.com/phase-rs/phase.git
-# v0.149.0
-ARG PHASE_COMMIT=74f777c6d767cd33ee81cfc7a7eb93c1c04d15cf
-ARG ENGINE_SHA256=12803f41b8ff5ddfc1fed4d5c3e38b9481bfd511e0a5e4de67c99f736a73e9ed
-ARG CARD_DATA_FILE=card-data-0c1aa202b7a586d2.json
+# v0.152.0
+ARG PHASE_COMMIT=229df7d6247f387b645da95862ecddd4572f6f89
+ARG ENGINE_SHA256=0bad56a3eb8a0876047a532467fc8357e24baee5226cc2ff8eeab9e2cc3e1a4e
+ARG CARD_DATA_FILE=card-data-18cd98e658b6572c.json
 
 FROM --platform=$BUILDPLATFORM ${PHASE_WEB_IMAGE} AS published
 

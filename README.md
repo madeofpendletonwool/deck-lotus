@@ -122,7 +122,7 @@ The shopping list combines every missing card from the decks you pick, grouped b
 
 - 🔔 **Price watches**: set a target price and condition. Deck Lotus checks on a schedule and pushes an alert to your phone through [ntfy](https://ntfy.sh), with a price history chart for each watch.
 - 🖨️ **Print proxies**: a print-ready PDF of a deck, a pasted list, tokens, emblems or a whole set, with true double-sided printing that puts each back behind its front.
-- 🏆 **Tournaments**: run a Swiss night for any draft or prerelease, with pairings, a round clock, standings with tiebreakers, and a seating chart.
+- 🏆 **Tournaments**: run a Swiss night for any draft or prerelease, with pairings, a round clock, standings with tiebreakers, and a seating chart. Share it with a QR code and players see their table, the clock and the standings on their own phone, without an account. They can report their own results too, if you allow it.
 - 🔁 **Import and export**: Moxfield, MTG Arena, MTGO, plain text, CSV and CubeCobra.
 - 🔗 **Share links**: a read-only deck page anyone can open. Signed-in viewers see how much of it they already own and can save a copy.
 - 🎨 **Themes**: nine per-user color themes.

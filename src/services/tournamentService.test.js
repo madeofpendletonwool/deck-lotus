@@ -52,3 +52,44 @@ test('backups bring tournaments back once', () => {
   restoreBackup(backup, { userId: 1 });
   assert.equal(svc.listTournaments(1).length, before);
 });
+
+test('operations: once each, on the latest version, and only for the owner', () => {
+  const { id, data } = svc.createTournament(1, { data: newTournament({ name: 'Ops', players: ['A', 'B', 'C', 'D'] }), ref: 'ops' });
+  const start = { id: 'start-1', type: 'round', round: 1, seed: 1 };
+  const first = svc.changeTournament(1, id, { ops: [start] });
+  assert.deepEqual([first.rev, first.results], [2, [{ id: 'start-1', error: null }]]);
+  assert.equal(svc.changeTournament(1, id, { ops: [start] }).rev, 2, 'a resend changes nothing');
+  const again = svc.changeTournament(1, id, { ops: [{ ...start, id: 'start-2' }] });
+  assert.match(again.results[0].error, /already started/);
+  assert.equal(svc.changeTournament(1, id, { ops: [{ ...start, id: 'start-2' }] }).results[0].error, again.results[0].error, 'the reason is remembered');
+  assert.equal(again.data.matches.length, 2);
+
+  // One refused operation doesn't stop the others, and rubbish is refused, not a server error
+  const [m1, m2] = first.data.matches;
+  const mixed = svc.changeTournament(1, id, { ops: [
+    { id: 'r1', type: 'result', round: 1, a: m1.seat_a, b: m1.seat_b, score: [2, 0, 0], was: null, saw: null },
+    { id: 'bad', type: 'add', players: 7 }, null, { type: 'nonsense' },
+    { id: 'r2', type: 'result', round: 1, a: m2.seat_a, b: m2.seat_b, score: [1, 2, 0], was: null, saw: null },
+  ] });
+  assert.deepEqual(mixed.results.map((r) => !!r.error), [false, true, true, true, false]);
+  assert.ok(mixed.data.matches.every((m) => m.reported));
+  assert.equal(mixed.rev, 3);
+
+  assert.throws(() => svc.changeTournament(2, id, { ops: [start] }), { statusCode: 404 });
+  for (const ops of [undefined, [], 'x', Array(201).fill(start)]) assert.throws(() => svc.changeTournament(1, id, { ops }), { statusCode: 400 });
+  assert.equal(svc.getTournament(1, id).rev, 3);
+  assert.equal(data.phase, 'setup');
+});
+
+test('a whole save from an older page still works, keeps reports, and can’t undo operations', () => {
+  const made = svc.createTournament(1, { data: startRound(fresh()), ref: 'old', writer: 'old-page' });
+  const result = { type: 'result', round: 1, a: 1, b: 2 };
+  svc.changeTournament(1, made.id, { ops: [{ ...result, score: [2, 0, 0] }, { ...result, score: [0, 2, 0], was: null, saw: null }] });
+  // Its last save was from this page, but the operations came after
+  assert.throws(() => svc.saveTournament(1, made.id, { data: made.data, rev: made.rev, writer: 'old-page' }), { statusCode: 409 });
+  const now = svc.getTournament(1, made.id);
+  const strip = { ...now.data, name: 'Renamed', matches: now.data.matches.map(({ by, other, ...m }) => m) };
+  const saved = svc.saveTournament(1, made.id, { data: strip, rev: now.rev, writer: 'old-page' });
+  assert.equal(saved.data.name, 'Renamed');
+  assert.deepEqual(saved.data.matches[0].other, { score: [2, 0, 0], by: 'staff' });
+});

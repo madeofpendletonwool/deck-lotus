@@ -11,8 +11,19 @@ const woff2Only = {
   },
 };
 
+// In production src/server.js sends live.html for a tournament's public page, /t/<token>
+const livePage = {
+  name: 'live-page',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (/^\/t\/[\w-]+/.test(req.url)) req.url = '/live.html';
+      next();
+    });
+  },
+};
+
 export default defineConfig({
-  plugins: [woff2Only],
+  plugins: [woff2Only, livePage],
   server: {
     port: 5173,
     // The format rules live in ../shared so the server can use them too
@@ -29,6 +40,7 @@ export default defineConfig({
     sourcemap: false,
     // Vite 8 bundles with Rolldown and minifies with Oxc by default
     rolldownOptions: {
+      input: ['index.html', 'live.html'],
       output: {
         manualChunks(id) {
           if (id.endsWith('/src/services/api.js')) return 'vendor';

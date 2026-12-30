@@ -20,6 +20,7 @@ export const EXCLUDED_PREFIXES = [
   { prefix: '/api/auth/', reason: 'Accounts, sign-in and API keys stay in the app.' },
   { prefix: '/api/mcp/', reason: 'The MCP token is managed in the app; the internal routes are for the sidecar itself.' },
   { prefix: '/api/price-history/admin/', reason: 'Admin only.' },
+  { prefix: '/api/live/', reason: 'The public tournament page, for players with its link.' },
   { prefix: '/api/phase/', reason: 'Phase is set up and played from the app, and its links are private.' },
 ];
 
@@ -119,8 +120,12 @@ export const ROUTES = [
   ['GET /api/tournaments', R, 'Your standalone Swiss tournaments (cube nights are under /api/decks/:id/events).'],
   ['GET /api/tournaments/:id', R, 'One tournament: players in seat order, matches by round, settings.'],
   ['POST /api/tournaments', F, 'Create a tournament. { data: { name, players: [{ id, name }], rounds?, timerMinutes?, topCut? } }'],
-  ['PUT /api/tournaments/:id', F, 'Replace a tournament. { data, rev }: send the whole data and the rev you read; 409 if it changed since.'],
+  ['POST /api/tournaments/:id/ops', F, 'Change a tournament while others use it. { ops: [{ type, ...fields }] }. Types: add { players: [{ name }] }, remove { player }, order { players: [ids] }, rename { player, name }, settings { name?, timerMinutes?, topCut?, rounds?, acrossTable? }, round { round: number to start, extra? }, undo { round }, result { round, a, b, score: [a wins, b wins, draws] | null } (a, b: player ids), drop { player, dropped }, clock { action: start|pause|reset|adjust, ms? }, finish { round }, reopen. Each result has an error when it was refused.'],
+  ['PUT /api/tournaments/:id', F, 'Replace a tournament. { data, rev }: send the whole data and the rev you read; 409 if it changed since. Prefer /ops for single changes.'],
   ['DELETE /api/tournaments/:id', F, 'Delete a tournament.'],
+  ['GET /api/tournaments/:id/share', X('The public link is a credential: it is managed in the app.')],
+  ['PUT /api/tournaments/:id/share', X('Making a tournament public is up to a person, in the app.')],
+  ['DELETE /api/tournaments/:id/share/names/:player', X('Who may report as a player is up to a person, in the app.')],
   ['GET /api/play/suggest', R, 'Which deck to play next.'],
 
   // ── Sets ──

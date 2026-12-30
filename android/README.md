@@ -125,6 +125,11 @@ update an app signed with a different key. Builds made without it (debug, or a l
 release build) are signed with the debug key and won't install over a CI build without
 uninstalling first.
 
+Release builds are shrunk by R8 and debug builds aren't. Code that a library finds by name can be
+removed without any error until it's used, so after adding or updating a library, try the release
+build (`./gradlew :app:assembleRelease`) and scan a card with it. What must be kept is listed in
+`app/proguard-rules.pro`.
+
 The workflow reuses the last release's `card-index.bin` (`indexer build --reuse FILE`), so
 only cards new since then are downloaded and fingerprinted. Run the workflow by hand with
 **full_index** to fingerprint everything again, for example after changing `CardHasher`.

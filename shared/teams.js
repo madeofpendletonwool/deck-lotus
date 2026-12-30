@@ -3,7 +3,7 @@
  * to opponents. Three rounds, in which each player meets each of the three opponents once: nine matches
  * a pod. The tournament around it, and the shape of a match, are in tournament.js.
  *
- * teams: [{ id, name ('': its letter), seats: [[player id, ...], ...] }]
+ * teams: [{ id, name: 'Team A' and so on unless it was given one, seats: [[player id, ...], ...] }]
  *
  * The first two teams are pod 1, the next two pod 2, and so on. A seat lists everybody who has held it:
  * the last one holds it now, and anyone before was substituted. All the matches are there from the
@@ -26,11 +26,16 @@ export const isTeam = (t) => t.format === 'team';
 export const holderOf = (seat) => seat.at(-1);
 const other = (team) => (team % 2 ? team - 1 : team + 1);
 
-/** 'Team A', unless it was given a name. Pod 1 is A and B, pod 2 is C and D. */
-export function teamName(t, index) {
-  return t.teams[index].name || defaultName(index);
+export const teamName = (t, index) => t.teams[index].name;
+/** Was this name made up here? */
+export const isDefaultName = (name) => /^Team ([A-Z]|\d+)$/.test(name);
+/** The first of 'Team A', 'Team B', ... that isn't taken. A team keeps it when the order changes. */
+export function freeName(teams) {
+  for (let i = 0; ; i++) {
+    const name = `Team ${i < 26 ? String.fromCharCode(65 + i) : i + 1}`;
+    if (!teams.some((x) => x.name.toLowerCase() === name.toLowerCase())) return name;
+  }
 }
-export const defaultName = (index) => `Team ${index < 26 ? String.fromCharCode(65 + index) : index + 1}`;
 
 /** Where a player sits, or sat: { team, seat: indexes, holds: still theirs, no: the number at the table }. Null: in no team. */
 export function seatOf(t, player) {
@@ -72,8 +77,10 @@ export function cleanTeams(src, ids, playing) {
       holds.add(holderOf(seat));
       seats.push(seat);
     }
-    if (seats.length) teams.push({ id, name: String(raw.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 30), seats });
+    const name = String(raw.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 30);
+    if (seats.length) teams.push({ id, name: teams.some((x) => x.name.toLowerCase() === name.toLowerCase()) ? '' : name, seats });
   }
+  for (const team of teams) team.name ||= freeName(teams);
   return teams;
 }
 export const canPlay = (teams) => teams.length >= 2 && teams.length % 2 === 0 && teams.every((x) => x.seats.length === TEAM_SIZE);

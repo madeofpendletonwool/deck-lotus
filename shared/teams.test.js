@@ -126,7 +126,9 @@ test('arranging teams', () => {
   t = run(t, { type: 'team', team: B, name: ' Red  Dragons ' });
   assert.equal(teamName(t, 1), 'Red Dragons');
   assert.throws(() => run(t, { type: 'team', team: A, name: 'red dragons' }), /Another team/);
-  assert.equal(run(t, { type: 'team', team: B, name: 'Team B' }).teams[1].name, '');
+  assert.equal(run(t, { type: 'team', team: B, name: '' }).teams[1].name, 'Team B');
+  // A name stays with its team when the order changes
+  assert.deepEqual(run(t, { type: 'teams', teams: [...t.teams].reverse() }).teams.map((x) => x.name), ['Red Dragons', 'Team A']);
   // An empty team goes, and somebody swapping with a player who has moved is told
   t = run(t, { type: 'seat', player: 4, team: null }, { type: 'remove', player: 1 });
   assert.equal(t.teams.length, 1);

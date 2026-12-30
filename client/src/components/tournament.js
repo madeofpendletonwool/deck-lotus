@@ -14,7 +14,7 @@ import { confirmDialog, showToast } from '../utils/ui.js';
 import {
   MAX_ROUNDS, TOP_CUTS, hasClock, inBracket, pairsAcross, placesOf, progress, roundName, scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
 } from '../../../shared/tournament.js';
-import { holderOf, isTeam, teamProblem } from '../../../shared/teams.js';
+import { holderOf, isDefaultName, isTeam, teamProblem } from '../../../shared/teams.js';
 import {
   WARN_MS, bracketHtml, championHtml, idleDrawing, placesHtml, redraw, seatingHtml, showClock, standingsHtml,
 } from './tournamentViews.js';
@@ -529,7 +529,8 @@ function onChange(e) {
     try {
       store.act({ type: 'team', team: Number(id), name: value });
     } catch (error) {
-      e.target.value = t.teams.find((x) => x.id === Number(id))?.name ?? '';
+      const { name } = t.teams.find((x) => x.id === Number(id)) ?? { name: '' };
+      e.target.value = isDefaultName(name) ? '' : name;
       showToast(error.message, 'info');
     }
   } else if (field === 'name') set({ name: value });

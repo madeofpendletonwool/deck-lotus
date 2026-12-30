@@ -18,7 +18,7 @@ import {
   startTimer, undoRound,
 } from './tournament.js';
 import {
-  TEAM_SIZE, asPlayed, canPlay, canStillReport, changeSeat, cleanTeams, defaultName, holderOf, isTeam, seatOf, teamName, teamProblem, withoutTeam,
+  TEAM_SIZE, asPlayed, canPlay, canStillReport, changeSeat, cleanTeams, holderOf, isTeam, seatOf, teamName, teamProblem, withoutTeam,
 } from './teams.js';
 
 /** Who organizes the tournament, and who may run its rounds. */
@@ -226,16 +226,15 @@ export const OPS = {
       return put(without.map((x) => (x.id === target.id ? { ...x, seats: [...x.seats, [id]] } : x)));
     },
   },
-  /** { team, name }: '' for its letter. */
+  /** { team, name }: '' for a letter again. */
   team: {
     roles: HOST,
     apply(t, { team, name }) {
       inTeams(t);
       const index = t.teams.findIndex((x) => x.id === Number(team));
       if (index < 0) throw new Error('That team is no longer in the tournament');
-      const next = nameKey(name) === nameKey(defaultName(index)) ? '' : name;
-      if (nameKey(next) && t.teams.some((_, i) => i !== index && nameKey(teamName(t, i)) === nameKey(next))) throw new Error(`Another team is called ${name}`);
-      return { ...t, teams: t.teams.map((x, i) => (i === index ? { ...x, name: next } : x)) };
+      if (nameKey(name) && t.teams.some((_, i) => i !== index && nameKey(teamName(t, i)) === nameKey(name))) throw new Error(`Another team is called ${name}`);
+      return { ...t, teams: t.teams.map((x, i) => (i === index ? { ...x, name: String(name ?? '') } : x)) };
     },
   },
   /**

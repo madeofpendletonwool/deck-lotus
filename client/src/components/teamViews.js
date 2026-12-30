@@ -24,7 +24,7 @@ export function scoreHtml(t, pod, { me = null } = {}) {
   const over = s.winner != null || s.drawn;
   const side = (i) => `<div class="tn-score-side ${s.winner === s.teams[i] ? 'won' : ''}"><span>${esc(teamName(t, s.teams[i]))}${me === s.teams[i] ? ' <small>your team</small>' : ''}</span><strong>${s.wins[i]}</strong></div>`;
   const rest = [
-    s.draws ? plural(s.draws, 'draw', 'draws') : '', s.left ? `${s.left} ${over ? 'more ' : ''}to play` : '', s.disputed ? `${plural(s.disputed, 'match', 'matches')} to settle` : '',
+    s.draws ? `${plural(s.draws, 'match', 'matches')} drawn` : '', s.left ? `${s.left} ${over ? 'more ' : ''}to play` : '', s.disputed ? `${plural(s.disputed, 'match', 'matches')} to settle` : '',
   ].filter(Boolean).join(', ');
   return `<div class="tn-score ${over ? 'over' : ''}">
     ${pods(t) > 1 ? `<p class="tn-score-pod">Pod ${pod + 1}<span>${s.left ? `Round ${podRound(t, pod)} of ${TEAM_ROUNDS}` : 'All played'}</span></p>` : ''}
@@ -41,7 +41,7 @@ export function teamStandingsHtml(t, { me = null, action = null } = {}) {
   const said = { win: 'won', loss: 'lost', draw: 'draw' };
   const teams = teamTable(t).map((r) => `<tr class="${r.result === 'win' ? 'cut' : ''} ${r.team === mine ? 'me' : ''}">
       <td class="num">${r.rank}</td><th scope="row">${esc(teamName(t, r.team))}<small>${members(t, r.team).map((p) => esc(p.name)).join(', ')}</small></th>
-      <td>${several ? `${r.pod + 1}, ` : ''}${said[r.result] ?? 'playing'}</td><td class="num"><strong>${r.wins}</strong>-${r.losses}-${r.draws}</td><td class="num">${pct(r.gameWinPct)}</td></tr>`).join('');
+      <td>${[several && r.pod + 1, said[r.result] ?? (several ? null : 'playing')].filter(Boolean).join(', ')}</td><td class="num"><strong>${r.wins}</strong>-${r.losses}-${r.draws}</td><td class="num">${pct(r.gameWinPct)}</td></tr>`).join('');
   const rows = playerTable(t).map((r) => {
     const note = r.replacedBy ? `${esc(r.replacedBy)} took their place` : r.dropped ? 'left' : '';
     return `<tr class="${r.holds && !r.dropped ? '' : 'dropped'} ${r.id === me ? 'me' : ''}"><th scope="row">${esc(r.name)}<small>${esc(teamName(t, r.team))}${note ? `, ${note}` : ''}</small></th>

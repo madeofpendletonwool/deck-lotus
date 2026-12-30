@@ -404,7 +404,7 @@ function teamMineHtml() {
   const setup = live.phase === 'setup';
   if (!at) return card(setup ? "<h2>You're not in a team yet</h2><p>The organizer is still making them. Yours shows up here.</p>" : "<h2>You're not in a team</h2><p>If that's wrong, tell the organizer.</p>");
   const name = esc(teamName(live, at.team));
-  const mates = members(live, at.team).filter((p) => p.id !== me.player).map((p) => esc(p.name));
+  const mates = members(live, at.team).filter((p, seat) => seat !== at.seat).map((p) => esc(p.name));
   const team = `<p class="lv-team"><strong>${name}</strong>${mates.length ? ` with ${mates.join(' and ')}` : ''}</p>`;
   const pod = at.team >> 1;
   if (setup) return card(`${team}<h2>You're in seat ${at.no}${live.teams.length > 2 ? ` of pod ${pod + 1}` : ''}</h2><p>Round 1 hasn't started. Your table shows up here when it does.</p>`);
@@ -421,7 +421,8 @@ function teamMineHtml() {
     const rival = rivalOf(next);
     const busy = !isReady(live, next) && live.matches.find((m) => m.round < next.round && [m.seat_a, m.seat_b].includes(rival) && toPlay(live, m));
     now = `<p class="lv-table">Round ${next.round}, table <strong>${next.table}</strong></p><h2>You're playing ${esc(nameOf(rival))}</h2>
-      ${busy ? `<p>${esc(nameOf(rival))} is still playing round ${busy.round}.</p>` : ''}${resultHtml(next, nameOf(rival))}`;
+      ${busy ? `<p>${esc(nameOf(rival))} is still playing round ${busy.round}.</p>` : ''}${resultHtml(next, nameOf(rival))}
+      ${podScore(live, pod).winner != null && live.reporting ? '<p class="muted">The pod is decided, but every match counts in the standings. Rather stop? Tap "I lost 0-2" to concede.</p>' : ''}`;
   } else {
     const s = podScore(live, pod);
     const left = s.left ? ` Your team still plays ${s.left} more.` : '';

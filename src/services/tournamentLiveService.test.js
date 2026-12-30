@@ -197,7 +197,7 @@ test('a team draft: the teams are on the page, and players report whichever of t
   svc.changeTournament(ann.user.id, id, { ops: [{ type: 'round', round: 1 }] });
   const { token } = await call('PUT', `/tournaments/${id}/share`, { ...signedIn(ann), body: { on: true, reporting: true } });
   let page = await call('GET', `/live/${token}`);
-  assert.deepEqual(page.teams, [{ id: 1, name: '', seats: [[1], [2], [3]] }, { id: 2, name: 'Reds', seats: [[4], [5], [6]] }]);
+  assert.deepEqual(page.teams, [{ id: 1, name: 'Team A', seats: [[1], [2], [3]] }, { id: 2, name: 'Reds', seats: [[4], [5], [6]] }]);
   assert.deepEqual([page.matches.length, page.round, page.rounds, page.playoff], [9, 1, 3, null]);
   await call('PUT', `/live/${token}/me`, { ...phone(7), body: { player: 1 } });
   const says = (opponent, round, score) => call('POST', `/live/${token}/results`, { ...phone(7), body: result(opponent, score, { round }) });

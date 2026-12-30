@@ -118,7 +118,7 @@ test('team drafts: an older page can’t save over one, and the list says how it
   assert.deepEqual(svc.getTournament(1, made.id).data, now.data);
   assert.deepEqual(svc.saveTournament(1, made.id, { data: now.data, rev: now.rev, writer: 'new-page' }).data, now.data);
   const listed = () => { const { stage, winner, format } = svc.listTournaments(1).find((t) => t.id === made.id); return { stage, winner, format }; };
-  assert.deepEqual(listed(), { stage: 'Reds 0, Team B 0', winner: null, format: 'team' });
+  assert.deepEqual(listed(), { stage: 'Reds 0, Team A 0', winner: null, format: 'team' });
   svc.changeTournament(1, made.id, { ops: [...now.data.matches.map((m) => ({ type: 'result', round: m.round, a: m.seat_a, b: m.seat_b, score: [2, 0, 0] })), { type: 'finish', round: 3 }] });
   assert.equal(listed().winner, 'Reds');
 });

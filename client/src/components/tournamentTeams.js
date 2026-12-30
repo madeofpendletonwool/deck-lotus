@@ -6,7 +6,7 @@ import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
 import { shuffled } from '../../../shared/tournament.js';
 import {
-  TEAM_ROUNDS, TEAM_SIZE, defaultName, fillTeams, holderOf, isReady, matchesOfPod, playerTable, podRound, podScore, podTeams, seatOf, teamName, toPlay, withoutTeam,
+  TEAM_ROUNDS, TEAM_SIZE, fillTeams, freeName, holderOf, isDefaultName, isReady, matchesOfPod, playerTable, podRound, podScore, podTeams, seatOf, teamName, toPlay, withoutTeam,
 } from '../../../shared/teams.js';
 import { foot, openDialog } from './tournamentDialogs.js';
 import { matchHtml } from './tournamentMatch.js';
@@ -24,7 +24,7 @@ export function teamSetupHtml(t) {
   const out = withoutTeam(t);
   // With two teams, one tap puts someone in. More, or long names, go in the dialog
   const open = t.teams.flatMap((x, i) => (x.seats.length < TEAM_SIZE ? [{ id: x.id, name: teamName(t, i) }] : []));
-  if (t.teams.length < 2) open.push({ id: 'new', name: defaultName(t.teams.length) });
+  if (t.teams.length < 2) open.push({ id: 'new', name: freeName(t.teams) });
   const quick = t.teams.length <= 2 && open.every((x) => x.name.length <= 8) ? open : [];
   const pool = out.map((p) => `<li class="tn-seat">${nameField(p)}
       ${quick.map((x) => `<button type="button" class="btn btn-secondary btn-sm" data-act="to-team" data-id="${p.id}" data-team="${x.id}" aria-label="Put ${esc(p.name)} in ${esc(x.name)}">${esc(x.name)}</button>`).join('')}
@@ -38,7 +38,7 @@ export function teamSetupHtml(t) {
       return p ? `<li class="tn-seat">${no}${nameField(p)}<button type="button" class="btn btn-ghost btn-sm" data-act="move" data-id="${p.id}" aria-label="Move ${esc(p.name)}">Move</button></li>`
         : `<li class="tn-seat">${no}<span class="tn-seated muted">free</span></li>`;
     }).join('');
-    return `<div class="tn-team"><input type="text" class="tn-team-name" data-field="team" data-id="${team.id}" value="${esc(team.name)}" placeholder="${defaultName(i)}" maxlength="30" aria-label="Name of ${esc(teamName(t, i))}"><ol>${seats}</ol></div>`;
+    return `<div class="tn-team"><input type="text" class="tn-team-name" data-field="team" data-id="${team.id}" value="${isDefaultName(team.name) ? '' : esc(team.name)}" placeholder="${isDefaultName(team.name) ? team.name : 'Team name'}" maxlength="30" aria-label="Name of ${esc(teamName(t, i))}"><ol>${seats}</ol></div>`;
   };
   const several = t.teams.length > 2;
   const pods = podTeams(t).map(([a, b], pod) => {

@@ -416,7 +416,11 @@
 .tn-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .tn-dialog section > .btn, .tn-choices .btn { justify-content: center; min-width: 0; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
 
-.tn-team-table { table-layout: auto; margin-bottom: var(--space-2); }
+.tn-team-table { margin-bottom: var(--space-2); }
+.tn-standings.tn-team-table td.act::before { content: none; }
+.tn-standings.tn-team-table .num { padding-inline: 6px; }
+.tn-standings.tn-team-table .act .btn { width: 100%; justify-content: center; }
+.tn-pod .tn-players { align-items: start; }
 .tn-team-table tbody th { width: 100%; max-width: none; white-space: normal; overflow-wrap: anywhere; }
 .tn-pods .second circle { stroke: var(--text-secondary); }
 .tn-dot::before { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid var(--primary); border-radius: 50%; content: ''; }

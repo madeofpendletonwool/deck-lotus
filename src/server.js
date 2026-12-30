@@ -26,6 +26,7 @@ import notificationRoutes from './routes/notifications.js';
 import importRoutes from './routes/import.js';
 import playLogRoutes from './routes/playLogs.js';
 import tournamentRoutes from './routes/tournaments.js';
+import liveRoutes from './routes/live.js';
 import intelRoutes from './routes/intel.js';
 import { cartSplitRouter, newCardsRouter } from './routes/smartShopping.js';
 import sealedRoutes from './routes/sealed.js';
@@ -64,6 +65,7 @@ app.use(helmet({
 app.use(['/api/phase/feed', '/api/phase/play', '/api/phase/results'], cors());
 app.use(compression()); // Gzip compression
 app.use('/api/phase/results', express.json({ limit: '32kb' })); // open to anyone with a results address
+app.use('/api/live', express.json({ limit: '4kb' })); // the same for a tournament's public page
 app.use('/api/auth', express.json({ limit: '16kb' })); // also open to anyone
 app.use(express.json({ limit: '10mb' })); // JSON body parser with increased limit for backups
 // Express 5 leaves req.body undefined when a request has no JSON body; routes destructure it
@@ -121,6 +123,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/import', importRoutes);
 app.use('/api/intel', intelRoutes);
 app.use('/api/tournaments', tournamentRoutes);
+app.use('/api/live', liveRoutes);
 app.use('/api/cart-split', cartSplitRouter);
 app.use('/api/new-cards', newCardsRouter);
 app.use('/api/sealed', sealedRoutes);
@@ -137,6 +140,10 @@ app.use('/api', playLogRoutes);
 // SPA catch-all route (MUST be last)
 if (process.env.NODE_ENV === 'production') {
   const clientBuildPath = join(__dirname, '../client/dist');
+  // A tournament's public page: small, with none of the app around it
+  app.get('/t/:token', (req, res) => {
+    res.sendFile(join(clientBuildPath, 'live.html'), { headers: { 'Cache-Control': 'no-cache', 'X-Robots-Tag': 'noindex' } });
+  });
   // Express 5 (path-to-regexp 8) needs the wildcard named; the braces also match "/"
   app.get('/{*splat}', (req, res) => {
     res.sendFile(join(clientBuildPath, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } });

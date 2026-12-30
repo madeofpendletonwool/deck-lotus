@@ -3,15 +3,19 @@
  * the value difference, and warnings about your decks. Cards come from search, a pasted list, or
  * (give side) your own copies. Trades are saved as proposed; completing one updates the inventory.
  */
+import { currentSource } from '../utils/priceSource.js';
+import { CURRENCY_SYMBOLS, priceSource } from '../../../shared/priceSources.js';
 import api from '../services/api.js';
 import exchangeApi from '../services/exchangeApi.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { PROVIDER_LABELS, USD_PROVIDERS, priceForFinish } from '../../../shared/exchange.js';
 import { esc, formDialog } from './lendDialog.js';
-import { money, plural, thumb, finishBadge } from './exchange.js';
+import { plural, thumb, finishBadge } from './exchange.js';
 import { showCardDetail } from './cardDetail.js';
 
 const PROVIDERS = [...USD_PROVIDERS, 'cardmarket'];
+/** An amount in the currency of the store it's measured in, which each trade picks for itself. */
+const moneyAt = (provider, n) => `${CURRENCY_SYMBOLS[priceSource(provider).currency]}${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** The trade being edited: { id, name, counterparty, provider, status, notes, items: [{ side, printingId, finish, quantity }] } */
 let draft = null;
@@ -19,7 +23,7 @@ let evaluated = null;
 let saved = [];
 let dirty = false;
 
-const blank = () => ({ id: null, name: '', counterparty: '', provider: 'tcgplayer', status: 'proposed', notes: '', items: [] });
+const blank = () => ({ id: null, name: '', counterparty: '', provider: currentSource().providers[0], status: 'proposed', notes: '', items: [] });
 
 export async function renderTrades(body) {
   ({ trades: saved } = await exchangeApi.trades());
@@ -32,7 +36,7 @@ export async function renderTrades(body) {
           <li><button type="button" class="ex-trade-item ${draft.id === t.id ? 'active' : ''}" data-open="${t.id}">
             <span class="ex-trade-item-name">${esc(t.name || (t.counterparty ? `With ${t.counterparty}` : `Trade ${t.id}`))}</span>
             <span class="ex-chip ${t.status === 'done' ? 'ex-chip-success' : t.status === 'cancelled' ? 'ex-chip-muted' : ''}">${t.status}</span>
-            <span class="muted">${t.giveCards} out · ${t.getCards} in · <span class="${t.difference >= 0 ? 'ex-pos' : 'ex-neg'}">${t.difference >= 0 ? '+' : '−'}${money(Math.abs(t.difference))}</span></span>
+            <span class="muted">${t.giveCards} out · ${t.getCards} in · <span class="${t.difference >= 0 ? 'ex-pos' : 'ex-neg'}">${t.difference >= 0 ? '+' : '−'}${moneyAt(t.provider, Math.abs(t.difference))}</span></span>
           </button></li>`).join('') || '<li class="muted ex-empty">No saved trades yet.</li>'}</ul>
       </aside>
       <section class="ex-trade-editor" aria-live="polite"></section>
@@ -81,8 +85,7 @@ function totalsTable(side) {
   return `<table class="ex-totals">${PROVIDERS.map((p) => {
     const v = t.byProvider[p];
     if (!v) return '';
-    const cur = p === 'cardmarket' ? '€' : '$';
-    return `<tr class="${p === draft.provider ? 'is-current' : ''}"><th>${PROVIDER_LABELS[p]}</th><td class="num">${cur}${v.total.toFixed(2)}</td><td class="muted">${v.unpriced ? `${v.unpriced} unpriced` : ''}${v.estimated ? ` ${v.estimated} est.` : ''}</td></tr>`;
+    return `<tr class="${p === draft.provider ? 'is-current' : ''}"><th>${PROVIDER_LABELS[p]}</th><td class="num">${moneyAt(p, v.total)}</td><td class="muted">${v.unpriced ? `${v.unpriced} unpriced` : ''}${v.estimated ? ` ${v.estimated} est.` : ''}</td></tr>`;
   }).join('')}</table>`;
 }
 
@@ -98,7 +101,7 @@ function itemRow(item, index) {
           <select data-field="printing" data-card-id="${item.card_id}" aria-label="Printing" ${locked ? 'disabled' : ''}><option value="${item.printing_id}">${esc(item.set_code)} #${esc(item.collector_number || '?')}</option></select>
           <select data-field="finish" aria-label="Finish" ${locked ? 'disabled' : ''}>${['nonfoil', 'foil', 'etched'].map((f) => `<option value="${f}" ${item.finish === f ? 'selected' : ''}>${f === 'nonfoil' ? 'Nonfoil' : f === 'foil' ? 'Foil' : 'Etched'}</option>`).join('')}</select>
           <input type="number" min="1" max="999" class="input-narrow" data-field="quantity" value="${item.quantity}" aria-label="Copies" ${locked ? 'disabled' : ''}>
-          <span class="ex-trade-price" title="${PROVIDER_LABELS[draft.provider]}${price.estimated ? ' (estimated from another finish)' : ''}">${price.price != null ? `${money(price.price * item.quantity)}${price.estimated ? '*' : ''}` : '<span class="muted">no price</span>'}</span>
+          <span class="ex-trade-price" title="${PROVIDER_LABELS[draft.provider]}${price.estimated ? ' (estimated from another finish)' : ''}">${price.price != null ? `${moneyAt(draft.provider, price.price * item.quantity)}${price.estimated ? '*' : ''}` : '<span class="muted">no price</span>'}</span>
           ${locked ? '' : `<button type="button" class="btn-icon" data-act="remove" title="Remove" aria-label="Remove"><i class="ph ph-x"></i></button>`}
         </div>
         ${item.warnings?.length ? `<ul class="ex-warnings ${item.side === 'get' && item.good ? 'is-good' : ''}">${item.warnings.map((w) => `<li><i class="ph ${item.side === 'get' ? 'ph-check-circle' : 'ph-warning'}"></i> ${esc(w)}</li>`).join('')}</ul>` : ''}
@@ -139,7 +142,7 @@ function renderEditor(body) {
     <div class="ex-sides">${sideHtml('give')}${sideHtml('get')}</div>
     <div class="ex-trade-foot">
       <div class="ex-diff ${diff > 0 ? 'ex-pos' : diff < 0 ? 'ex-neg' : ''}">
-        ${t ? `<span class="ex-diff-num">${diff >= 0 ? '+' : '−'}${money(Math.abs(diff)).replace('$', draft.provider === 'cardmarket' ? '€' : '$')}</span>
+        ${t ? `<span class="ex-diff-num">${diff >= 0 ? '+' : '−'}${moneyAt(draft.provider, Math.abs(diff))}</span>
           <span>${t.percent != null ? `${t.percent >= 0 ? '+' : ''}${t.percent}% · ` : ''}${diff > 0 ? 'you come out ahead' : diff < 0 ? 'you give more than you get' : 'even'} at ${PROVIDER_LABELS[draft.provider]}</span>`
           : '<span class="muted">Add cards to both sides to see the difference.</span>'}
       </div>

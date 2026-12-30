@@ -5,6 +5,7 @@
  * counts and your owned copies. Everything here is local, so changing decks, boards or grouping
  * is instant.
  */
+import { currencySymbol } from './priceSource.js';
 import { colorsOf, isLand, typeBucket } from './cube.js';
 import { planBinders } from '../../../shared/binders.js';
 
@@ -76,11 +77,11 @@ const COLOR_GROUPS = [
 ];
 const RARITY_GROUPS = [['mythic', 'Mythic'], ['rare', 'Rare'], ['uncommon', 'Uncommon'], ['common', 'Common'], ['other', 'Other']];
 const TYPE_ORDER = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land', 'Other'];
-const PRICE_GROUPS = [
-  ['20', '$20 and up', (p) => p >= 20],
-  ['5', '$5 to $20', (p) => p >= 5],
-  ['1', '$1 to $5', (p) => p >= 1],
-  ['0', 'Under $1', (p) => p >= 0],
+const priceGroups = (c = currencySymbol()) => [
+  ['20', `${c}20 and up`, (p) => p >= 20],
+  ['5', `${c}5 to ${c}20`, (p) => p >= 5],
+  ['1', `${c}1 to ${c}5`, (p) => p >= 1],
+  ['0', `Under ${c}1`, (p) => p >= 0],
 ];
 
 export const SET_ORDERS = [
@@ -124,7 +125,7 @@ function colorGroup(item) {
 
 function priceGroup(item) {
   if (item.price == null) return 'none';
-  return PRICE_GROUPS.find(([, , test]) => test(item.price))[0];
+  return priceGroups().find(([, , test]) => test(item.price))[0];
 }
 
 const byName = (a, b) => a.name.localeCompare(b.name);
@@ -171,8 +172,8 @@ export function groupItems(items, groupBy = 'set', { keepOrder = false, setOrder
       }
       case 'price': {
         const key = priceGroup(item);
-        const i = PRICE_GROUPS.findIndex(([k]) => k === key);
-        add(key, i < 0 ? 'No price' : PRICE_GROUPS[i][1], item, i < 0 ? 99 : i);
+        const i = priceGroups().findIndex(([k]) => k === key);
+        add(key, i < 0 ? 'No price' : priceGroups()[i][1], item, i < 0 ? 99 : i);
         break;
       }
       case 'timing': {
@@ -300,7 +301,7 @@ export function listText(groups, { massEntry = false } = {}) {
   return groups.map((g) => {
     const lines = g.items.map((i) => {
       const where = i.set_code ? ` (${i.set_code.toUpperCase()}${i.collector_number ? ` #${i.collector_number}` : ''})` : '';
-      const price = i.price != null ? `  $${i.price.toFixed(2)}` : '';
+      const price = i.price != null ? `  ${currencySymbol()}${i.price.toFixed(2)}` : '';
       return `[ ] ${i.need} ${i.name}${where}${price}`;
     });
     return `${g.label}\n${lines.join('\n')}`;

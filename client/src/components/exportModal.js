@@ -6,6 +6,7 @@ import {
   generateExport,
   countExportedCards,
 } from '../utils/deckExport.js';
+import { currencySymbol } from '../utils/priceSource.js';
 import { tokenize } from '../utils/cardQuery.js';
 import { tagsOf } from '../utils/cube.js';
 
@@ -74,7 +75,7 @@ function renderChips() {
   document.getElementById('export-filter-chips').innerHTML = chipsFor(activeCards).map((chip) => {
     if (!chip) return '<span class="export-chip-sep" aria-hidden="true"></span>';
     const on = tokens.includes(chip.term.toLowerCase());
-    return `<button type="button" class="tag-chip ${on ? 'active' : ''}" data-term="${escapeHtml(chip.term)}" aria-pressed="${on}">${escapeHtml(chip.label)}</button>`;
+    return `<button type="button" class="tag-chip ${on ? 'active' : ''}" data-term="${escapeHtml(chip.term)}" aria-pressed="${on}">${escapeHtml(chip.label.replace('$', currencySymbol()))}</button>`;
   }).join('');
 }
 

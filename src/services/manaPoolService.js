@@ -3,7 +3,7 @@
 // Generate a token at: https://manapool.com/seller/settings/integrations
 
 import db from '../db/connection.js';
-import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { defaultPrintingOrderSql } from './pricingService.js';
 import { buildCart } from '../utils/manaPoolCart.js';
 
 const BASE_URL = 'https://manapool.com/api/v1';
@@ -127,7 +127,7 @@ function findPrinting(name) {
     `SELECT p.uuid, ${HAS_NONFOIL_SQL} AS nonfoil
      FROM cards c JOIN printings p ON p.card_id = c.id
      WHERE c.name = ? OR c.name LIKE ? ESCAPE '\\'
-     ORDER BY c.name = ? DESC, ${HAS_NONFOIL_SQL} DESC, ${DEFAULT_PRINTING_ORDER_SQL}
+     ORDER BY c.name = ? DESC, ${HAS_NONFOIL_SQL} DESC, ${defaultPrintingOrderSql()}
      LIMIT 1`,
     [name, `${name.replace(/[\\%_]/g, '\\$&')} // %`, name]
   );

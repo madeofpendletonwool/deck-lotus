@@ -28,7 +28,7 @@ const RARITY_SHORT = { c: 'common', u: 'uncommon', r: 'rare', m: 'mythic' };
 // Layouts with a second printed face, which a proxy needs a back for.
 const DOUBLE_FACED_LAYOUTS = new Set(['transform', 'modal_dfc', 'meld', 'reversible_card', 'double_faced_token']);
 
-/** A card's price in dollars, or null when nothing has priced it. A price of 0 means unknown. */
+/** A card's price in the account's currency, or null when nothing has priced it. A price of 0 means unknown. */
 const priceOf = (c) => (Number.isFinite(c.price) && c.price > 0 ? c.price : null);
 
 /** Split on spaces, keeping "quoted phrases" together. */

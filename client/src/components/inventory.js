@@ -5,6 +5,7 @@
  * facets, sorting and grouping answer as you type even with tens of thousands of cards. Results
  * render in chunks as you scroll, so a big collection doesn't build ten thousand tiles at once.
  */
+import { currencySymbol, inDollars } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { formatMana, showToast, showError, confirmDialog, openDrawer, closeDrawer, copyText, popover } from '../utils/ui.js';
@@ -53,7 +54,7 @@ let expanded = new Set(); // card ids whose stacks are shown in the table
 const copySettings = () => index?.copySettings || null;
 const copyLocations = () => index?.locations || [];
 
-const money = (n) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n) => `${currencySymbol()}${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 
 function cloneFilters(f) {
@@ -366,11 +367,13 @@ function renderBar() {
 function renderStats() {
   const container = document.getElementById('inventory-stats');
   const t = totals(allItems);
+  // Sealed is only priced in dollars, so it can't be added to a value in euros
+  const sealedInValue = sealedValue?.include_in_value && inDollars();
   const tile = (label, value, sub = '') => `<div class="inv-stat"><span class="inv-stat-label">${label}</span><span class="inv-stat-value">${value}</span>${sub ? `<span class="inv-stat-sub">${sub}</span>` : ''}</div>`;
   container.innerHTML = `
     ${tile('Cards', t.cards.toLocaleString(), `${plural(t.copies, 'copy', 'copies')}`)}
-    ${tile('Value', money(t.value + (sealedValue?.include_in_value ? sealedValue.value : 0)), [
-      sealedValue?.include_in_value ? `incl. ${money(sealedValue.value)} sealed` : '',
+    ${tile('Value', money(t.value + (sealedInValue ? sealedValue.value : 0)), [
+      sealedInValue ? `incl. ${money(sealedValue.value)} sealed` : sealedValue?.include_in_value ? `plus $${sealedValue.value.toFixed(2)} sealed` : '',
       copySettings()?.trackCondition && allItems.some((i) => i.value_estimated) ? 'played copies estimated' : '',
     ].filter(Boolean).join(' · '))}
     ${tile('In decks', t.inDecks.toLocaleString(), 'copies')}
@@ -1056,7 +1059,7 @@ function renderContested() {
   body.innerHTML = `
     <p class="an-note">Cards that two or more of your decks list, with fewer copies in your collection than they want between them. Maybeboards don't count, and neither do basic lands.</p>
     <div class="col-actions">
-      <span><strong>${shortCopies.toLocaleString()}</strong> ${shortCopies === 1 ? 'copy' : 'copies'} short${cost ? `, about <strong>$${cost.toFixed(2)}</strong> at the cheapest printings` : ''}</span>
+      <span><strong>${shortCopies.toLocaleString()}</strong> ${shortCopies === 1 ? 'copy' : 'copies'} short${cost ? `, about <strong>${money(cost)}</strong> at the cheapest printings` : ''}</span>
       <button type="button" class="btn btn-secondary btn-sm" data-action="copy-contested"><i class="ph ph-copy"></i> Copy what to buy</button>
     </div>
     <ul class="contested-list">
@@ -1069,7 +1072,7 @@ function renderContested() {
           </div>
           <div class="contested-decks">${c.decks.map((d) => `<a class="col-deck" href="/decks/${d.deck_id}" data-deck-link="${d.deck_id}">${esc(d.name)}${d.quantity > 1 ? ` <span class="muted">×${d.quantity}</span>` : ''}</a>`).join('')}</div>
         </div>
-        <div class="contested-short"><strong>${c.short}</strong> short${c.price_each != null ? `<span class="muted">$${(c.price_each * c.short).toFixed(2)}</span>` : ''}</div>
+        <div class="contested-short"><strong>${c.short}</strong> short${c.price_each != null ? `<span class="muted">${money(c.price_each * c.short)}</span>` : ''}</div>
       </li>`).join('')}
     </ul>`;
 }

@@ -1,3 +1,4 @@
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
@@ -261,7 +262,7 @@ function renderDecks() {
               ${cube ? '' : healthBadge(deck.id)}
               ${phaseTag(deck.id)}
               ${readyBadge(deck)}
-              ${deck.total_price > 0 ? `<span class="deck-card-value" title="Estimated value">$${Number(deck.total_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
+              ${deck.total_price > 0 ? `<span class="deck-card-value" title="Estimated value">${currencySymbol()}${Number(deck.total_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
             </div>
           </div>
         </a>

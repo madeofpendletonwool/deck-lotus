@@ -7,6 +7,7 @@
  * The counting happens on the server (shared/collection.js). A DeckCollection renders into one
  * container; the deck builder gives it a binder and an add button, the shared deck page doesn't.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc as escapeHtml } from '../utils/escape.js';
 import { formatMana, showToast, copyText } from '../utils/ui.js';
 
@@ -24,7 +25,7 @@ const TYPE_LABELS = {
 };
 const PAGE_SIZE = 60;
 
-const money = (n) => `$${(Number(n) || 0).toFixed(2)}`;
+const money = (n) => `${currencySymbol()}${(Number(n) || 0).toFixed(2)}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const smallImage = (url) => (url ? url.replace('/normal/', '/small/') : '');
 
@@ -211,9 +212,9 @@ export class DeckCollection {
       <div class="an-tile"><span class="an-tile-label">Copies</span><span class="an-tile-value">${ownedPct}%</span>
         <span class="col-meter" role="img" aria-label="${s.ownedCopies} of ${s.copies} copies owned"><span style="width:${ownedPct}%"></span></span>
         <span class="an-tile-sub">${s.ownedCopies} of ${s.copies} owned</span></div>
-      <div class="an-tile"><span class="an-tile-label">${alongside ? 'To buy, keeping other decks built' : 'To buy, taking from other decks'}</span><span class="an-tile-value">${toBuy ? money(cost) : '$0'}</span>
+      <div class="an-tile"><span class="an-tile-label">${alongside ? 'To buy, keeping other decks built' : 'To buy, taking from other decks'}</span><span class="an-tile-value">${toBuy ? money(cost) : money(0)}</span>
         <span class="an-tile-sub">${toBuy ? `${plural(toBuy, 'copy', 'copies')}${s.unpriced && !alongside ? `, ${s.unpriced} without a price` : ''}` : 'Nothing to buy'}</span></div>
-      ${alongside ? '' : `<div class="an-tile"><span class="an-tile-label">Cheapest printings</span><span class="an-tile-value">${s.missingCopies ? money(s.cheapestCost) : '$0'}</span><span class="an-tile-sub">if you don't mind which printing</span></div>`}
+      ${alongside ? '' : `<div class="an-tile"><span class="an-tile-label">Cheapest printings</span><span class="an-tile-value">${s.missingCopies ? money(s.cheapestCost) : money(0)}</span><span class="an-tile-sub">if you don't mind which printing</span></div>`}
       <div class="an-tile"><span class="an-tile-label">In your other decks</span><span class="an-tile-value">${s.sharedCards}</span><span class="an-tile-sub">${s.sharedCards ? 'cards whose copies another deck holds' : 'Nothing to borrow'}</span></div>
       ${s.proxiedCopies ? `<div class="an-tile"><span class="an-tile-label">Proxied</span><span class="an-tile-value">${s.proxiedCopies}</span><span class="an-tile-sub">${plural(s.proxiedCopies, 'copy', 'copies')} not bought${s.proxyCost ? `, ${money(s.proxyCost)} to replace with real ones` : ''}</span></div>` : ''}
       ${s.spareCopies ? `<div class="an-tile"><span class="an-tile-label">Free copies</span><span class="an-tile-value">${s.spareCopies}</span><span class="an-tile-sub">owned, in no deck, and this deck could use them</span></div>` : ''}

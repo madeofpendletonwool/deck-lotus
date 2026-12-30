@@ -11,7 +11,7 @@
  * the alert (you already bought it); receiving removes it. The linkage lives in watch_id.
  */
 import db from '../db/connection.js';
-import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { printingPriceSql, defaultPrintingOrderSql } from './pricingService.js';
 import { addOwnedCopies } from './exchangeCommon.js';
 import { addOwned as addOwnedSealed } from './sealedService.js';
 import { createWatch, updateWatch, deleteWatch } from './priceMonitoringService.js';
@@ -27,11 +27,11 @@ function defaultPrintingsByCard(cardIds) {
   const rows = db.all(
     `SELECT p.id, p.card_id, p.set_code, p.collector_number, p.rarity, p.image_url,
             s.name AS set_name, s.release_date,
-            ${PRINTING_PRICE_SQL} AS price
+            ${printingPriceSql()} AS price
      FROM printings p
      LEFT JOIN sets s ON s.code = p.set_code
      WHERE p.card_id IN (SELECT value FROM json_each(?))
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}`,
+     ORDER BY ${defaultPrintingOrderSql()}`,
     [JSON.stringify(cardIds)],
   );
   const byCard = new Map();
@@ -39,14 +39,14 @@ function defaultPrintingsByCard(cardIds) {
   return byCard;
 }
 
-const BASE_SELECT = `
+const baseSelect = () => `
   SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price,
          w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
          c.name, c.mana_cost, c.cmc, c.colors, c.color_identity, c.type_line, c.layout,
          c.power, c.toughness,
          p.id AS linked_printing_id, p.set_code, p.collector_number, p.rarity, p.image_url,
          s.name AS set_name, s.release_date,
-         ${PRINTING_PRICE_SQL} AS price,
+         ${printingPriceSql()} AS price,
          (SELECT COALESCE(SUM(op.quantity), 0)
             FROM owned_printings op JOIN printings op_p ON op.printing_id = op_p.id
            WHERE op.user_id = w.user_id AND op_p.card_id = w.card_id) AS owned
@@ -110,8 +110,8 @@ function mapSealedWant(r) {
  */
 export function listWants(userId, { status } = {}) {
   const cardSql = status
-    ? `${BASE_SELECT} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'card' ORDER BY w.created_at DESC`
-    : `${BASE_SELECT} WHERE w.user_id = ? AND w.kind = 'card' ORDER BY w.created_at DESC`;
+    ? `${baseSelect()} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'card' ORDER BY w.created_at DESC`
+    : `${baseSelect()} WHERE w.user_id = ? AND w.kind = 'card' ORDER BY w.created_at DESC`;
   const cardRows = db.all(cardSql, status ? [userId, status] : [userId]);
   const needDefault = cardRows.filter((r) => !r.linked_printing_id).map((r) => r.card_id);
   const defaults = defaultPrintingsByCard([...new Set(needDefault)]);
@@ -132,7 +132,7 @@ export function getWant(userId, id) {
     const r = db.get(`${SEALED_SELECT} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
     return r ? mapSealedWant(r) : null;
   }
-  const r = db.get(`${BASE_SELECT} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
+  const r = db.get(`${baseSelect()} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
   if (!r) return null;
   return mapCardWant(r, r.linked_printing_id ? new Map() : defaultPrintingsByCard([r.card_id]));
 }
@@ -323,7 +323,7 @@ export function removeWant(userId, id) {
 // The card's default printing id, chosen like the shopping list.
 function defaultPrintingId(cardId) {
   const row = db.get(
-    `SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`,
+    `SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`,
     [cardId],
   );
   return row?.id || null;

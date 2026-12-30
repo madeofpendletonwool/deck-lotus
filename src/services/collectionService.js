@@ -4,7 +4,7 @@
  * The counting rules live in shared/collection.js.
  */
 import db from '../db/connection.js';
-import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { printingPriceSql, defaultPrintingOrderSql } from './pricingService.js';
 import { resolveRules } from '../../shared/formats.js';
 import { lentByCard } from '../db/loans.js';
 import { exactFreeByCard } from './ownershipService.js';
@@ -37,7 +37,7 @@ function deckRows(deckId) {
   return db.all(
     `SELECT dc.quantity, dc.owned_quantity, dc.proxy_quantity, dc.is_sideboard, dc.is_commander, ${BOARD_SQL} as board_type,
             p.card_id, p.image_url, c.name, c.type_line, c.mana_cost, c.cmc, c.color_identity,
-            ${PRINTING_PRICE_SQL} as price
+            ${printingPriceSql()} as price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
@@ -80,7 +80,7 @@ function deckUsage(userId, { cardIds = null, excludeDeckId = null } = {}) {
 
 /** The price of each card's cheapest playable printing, the one an added card defaults to. */
 function cheapestPrices(cardIds) {
-  const stmt = db.prepare(`SELECT ${PRINTING_PRICE_SQL} as price FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`);
+  const stmt = db.prepare(`SELECT ${printingPriceSql()} as price FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`);
   return new Map(cardIds.map((id) => [id, stmt.get(id)?.price ?? null]));
 }
 

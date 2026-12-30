@@ -5,6 +5,7 @@ import { setupSyncPanel, loadSyncStatus } from './syncPanel.js';
 import { setupPriceHistoryAdmin, loadPriceHistoryAdmin } from './priceHistoryAdmin.js';
 import { loadPrivateTargetsToggle } from './notifications.js';
 import { setupThemePicker } from './themePicker.js';
+import { setupPriceSourcePicker } from './priceSourcePicker.js';
 import { openApiKeyDialog, renderApiKeyList } from './apiDocs.js';
 import { setupMcpSettings } from './mcpSettings.js';
 
@@ -59,6 +60,7 @@ function setupPasswordForm() {
 
 export function setupSettings() {
   setupThemePicker();
+  setupPriceSourcePicker();
   setupMcpSettings();
   setupPasswordForm();
   api.getAuthConfig()

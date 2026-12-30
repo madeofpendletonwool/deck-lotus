@@ -2049,7 +2049,7 @@ async function loadDeckStats() {
 function displayDeckPrice(price) {
   const priceEl = document.getElementById('deck-total-price');
   if (priceEl) {
-    priceEl.textContent = `$${price.total.toFixed(2)}`;
+    priceEl.textContent = formatPrice(price.total);
     priceEl.title = 'Estimated deck value';
     showDeckTrend(currentDeckId);
   }
@@ -2070,7 +2070,7 @@ function displayDeckPrice(price) {
     <div style="padding: 1rem; background: var(--bg-tertiary); border-radius: 8px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
         <span style="color: var(--text-secondary);">Deck Total:</span>
-        <span style="font-weight: 600; font-size: 1.1rem;">$${price.total.toFixed(2)}</span>
+        <span style="font-weight: 600; font-size: 1.1rem;">${formatPrice(price.total)}</span>
       </div>
       ${price.estimatedCount || price.unpricedCount ? `
         <p class="deck-price-note">${[
@@ -2083,7 +2083,7 @@ function displayDeckPrice(price) {
           <span style="color: var(--text-secondary);">Most Expensive:</span>
           <div style="text-align: right;">
             <div style="font-weight: 600;">${escapeHtml(price.mostExpensive.name)}</div>
-            <div style="color: var(--primary); font-weight: 600;">$${price.mostExpensive.price.toFixed(2)}</div>
+            <div style="color: var(--primary); font-weight: 600;">${formatPrice(price.mostExpensive.price)}</div>
           </div>
         </div>
       ` : ''}

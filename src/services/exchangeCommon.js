@@ -6,6 +6,7 @@
  * keeps working when one (printing, finish) is split into several rows (condition, language or
  * storage location stacks).
  */
+import { currentPriceSource } from '../utils/priceSource.js';
 import db from '../db/connection.js';
 import { BOARD_SQL } from '../db/ownership.js';
 import { releaseExcessCopies } from './ownershipService.js';
@@ -170,15 +171,15 @@ export function pricesFor(uuids) {
   return out;
 }
 
-/** The market price (TCGplayer, then Card Kingdom, then Mana Pool) of one copy in a finish. */
-export function marketPrice(prices, finish) {
-  for (const provider of ['tcgplayer', 'cardkingdom', 'manapool']) {
+/** The price of one copy in a finish from these stores, in order (default: the current price source's). */
+export function marketPrice(prices, finish, providers = currentPriceSource().providers) {
+  for (const provider of providers) {
     const p = prices?.[provider];
     if (!p) continue;
     const v = finish === 'foil' ? p.foil : finish === 'etched' ? p.etched ?? p.foil : p.normal;
     if (v != null) return v;
   }
-  for (const provider of ['tcgplayer', 'cardkingdom', 'manapool']) {
+  for (const provider of providers) {
     const p = prices?.[provider];
     const v = p?.normal ?? p?.foil ?? p?.etched;
     if (v != null) return v;

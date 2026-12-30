@@ -12,6 +12,7 @@ import {
   renameApiKey,
   getUserById,
   setUserTheme,
+  setUserPriceSource,
 } from '../services/authService.js';
 import { authenticate, sessionOnly } from '../middleware/auth.js';
 import { attemptLimit, slidingLimit } from '../utils/slidingLimit.js';
@@ -164,6 +165,22 @@ router.put('/me/theme', authenticate, (req, res, next) => {
       return res.status(400).json({ error: 'Unknown theme' });
     }
     res.json({ theme });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * PUT /api/auth/me/price-source
+ * Save where the current user's prices come from (shared/priceSources.js)
+ */
+router.put('/me/price-source', authenticate, (req, res, next) => {
+  try {
+    const { priceSource } = req.body || {};
+    if (!setUserPriceSource(req.user.id, priceSource)) {
+      return res.status(400).json({ error: 'Unknown price source' });
+    }
+    res.json({ priceSource });
   } catch (error) {
     next(error);
   }

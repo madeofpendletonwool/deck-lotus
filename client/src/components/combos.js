@@ -4,11 +4,12 @@
  *     the missing card (and where your copy is) or would have to buy it
  *   - combo cards shared with the collection-wide list on the Brew page
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
 
-const money = (n) => (n == null ? '—' : `$${Number(n).toFixed(2)}`);
+const money = (n) => (n == null ? '—' : `${currencySymbol()}${Number(n).toFixed(2)}`);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const smallImage = (url) => (url ? url.replace('/normal/', '/small/') : '');
 

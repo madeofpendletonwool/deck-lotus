@@ -7,12 +7,13 @@
  *     your free copies already cover
  *   - Combos in my collection: combos you can put together from cards you own
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import api from '../services/api.js';
 import { formatMana, showToast } from '../utils/ui.js';
 import { fillFormatSelect } from '../utils/formatUi.js';
 import { comboHtml, comboStatusHtml, filterCombos, bracketChips, escapeHtml } from './combos.js';
 
-const money = (n) => (n == null ? '—' : `$${Number(n).toFixed(2)}`);
+const money = (n) => (n == null ? '—' : `${currencySymbol()}${Number(n).toFixed(2)}`);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const TABS = [['list', 'From a list', 'ph-list-plus'], ['buildable', 'What can I build?', 'ph-ranking'], ['combos', 'Combos in my collection', 'ph-lightning']];
 

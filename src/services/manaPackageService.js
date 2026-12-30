@@ -9,10 +9,11 @@
  * Applying a package saves the deck as a version first (kind 'package'), then removes and adds
  * lands in one transaction, logging each change. Restoring that version undoes it.
  */
+import { currentPriceSource } from '../utils/priceSource.js';
 import { Worker } from 'worker_threads';
 import db from '../db/connection.js';
 import { BOARD_SQL, ownedTotals, holdingRows } from '../db/ownership.js';
-import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { printingPriceSql, defaultPrintingOrderSql } from './pricingService.js';
 import { ownedDeck } from './deckIntelService.js';
 import { deckSignature } from './deckHealthService.js';
 import { createDeckVersion } from './deckService.js';
@@ -32,7 +33,7 @@ function deckRows(deckId) {
     `SELECT dc.id AS deck_card_id, dc.quantity, dc.is_sideboard, dc.is_commander, ${BOARD_SQL} AS board_type, dc.printing_id,
             p.card_id, p.image_url, c.name, c.type_line, c.mana_cost, c.cmc, c.color_identity, c.legalities,
             c.oracle_text, c.layout, c.edhrec_rank, c.power, c.toughness, c.keywords, c.subtypes,
-            dc.owned_quantity, ${PRINTING_PRICE_SQL} AS price
+            dc.owned_quantity, ${printingPriceSql()} AS price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
@@ -66,23 +67,24 @@ function deckRules(deck, rows) {
 
 // ---- Prices ---------------------------------------------------------------------------------
 
-const priceCache = new Map(); // card_id → { price, printing_id, at }
+const priceCache = new Map(); // price source:card_id → { price, printing_id, at }
 
 /** Default (cheapest playable) printing and its price for each card, cached for a few hours. */
 function cheapestPrintings(cardIds) {
   const out = new Map();
   const now = Date.now();
+  const source = currentPriceSource().id;
   const stmt = db.prepare(
-    `SELECT p.id AS printing_id, ${PRINTING_PRICE_SQL} AS price FROM printings p WHERE p.card_id = ?
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+    `SELECT p.id AS printing_id, ${printingPriceSql()} AS price FROM printings p WHERE p.card_id = ?
+     ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`
   );
   for (const id of new Set(cardIds)) {
-    let hit = priceCache.get(id);
+    let hit = priceCache.get(`${source}:${id}`);
     if (!hit || now - hit.at > PRICE_TTL) {
       const row = stmt.get(id) || {};
       hit = { price: row.price ?? null, printing_id: row.printing_id ?? null, at: now };
       if (priceCache.size > 20000) priceCache.clear();
-      priceCache.set(id, hit);
+      priceCache.set(`${source}:${id}`, hit);
     }
     out.set(id, hit);
   }
@@ -227,7 +229,7 @@ export async function getManaPackages(deckId, userId, rawOptions = {}) {
   const signature = deckSignature(deck, rows);
   // Copies you own change what's free: fold the collection's last change into the key
   const stamp = db.get(`SELECT COUNT(*) AS n, COALESCE(SUM(quantity), 0) AS q FROM owned_printings WHERE user_id = ?`, [userId]);
-  const key = `${userId}|${deck.id}|${signature}|${JSON.stringify(options)}|${stamp.n}:${stamp.q}`;
+  const key = `${userId}|${deck.id}|${signature}|${JSON.stringify(options)}|${stamp.n}:${stamp.q}|${currentPriceSource().id}`;
   const hit = resultCache.get(key);
   let result;
   if (hit && Date.now() - hit.at < RESULT_TTL) result = hit.result;
@@ -256,7 +258,7 @@ function pickPrinting(userId, deckId, cardId, preferOwned) {
     if (own) return own.id;
   }
   return db.get(
-    `SELECT p.id FROM printings p WHERE p.card_id = ? AND ${notInDeck} ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`,
+    `SELECT p.id FROM printings p WHERE p.card_id = ? AND ${notInDeck} ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`,
     [cardId, deckId]
   )?.id;
 }

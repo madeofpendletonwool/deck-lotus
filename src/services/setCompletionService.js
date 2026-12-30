@@ -14,11 +14,9 @@
  * The overview for every set is one grouped query over all printings, not one per set.
  */
 import db from '../db/connection.js';
-import { OWNED_PRICE_SQL } from './pricingService.js';
+import { ownedPriceSql, sourceProvidersSql } from './pricingService.js';
 import { completionSummary, completionPercent, pickMissing, RARITIES } from '../../shared/exchange.js';
 import { badRequest } from './exchangeCommon.js';
-
-const USD = `provider IN ('tcgplayer', 'cardkingdom', 'manapool')`;
 
 export function parseOptions(q = {}) {
   return {
@@ -75,7 +73,7 @@ export function getSetsCompletion(userId, query = {}) {
 
   // What your copies from each set are worth (only sets you have copies from)
   const values = new Map(db.all(`
-    SELECT p.set_code, SUM(op.quantity * COALESCE(${OWNED_PRICE_SQL}, 0)) AS value, SUM(op.quantity) AS copies
+    SELECT p.set_code, SUM(op.quantity * COALESCE(${ownedPriceSql()}, 0)) AS value, SUM(op.quantity) AS copies
     FROM owned_printings op JOIN printings p ON p.id = op.printing_id
     WHERE op.user_id = ? GROUP BY p.set_code`, [userId]).map((r) => [r.set_code, r]));
   const sets = new Map(db.all(`SELECT code, name, type, release_date, keyrune_code, base_set_size, is_online_only FROM sets`).map((s) => [s.code, s]));
@@ -134,10 +132,10 @@ export function getSetCompletion(userId, code, query = {}) {
   }
 
   const priceType = opts.finish === 'foil' ? `('foil', 'etched')` : `('normal')`;
-  const slotPrice = db.prepare(`SELECT MIN(price) AS price FROM prices WHERE printing_uuid IN (SELECT value FROM json_each(?)) AND ${USD} AND price_type IN ${priceType}`);
-  const anyPriceSlot = db.prepare(`SELECT MIN(price) AS price FROM prices WHERE printing_uuid IN (SELECT value FROM json_each(?)) AND ${USD}`);
+  const slotPrice = db.prepare(`SELECT MIN(price) AS price FROM prices WHERE printing_uuid IN (SELECT value FROM json_each(?)) AND ${sourceProvidersSql()} AND price_type IN ${priceType}`);
+  const anyPriceSlot = db.prepare(`SELECT MIN(price) AS price FROM prices WHERE printing_uuid IN (SELECT value FROM json_each(?)) AND ${sourceProvidersSql()}`);
   const cardPrice = db.prepare(`SELECT MIN(pr.price) AS price FROM printings p JOIN prices pr ON pr.printing_uuid = p.uuid
-    WHERE p.card_id = ? AND pr.${USD} AND pr.price_type IN ${priceType}`);
+    WHERE p.card_id = ? AND pr.${sourceProvidersSql()} AND pr.price_type IN ${priceType}`);
 
   const slots = rows.map((r) => {
     const owned = opts.match === 'card' ? (ownedCards.get(r.card_id) || 0) > 0 : r.copies > 0;
@@ -156,7 +154,7 @@ export function getSetCompletion(userId, code, query = {}) {
     || String(a.collector_number).localeCompare(String(b.collector_number), undefined, { numeric: true }));
 
   const value = db.get(`
-    SELECT COALESCE(SUM(op.quantity * COALESCE(${OWNED_PRICE_SQL}, 0)), 0) AS value
+    SELECT COALESCE(SUM(op.quantity * COALESCE(${ownedPriceSql()}, 0)), 0) AS value
     FROM owned_printings op JOIN printings p ON p.id = op.printing_id
     WHERE op.user_id = ? AND p.set_code = ?`, [userId, set.code]).value;
   const summary = completionSummary(slots);

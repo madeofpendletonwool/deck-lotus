@@ -1,33 +1,36 @@
 import db from '../db/connection.js';
 import { BOARD_SQL } from '../db/ownership.js';
+import { currentPriceSource } from '../utils/priceSource.js';
 
 // SQL for a printing's prices, for queries that alias printings as p. The deck total, inventory,
 // shopping and the printing picker all use these, so a printing has one price everywhere.
-// Cardmarket is left out because its prices are in euros and everything here is shown in dollars.
-const USD_PROVIDERS = `provider IN ('tcgplayer', 'cardkingdom', 'manapool')`;
+// They're functions because the stores depend on the request's price source (utils/priceSource.js):
+// call them while building a query, and don't keep the text or the prices past the request.
+/** `provider IN (...)` for the current source's stores. All of them use one currency. */
+export const sourceProvidersSql = () => `provider IN (${currentPriceSource().providers.map((p) => `'${p}'`).join(', ')})`;
 const priceSql = (priceType) => `(SELECT price FROM prices
-  WHERE printing_uuid = p.uuid AND price_type = '${priceType}' AND ${USD_PROVIDERS}
-  ORDER BY CASE provider WHEN 'tcgplayer' THEN 0 WHEN 'cardkingdom' THEN 1 ELSE 2 END
+  WHERE printing_uuid = p.uuid AND price_type = '${priceType}' AND ${sourceProvidersSql()}
+  ORDER BY CASE provider ${currentPriceSource().providers.map((p, i) => `WHEN '${p}' THEN ${i}`).join(' ')} END
   LIMIT 1)`;
-export const NORMAL_PRICE_SQL = priceSql('normal');
-export const FOIL_PRICE_SQL = priceSql('foil');
-export const ETCHED_PRICE_SQL = priceSql('etched');
+export const normalPriceSql = () => priceSql('normal');
+export const foilPriceSql = () => priceSql('foil');
+export const etchedPriceSql = () => priceSql('etched');
 
 // A printing's value: its normal price, or for foil-only and etched-only printings, that finish.
-export const PRINTING_PRICE_SQL = `COALESCE(${NORMAL_PRICE_SQL}, ${FOIL_PRICE_SQL}, ${ETCHED_PRICE_SQL})`;
+export const printingPriceSql = () => `COALESCE(${normalPriceSql()}, ${foilPriceSql()}, ${etchedPriceSql()})`;
 
 // What one owned copy is worth, for queries that alias owned_printings as op and printings as p:
 // the price for the copy's finish. A printing with no price for that finish (an etched copy
 // that only has a foil price, or older data without foil prices) falls back to the closest one,
-// and OWNED_PRICE_ESTIMATED_SQL says so. A nonfoil copy uses PRINTING_PRICE_SQL, which already
+// and ownedPriceEstimatedSql says so. A nonfoil copy uses printingPriceSql, which already
 // covers foil-only printings.
-export const OWNED_PRICE_SQL = `(CASE op.finish
-  WHEN 'foil' THEN COALESCE(${FOIL_PRICE_SQL}, ${PRINTING_PRICE_SQL})
-  WHEN 'etched' THEN COALESCE(${ETCHED_PRICE_SQL}, ${FOIL_PRICE_SQL}, ${PRINTING_PRICE_SQL})
-  ELSE ${PRINTING_PRICE_SQL} END)`;
-export const OWNED_PRICE_ESTIMATED_SQL = `(CASE op.finish
-  WHEN 'foil' THEN ${FOIL_PRICE_SQL} IS NULL
-  WHEN 'etched' THEN ${ETCHED_PRICE_SQL} IS NULL
+export const ownedPriceSql = () => `(CASE op.finish
+  WHEN 'foil' THEN COALESCE(${foilPriceSql()}, ${printingPriceSql()})
+  WHEN 'etched' THEN COALESCE(${etchedPriceSql()}, ${foilPriceSql()}, ${printingPriceSql()})
+  ELSE ${printingPriceSql()} END)`;
+export const ownedPriceEstimatedSql = () => `(CASE op.finish
+  WHEN 'foil' THEN ${foilPriceSql()} IS NULL
+  WHEN 'etched' THEN ${etchedPriceSql()} IS NULL
   ELSE 0 END)`;
 
 // ORDER BY for picking which printing a card gets when nobody chose one (queries alias printings
@@ -37,26 +40,26 @@ export const OWNED_PRICE_ESTIMATED_SQL = `(CASE op.finish
 const isNotTournamentPrintingSql = `(p.border_color IN ('gold', 'silver')
   OR (SELECT type FROM sets WHERE code = p.set_code) = 'memorabilia')`;
 const isDigitalPrintingSql = `COALESCE((SELECT is_online_only FROM sets WHERE code = p.set_code), 0)`;
-export const DEFAULT_PRINTING_ORDER_SQL = `
+export const defaultPrintingOrderSql = () => `
   CASE
-    WHEN ${PRINTING_PRICE_SQL} IS NULL THEN 2 + ${isDigitalPrintingSql}
+    WHEN ${printingPriceSql()} IS NULL THEN 2 + ${isDigitalPrintingSql}
     WHEN ${isNotTournamentPrintingSql} THEN 1
     ELSE 0
   END,
-  ${PRINTING_PRICE_SQL},
+  ${printingPriceSql()},
   p.set_code, p.collector_number, p.id`;
 
 // One copy of a deck row (deck_cards as dc, printings as p), on average: foil copies at the foil price.
-export const DECK_ROW_PRICE_SQL = `(CASE WHEN dc.foil_quantity <= 0 OR dc.quantity <= 0 THEN ${PRINTING_PRICE_SQL}
-  WHEN dc.foil_quantity >= dc.quantity THEN COALESCE(${FOIL_PRICE_SQL}, ${ETCHED_PRICE_SQL}, ${PRINTING_PRICE_SQL})
-  ELSE (${PRINTING_PRICE_SQL} * (dc.quantity - dc.foil_quantity)
-    + COALESCE(${FOIL_PRICE_SQL}, ${ETCHED_PRICE_SQL}, ${PRINTING_PRICE_SQL}) * dc.foil_quantity) / dc.quantity END)`;
+export const deckRowPriceSql = () => `(CASE WHEN dc.foil_quantity <= 0 OR dc.quantity <= 0 THEN ${printingPriceSql()}
+  WHEN dc.foil_quantity >= dc.quantity THEN COALESCE(${foilPriceSql()}, ${etchedPriceSql()}, ${printingPriceSql()})
+  ELSE (${printingPriceSql()} * (dc.quantity - dc.foil_quantity)
+    + COALESCE(${foilPriceSql()}, ${etchedPriceSql()}, ${printingPriceSql()}) * dc.foil_quantity) / dc.quantity END)`;
 
 // Digital printings can't be bought, so they have no price. The card's cheapest paper price is
 // a fair stand-in, and callers must show it as an estimate.
-export const CHEAPEST_PRINTING_SQL = `(SELECT MIN(pr.price)
+export const cheapestPrintingSql = () => `(SELECT MIN(pr.price)
   FROM printings alt JOIN prices pr ON pr.printing_uuid = alt.uuid
-  WHERE alt.card_id = p.card_id AND pr.${USD_PROVIDERS})`;
+  WHERE alt.card_id = p.card_id AND pr.${sourceProvidersSql()})`;
 
 /**
  * Get prices for a printing by UUID
@@ -93,8 +96,8 @@ export function getDeckPrice(deckId) {
       c.name,
       p.image_url,
       dc.quantity,
-      ${DECK_ROW_PRICE_SQL} as printing_price,
-      ${CHEAPEST_PRINTING_SQL} as cheapest_price
+      ${deckRowPriceSql()} as printing_price,
+      ${cheapestPrintingSql()} as cheapest_price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
@@ -102,6 +105,7 @@ export function getDeckPrice(deckId) {
     [deckId]
   );
 
+  const source = currentPriceSource();
   let total = 0;
   let unpricedCount = 0;
   let mostExpensive = null;
@@ -134,8 +138,8 @@ export function getDeckPrice(deckId) {
 
   return {
     total,
-    provider: 'market',
-    currency: 'USD',
+    provider: source.id,
+    currency: source.currency,
     boardPrices,
     mostExpensive,
     cardPrices,

@@ -31,6 +31,7 @@ import { cartSplitRouter, newCardsRouter } from './routes/smartShopping.js';
 import sealedRoutes from './routes/sealed.js';
 import exchangeRoutes from './routes/exchange.js';
 import phaseRoutes from './routes/phase.js';
+import { priceSourceFromRequest } from './utils/priceSource.js';
 import { phaseConfig, phaseConfigProblems } from './utils/phaseConfig.js';
 import { setupPhaseCoverage } from './services/phaseCoverageService.js';
 import { setupDailySync, isDatabaseLocked } from './services/syncService.js';
@@ -106,6 +107,8 @@ app.use('/api', (req, res, next) => {
   if (req.method === 'GET' || !isDatabaseLocked() || WRITES_DURING_SYNC.has(req.path)) return next();
   res.status(503).json({ error: 'Card data is updating, so changes are paused. Try again in a minute.' });
 });
+
+app.use('/api', priceSourceFromRequest);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/cards', cardRoutes);

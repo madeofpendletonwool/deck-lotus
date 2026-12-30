@@ -3,13 +3,14 @@
  * scored by fit × what the deck is short of ÷ price, cards you own first, each paired with the deck
  * card it would replace, filled greedily under a budget. Scoring is in utils/upgrades.js.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import api from '../services/api.js';
 import { formatMana, showToast } from '../utils/ui.js';
 import { planUpgrades } from '../utils/upgrades.js';
 import { ROLES } from '../utils/cubeInsights.js';
 import { escapeHtml } from './combos.js';
 
-const money = (n) => (n == null ? '—' : `$${Number(n).toFixed(2)}`);
+const money = (n) => (n == null ? '—' : `${currencySymbol()}${Number(n).toFixed(2)}`);
 const ROLE_LABEL = { ...Object.fromEntries(ROLES.map((r) => [r.id, r.label])), land: 'Land' };
 const PREFS_KEY = 'deckUpgrades.prefs';
 
@@ -145,7 +146,7 @@ export class DeckUpgrades {
     const rows = plan.rows.slice(0, 80).map((r) => this.rowHtml(r)).join('');
     this.el.innerHTML = `
       <div class="up-controls">
-        <label class="up-field">Budget <span class="up-money"><span>$</span><input type="number" min="0" step="1" value="${p.budget}" data-pref="budget" aria-label="Budget in dollars"></span></label>
+        <label class="up-field">Budget <span class="up-money"><span>${currencySymbol()}</span><input type="number" min="0" step="1" value="${p.budget}" data-pref="budget" aria-label="Budget in dollars"></span></label>
         <label class="up-field">Swaps <input type="number" min="1" max="40" step="1" value="${p.max}" data-pref="max" aria-label="Most swaps"></label>
         <label class="up-field">Role
           <select data-pref="role"><option value="">Any role</option>${[...ROLES.map((r) => [r.id, r.label]), ['land', 'Land']].map(([v, l]) => `<option value="${v}"${p.role === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
@@ -153,7 +154,7 @@ export class DeckUpgrades {
         <label class="col-check"><input type="checkbox" data-pref="ownedFirst"${p.ownedFirst ? ' checked' : ''}> Owned first</label>
         <label class="col-check"><input type="checkbox" data-pref="useDecks"${p.useDecks ? ' checked' : ''}> Take copies from my other decks</label>
       </div>
-      <p class="an-note">${source} Score = fit × what the deck is short of ÷ (1 + price). Copies no deck is using cost $0. Each pick is paired with the weakest card in the deck that does the same job.</p>
+      <p class="an-note">${source} Score = fit × what the deck is short of ÷ (1 + price). Copies no deck is using cost ${currencySymbol()}0. Each pick is paired with the weakest card in the deck that does the same job.</p>
       <div class="up-needs">${needs}</div>
       <div class="up-summary">
         <strong>${plan.count}</strong> picked · <strong>${money(plan.total)}</strong> of ${money(p.budget)}

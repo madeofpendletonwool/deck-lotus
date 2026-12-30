@@ -26,7 +26,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { getDb } from '../db/connection.js';
-import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { defaultPrintingOrderSql } from './pricingService.js';
 import { releaseExcess, fillDeck } from '../db/ownership.js';
 import { createBackup, exportBackupToFile } from './backupService.js';
 import { parseCollectionCsv, COLLECTION_FORMATS } from '../utils/collectionCsv.js';
@@ -104,7 +104,7 @@ function cardName(cardId) {
 
 /** A card's printings in default-printing order (cheapest paper printing first). */
 function orderedPrintings(cardId, idx) {
-  const order = getDb().prepare(`SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}`).all(cardId).map((r) => r.id);
+  const order = getDb().prepare(`SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()}`).all(cardId).map((r) => r.id);
   const rank = new Map(order.map((id, i) => [id, i]));
   return [...(idx.byCard.get(cardId) || [])].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
 }

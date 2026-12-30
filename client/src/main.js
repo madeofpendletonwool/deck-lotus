@@ -35,6 +35,7 @@ import { setupCopyDetails } from './components/copyDetails.js';
 import { setupLifeCounter } from './components/lifeCounter.js';
 import { setupTournament } from './components/tournament.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
+import { usePriceSource } from './utils/priceSource.js';
 
 const PAGE_TITLES = {
   decks: 'My Decks',
@@ -140,6 +141,7 @@ class App {
   }
 
   async showApp(user) {
+    usePriceSource(user.price_source); // Before anything asks for a price
     // Someone else was here before: their data is cleared, and the reload drops what pages hold in memory
     if (claimBrowser(user.id)) return window.location.reload();
 

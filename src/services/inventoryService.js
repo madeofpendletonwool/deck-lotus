@@ -1,5 +1,5 @@
 import db from '../db/connection.js';
-import { OWNED_PRICE_SQL, OWNED_PRICE_ESTIMATED_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { ownedPriceSql, ownedPriceEstimatedSql, defaultPrintingOrderSql } from './pricingService.js';
 import { parseFinish } from './cardService.js';
 import { addScannedPrintingToDeck, DECK_BOARDS } from './deckService.js';
 import { addToStack } from '../db/stacks.js';
@@ -54,7 +54,7 @@ export function getInventory(userId, filters = {}) {
   const ctes = `
     WITH owned AS (
       SELECT p.card_id, p.id AS printing_id, p.set_code, p.image_url, SUM(op.quantity) AS quantity, op.finish,
-             MAX(op.updated_at) AS updated_at, ${OWNED_PRICE_SQL} AS price
+             MAX(op.updated_at) AS updated_at, ${ownedPriceSql()} AS price
       FROM owned_printings op
       JOIN printings p ON op.printing_id = p.id
       WHERE op.user_id = ?
@@ -159,8 +159,8 @@ export function getInventory(userId, filters = {}) {
       p.rarity,
       p.image_url,
       s.name as set_name,
-      ${OWNED_PRICE_SQL} as price,
-      ${OWNED_PRICE_ESTIMATED_SQL} as price_estimated
+      ${ownedPriceSql()} as price,
+      ${ownedPriceEstimatedSql()} as price_estimated
     FROM owned_printings op
     JOIN printings p ON op.printing_id = p.id
     LEFT JOIN sets s ON p.set_code = s.code
@@ -201,7 +201,7 @@ export function getInventoryIndex(userId, { cardIds = null } = {}) {
   const owned = db.all(`
     SELECT p.card_id, op.printing_id, op.finish, SUM(op.quantity) AS quantity, MAX(op.updated_at) AS updated_at,
            p.set_code, p.collector_number, p.rarity, p.image_url,
-           ${OWNED_PRICE_SQL} AS price
+           ${ownedPriceSql()} AS price
     FROM owned_printings op
     JOIN printings p ON op.printing_id = p.id
     WHERE op.user_id = ? AND op.quantity > 0${only ? ` AND p.card_id IN (${only.map(() => '?').join(',')})` : ''}
@@ -333,7 +333,7 @@ export function getInventoryStats(userId) {
 
   // Estimated total value, each copy at the price for its finish
   const estimatedValue = db.get(`
-    SELECT COALESCE(SUM(op.quantity * COALESCE(${OWNED_PRICE_SQL}, 0)), 0) as total
+    SELECT COALESCE(SUM(op.quantity * COALESCE(${ownedPriceSql()}, 0)), 0) as total
     FROM owned_printings op
     JOIN printings p ON op.printing_id = p.id
     WHERE op.user_id = ?
@@ -370,7 +370,7 @@ export function searchCardsForInventoryAdd(userId, query, limit = 10) {
       c.mana_cost,
       c.type_line,
       (SELECT p.image_url FROM printings p WHERE p.card_id = c.id AND p.image_url IS NOT NULL LIMIT 1) as image_url,
-      (SELECT p.id FROM printings p WHERE p.card_id = c.id ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+      (SELECT p.id FROM printings p WHERE p.card_id = c.id ORDER BY ${defaultPrintingOrderSql()}
         LIMIT 1) as cheapest_printing_id,
       (
         SELECT COALESCE(SUM(op.quantity), 0)
@@ -480,7 +480,7 @@ export function bulkAddToInventory(userId, items) {
           SELECT p.id
           FROM printings p
           WHERE p.card_id = ?
-          ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+          ORDER BY ${defaultPrintingOrderSql()}
           LIMIT 1
         `, [card.id]);
       }

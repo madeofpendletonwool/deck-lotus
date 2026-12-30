@@ -4,6 +4,9 @@
  * there is one), standings, and who sits where. The rules are in shared/tournament.js; saving is in
  * services/tournamentStore.js. The public page that players open is
  * its own small app in client/src/live.js, and the link to it is in tournamentShare.js.
+ *
+ * The owner, co-organizers and judges all use this page: `store.can(<operation>)` says what to show.
+ * /tournament/matches is this account's own match history (tournamentMatches.js).
  */
 import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
@@ -15,11 +18,15 @@ import {
 import {
   WARN_MS, bracketHtml, championHtml, idleDrawing, placesHtml, redraw, seatingHtml, showClock, standingsHtml,
 } from './tournamentViews.js';
-import { openLatePlayer, openPlayoff, readNames, refreshDialog } from './tournamentDialogs.js';
+import { closeDialogs, openLatePlayer, openPlayoff, readNames, refreshDialog } from './tournamentDialogs.js';
+import { forgetMatches, loadMatches, matchesHtml, pickDeck, searchMatches } from './tournamentMatches.js';
+import { ROLE_NAMES, openActivity, openPeople } from './tournamentPeople.js';
 import { openShare } from './tournamentShare.js';
 import '../styles/tournament.css';
 
 const POLL_MS = 5000;
+const INVITATIONS_MS = 20000;
+const MATCHES = '/tournament/matches';
 /** [id, label, icon] */
 const tabsOf = (t) => [
   ['round', !t.playoff ? 'Round' : t.format === 'single' ? 'Bracket' : 'Playoff', 'ph-sword'],
@@ -31,10 +38,12 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const scoreText = (s) => (s[0] === s[1] ? `draw ${s[0]}-${s[1]}` : `${s[0]}-${s[1]}`);
 
 let root = null;
-let screen = 'open'; // 'open' | 'list'
+let screen = 'open'; // 'open' | 'list' | 'matches'
 let tab = 'round';
 let shownRound = null; // null: the current one
 let past = [];
+let asked = []; // invitations waiting for an answer
+let askedAt = 0;
 let stale = false; // something changed while a field was being typed in
 let whenIdle = null;
 let ticker = null;
@@ -52,6 +61,7 @@ export function setupTournament() {
   root.addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) whenIdle(render); }, 0));
   root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
+  root.addEventListener('input', (e) => { if (e.target.matches('.mt-search')) searchMatches(e.target); });
   root.addEventListener('dragstart', (e) => {
     const row = e.target.closest?.('[data-seat]');
     if (!row) return;
@@ -73,49 +83,88 @@ export function setupTournament() {
   // The More menu: in sight when it opens, and closed by a tap anywhere else
   root.addEventListener('toggle', (e) => { if (e.target.open) e.target.querySelector('.tn-more-items')?.scrollIntoView({ block: 'nearest' }); }, true);
   document.addEventListener('click', (e) => {
-    const menu = root.querySelector('.tn-actions .tn-more[open]');
-    if (menu && !menu.querySelector('summary').contains(e.target)) menu.open = false;
+    for (const menu of root.querySelectorAll('.tn-more[open]')) if (!menu.querySelector('summary').contains(e.target)) menu.open = false;
   });
   window.addEventListener('page:tournament', openPage);
   window.addEventListener('online', () => store.save());
   store.subscribe((reason, text) => {
     if (reason === 'hint') { showToast(text, 'info', 5000); return; }
     if (reason === 'gone') {
-      showToast('This tournament was deleted', 'info');
-      if (visible()) openPage();
+      closeDialogs();
+      if (store.losses().length) showList();
+      else {
+        showToast('This tournament was deleted', 'info');
+        if (visible()) openPage();
+      }
+      return;
+    }
+    if (reason === 'role') {
+      closeDialogs();
+      showToast(`You're ${store.role() === 'co' ? 'a co-organizer' : 'a judge'} here now`, 'info', 5000);
       return;
     }
     if (reason === 'remote') lastLeft = null;
     if (reason === 'remote') refreshDialog();
-    if (!visible() || screen !== 'open') return;
+    if (!visible()) return;
+    if (screen !== 'open') {
+      if (store.losses().length) whenIdle(render);
+      return;
+    }
     if (reason === 'saved' || reason === 'waiting') renderSaveState();
     else if (typing()) stale = true;
     else whenIdle(render);
   });
   const pull = () => { if (visible() && screen === 'open' && document.visibilityState === 'visible' && !typing()) store.pull(); };
-  setInterval(pull, POLL_MS);
-  document.addEventListener('visibilitychange', pull);
+  setInterval(() => { pull(); askInvitations(); }, POLL_MS);
+  document.addEventListener('visibilitychange', () => { pull(); askInvitations(); });
+}
+
+/** See whether anybody asked something new. */
+async function askInvitations() {
+  if (!visible() || document.visibilityState !== 'visible' || Date.now() - askedAt < INVITATIONS_MS) return;
+  askedAt = Date.now();
+  const next = await store.invitations().catch(() => null);
+  if (!next || JSON.stringify(next) === JSON.stringify(asked)) return;
+  asked = next;
+  if (typing()) stale = true;
+  else whenIdle(render);
 }
 
 /** Unsaved work first, then whatever is still being played, then a blank one. */
 async function openPage() {
   if (!store.current()) root.innerHTML = '<div class="grid-message"><div class="spinner"></div></div>';
+  const wantsMatches = window.location.pathname.startsWith(MATCHES);
   try {
     store.resumeUnsaved();
-    past = await store.list();
+    askedAt = Date.now();
+    [past, asked] = await Promise.all([store.list(), store.invitations().catch(() => [])]);
+    if (wantsMatches) { await loadMatches(); screen = 'matches'; render(); return; }
+    if (store.losses().length && !store.current()) { screen = 'list'; render(); return; }
     if (!store.current()) {
       const going = past.find((t) => t.phase !== 'done');
       if (going) await store.load(going.id);
+      // Someone who only ever played in other people's tournaments came for their matches
+      else if (!past.length && !asked.length && (await loadMatches()).tournaments.length) { screen = 'matches'; render(); return; }
       else await store.start();
     } else store.pull();
   } catch (error) {
-    if (!store.current()) {
+    if (!store.current() || wantsMatches) {
       root.innerHTML = `<div class="grid-message"><i class="ph ph-wifi-slash"></i><h3>Couldn't load tournaments</h3><p>${esc(error.message)}</p><button type="button" class="btn btn-secondary" data-act="retry">Try again</button></div>`;
       return;
     }
   }
   screen = 'open';
   render();
+}
+
+/** The address follows between the tournaments and My matches, so Back and a reload work. */
+const setUrl = (path) => { if (visible() && window.location.pathname !== path) window.history.pushState(null, '', path); };
+
+async function showList() {
+  past = await store.list().catch(() => past);
+  screen = 'list';
+  setUrl('/tournament');
+  if (visible()) render();
 }
 
 /** Change the tournament, and draw it again. */
@@ -140,10 +189,10 @@ async function applyInBracket(op) {
 
 function render() {
   stale = false;
-  if (screen === 'list') { root.innerHTML = listHtml(); return; }
+  if (screen !== 'open') { redraw(root, listHtml()); return; }
   const t = data();
   if (!t) return;
-  redraw(root, t.phase === 'setup' ? setupHtml(t) : playHtml(t));
+  redraw(root, noticesHtml() + (t.phase === 'setup' ? (store.can('settings') ? setupHtml(t) : waitingHtml(t)) : playHtml(t)));
   renderSaveState();
   tick();
   if (!ticker) ticker = setInterval(tick, 250);
@@ -154,24 +203,57 @@ function renderSaveState() {
   if (el) el.innerHTML = store.isWaiting() ? '<i class="ph ph-cloud-slash"></i> Not saved yet, kept on this device' : '';
 }
 
+/** What waits for this person whichever screen they're on: questions, and work that couldn't be sent. */
+function noticesHtml() {
+  const lost = store.losses();
+  return `${lost.length ? `<div class="tn-notice" role="alert">${lost.map((l) => `<strong>${esc(l.title)}</strong><p>${esc(l.why)}</p>
+      ${l.changes.length ? `<p>${l.changes.length === 1 ? "This change wasn't sent. Tell the organizer:" : "These changes weren't sent. Tell the organizer:"}</p><ul>${l.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}`).join('')}
+      <button type="button" class="btn btn-secondary btn-sm" data-act="dismiss-lost">OK, got it</button></div>` : ''}
+    ${asked.map((q) => `<div class="tn-notice tn-asked" role="status">
+      <strong>${q.role === 'player' ? `Are you ${esc(q.player)} in ${esc(q.tournament || 'a tournament')}?` : `Help with ${esc(q.tournament || 'a tournament')}?`}</strong>
+      <p>${q.role === 'player' ? `${esc(q.from)} asks. If so, your matches there go into your match history, and ${esc(q.from)} sees your username beside your name.`
+    : `${esc(q.from)} asks you to be a ${ROLE_NAMES[q.role].toLowerCase()}. Your username shows beside the results you enter.`}</p>
+      <div class="tn-answer"><button type="button" class="btn btn-primary btn-sm" data-act="accept" data-id="${q.id}">${q.role === 'player' ? "Yes, that's me" : 'Yes, help'}</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-act="decline" data-id="${q.id}">No</button></div></div>`).join('')}`;
+}
+
+/** Both lists: the tournaments, and this account's own matches. */
 function listHtml() {
+  const mine = screen === 'matches';
+  const tab = (act, label, on) => `<button type="button" role="tab" data-act="${act}" aria-selected="${on}" class="${on ? 'active' : ''}">${label}</button>`;
+  return `${noticesHtml()}<div class="page-header"><h2>Tournaments</h2><button type="button" class="btn btn-primary" data-act="new"><i class="ph ph-plus btn-icon"></i> New tournament</button></div>
+    <div class="tn-tabs" role="tablist">${tab('list', 'All tournaments', !mine)}${tab('matches', 'My matches', mine)}</div>
+    <div role="tabpanel">${mine ? matchesHtml() : pastHtml()}</div>`;
+}
+
+function pastHtml() {
   const rows = past.map((t) => {
     const state = t.winner ? `Won by ${esc(t.winner)}` : t.phase === 'done' ? 'Finished' : t.phase === 'setup' ? 'Not started' : t.stage ?? `Round ${t.round} of ${t.rounds}`;
     const date = new Date(`${t.created_at.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const own = t.role === 'owner';
     return `<li class="tn-past">
-      <button type="button" class="tn-past-open" data-act="open" data-id="${t.id}"><strong>${esc(t.name || 'Tournament')}</strong><span>${date} · ${plural(t.players, 'player')} · ${state}</span></button>
-      <button type="button" class="btn btn-ghost btn-sm" data-act="delete" data-id="${t.id}" aria-label="Delete ${esc(t.name || 'tournament')}"><i class="ph ph-trash"></i></button>
+      <button type="button" class="tn-past-open" data-act="open" data-id="${t.id}"><strong>${esc(t.name || 'Tournament')}</strong>${own ? '' : `<span class="tn-shared">${ROLE_NAMES[t.role]} for ${esc(t.owner)}</span>`}<span>${date} · ${plural(t.players, 'player')} · ${state}</span></button>
+      ${own ? `<button type="button" class="btn btn-ghost btn-sm" data-act="delete" data-id="${t.id}" aria-label="Delete ${esc(t.name || 'tournament')}"><i class="ph ph-trash"></i></button>` : ''}
     </li>`;
   }).join('');
-  return `<div class="page-header"><h2>Tournaments</h2><button type="button" class="btn btn-primary" data-act="new"><i class="ph ph-plus btn-icon"></i> New tournament</button></div>
-    ${rows ? `<ul class="tn-past-list">${rows}</ul>` : '<div class="grid-message"><i class="ph ph-ranking"></i><h3>No tournaments yet</h3></div>'}`;
+  return rows ? `<ul class="tn-past-list">${rows}</ul>` : '<div class="grid-message"><i class="ph ph-ranking"></i><h3>No tournaments yet</h3></div>';
 }
 
-const header = (title) => `<div class="page-header tn-header"><h2>${title}</h2><span class="tn-save" role="status"></span>
+const button = (act, label, { look = 'ghost', off = false } = {}) => `<button type="button" class="btn btn-${look}" data-act="${act}" ${off ? 'disabled' : ''}>${label}</button>`;
+const more = (items) => (items.some(Boolean) ? `<details class="tn-more"><summary class="btn btn-ghost">More</summary><div class="tn-more-items">${items.filter(Boolean).join('')}</div></details>` : '');
+
+const header = (title) => {
+  const { shared, id } = store.current();
+  const owner = store.role() === 'owner';
+  const organizes = store.can('settings');
+  // A judge, phone in hand at a table, needs the scores and the clock first: their header is one row
+  return `<div class="page-header tn-header ${organizes ? '' : 'compact'}"><h2>${title}${owner ? '' : ` <span class="tn-role">${ROLE_NAMES[store.role()]}</span>`}</h2><span class="tn-save" role="status"></span>
   <div class="tn-header-actions">
-    <button type="button" class="btn ${store.current().shared ? 'btn-secondary' : 'btn-ghost'}" data-act="share"><i class="ph ph-qr-code btn-icon"></i> Share${store.current().shared ? '<span class="tn-on">on</span>' : ''}</button>
-    <button type="button" class="btn btn-ghost" data-act="list"><i class="ph ph-list btn-icon"></i> All tournaments</button>
+    ${organizes ? `<button type="button" class="btn ${shared ? 'btn-secondary' : 'btn-ghost'}" data-act="share"><i class="ph ph-qr-code btn-icon"></i> Share${shared ? '<span class="tn-on">on</span>' : ''}</button>
+    ${button('list', '<i class="ph ph-list btn-icon"></i> All tournaments')}` : ''}
+    ${more([!organizes && button('list', 'All tournaments'), organizes && button('people', 'Helpers and players'), id && button('activity', 'Activity'), button('matches', 'My matches'), !owner && button('leave', 'Stop helping')])}
   </div></div>${problemsHtml()}`;
+};
 
 /** Changes the server turned down, because someone else got there first. Stays until it's been read. */
 function problemsHtml() {
@@ -219,6 +301,21 @@ function setupHtml(t) {
         <button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button>
       </section>
     </div>`;
+}
+
+/** Before round one, for a judge: who is there and what will be played. The settings are the organizer's. */
+function waitingHtml(t) {
+  const n = t.players.length;
+  const single = t.format === 'single';
+  const facts = [single ? 'Single elimination' : plural(t.rounds ?? suggestedRounds(n), 'Swiss round'), !single && t.topCut ? `top ${t.topCut} playoff` : null, single && untimedOf(t) ? 'no time limit' : `${t.timerMinutes} minutes a round`];
+  return `${header(esc(t.name || 'Tournament'))}
+    <p class="tn-facts">${facts.filter(Boolean).join(', ')}. The organizer can change this until play starts.</p>
+    <form class="tn-add tn-waiting" data-form="add">
+      <input type="text" class="tn-input" name="names" placeholder="Add a player" autocomplete="off" enterkeyhint="done" aria-label="Players to add">
+      <button type="submit" class="btn btn-secondary">Add</button>
+    </form>
+    ${n ? `<ol class="tn-seats">${t.players.map((p, i) => `<li class="tn-seat"><span class="tn-seat-no">${i + 1}</span><span class="tn-seated">${esc(p.name)}</span></li>`).join('')}</ol>` : '<p class="muted">No players yet.</p>'}
+    <div class="tn-actions"><button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button></div>`;
 }
 
 function playHtml(t) {
@@ -271,6 +368,8 @@ function roundHtml(t, p) {
   const same = (m, s) => !m.other && sameScore(scoreOf(m), s);
   const first = (id) => esc(names.get(id));
   const from = (m, by) => (by === 'a' ? first(m.seat_a) : by === 'b' ? first(m.seat_b) : by === 'both' ? 'Both players' : 'The organizer');
+  // Two people running it gave different scores: the one that came last counts for now
+  const claimant = (m, by, latest) => (m.by === 'staff' && m.other.by === 'staff' ? `The ${latest ? 'last' : 'first'} one entered was` : `${from(m, by)}${by === 'both' ? ' say' : ' says'}`);
   const side = (m, id, won) => `<div class="tn-side ${won ? 'won' : ''}"><strong>${esc(names.get(id))}</strong><span>${records.get(id)}</span></div>`;
   // Now, in the bracket: also matches of the next round that can start already
   const shown = t.matches.filter((m) => (bracket && atNow ? m.round >= round : m.round === round) && !(inBracket(t, m.round) && m.seat_b == null));
@@ -279,11 +378,11 @@ function roundHtml(t, p) {
     const left = inBracket(t, m.round) && !m.reported && [m.seat_a, m.seat_b].filter((id) => gone.has(id));
     if (m.seat_b == null) return `<li class="tn-match bye">${side(m, m.seat_a, false)}<span class="tn-bye">Bye</span></li>`;
     const button = (s, label) => `<button type="button" class="${same(m, s) ? 'active' : ''}" data-act="result" data-round="${m.round}" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${s.join(',')}" aria-pressed="${same(m, s)}" ${done ? 'disabled' : ''}>${label}</button>`;
-    const claim = (score, by) => `<button type="button" class="btn btn-secondary btn-sm" data-act="result" data-round="${m.round}" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${score.join(',')}" ${done ? 'disabled' : ''}>${from(m, by)}${by === 'both' ? ' say' : ' says'} ${scoreText(score)}</button>`;
+    const claim = (score, by, latest) => `<button type="button" class="btn btn-secondary btn-sm" data-act="result" data-round="${m.round}" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${score.join(',')}" ${done ? 'disabled' : ''}>${claimant(m, by, latest)} ${scoreText(score)}</button>`;
     return `<li class="tn-match ${m.other ? 'disputed' : m.reported || left?.length === 1 ? 'in' : ''}">
       <span class="tn-table">${inBracket(t, m.round) ? `${matchName(t, m.round)} · ` : ''}Table ${m.table}${!m.other && ['a', 'b', 'both'].includes(m.by) ? ` · ${m.by === 'both' ? 'both players agree' : `reported by ${from(m, m.by)}`}` : ''}</span>
       <div class="tn-players">${side(m, m.seat_a, m.reported && m.wins_a > m.wins_b)}<span class="tn-vs">vs</span>${side(m, m.seat_b, m.reported && m.wins_b > m.wins_a)}</div>
-      ${m.other ? `<div class="tn-claims"><strong>The scores don't match. Which is right?</strong>${claim(scoreOf(m), m.by)}${claim(m.other.score, m.other.by)}</div>` : ''}
+      ${m.other ? `<div class="tn-claims"><strong>The scores don't match. Which is right?</strong>${claim(scoreOf(m), m.by, true)}${claim(m.other.score, m.other.by, false)}</div>` : ''}
       ${left?.length === 1 ? `<p class="tn-left">${first(left[0])} dropped out, so ${first(left[0] === m.seat_a ? m.seat_b : m.seat_a)} goes through.</p>` : ''}
       <div class="tn-results" role="group" aria-label="Result, ${esc(names.get(m.seat_a))} first">${scores(RESULTS).map((s) => button(s, `${s[0]}-${s[1]}`)).join('')}</div>
       <div class="tn-results short" role="group" aria-label="Unfinished match">${scores(SHORT_RESULTS).map((s) => button(s, s[2] ? 'Draw' : `${s[0]}-${s[1]}`)).join('')}</div>
@@ -303,35 +402,34 @@ function roundHtml(t, p) {
     ${inBracket(t, round) ? `${winnerOf(t) != null && t.format !== 'single' ? `<h3 class="tn-part">Final places</h3>${placesHtml(t)}` : ''}<h3 class="tn-part">Bracket</h3>${bracketHtml(t)}` : ''}`;
 }
 
-const button = (act, label, { look = 'ghost', off = false } = {}) => `<button type="button" class="btn btn-${look}" data-act="${act}" ${off ? 'disabled' : ''}>${label}</button>`;
-const more = (items) => (items.some(Boolean) ? `<details class="tn-more"><summary class="btn btn-ghost">More</summary><div class="tn-more-items">${items.filter(Boolean).join('')}</div></details>` : '');
-
 function roundActions(t, p) {
+  const ends = store.can('finish');
   if (t.phase === 'done') {
-    return `<div class="tn-actions"><button type="button" class="btn btn-primary" data-act="again">New tournament, same players</button>
-      <button type="button" class="btn btn-ghost" data-act="reopen">Reopen to correct a result</button></div>`;
+    return `<div class="tn-actions">${store.role() === 'owner' ? button('again', 'New tournament, same players', { look: 'primary' }) : ''}
+      ${ends ? button('reopen', 'Reopen to correct a result') : '<span class="muted">Only the organizer can reopen it.</span>'}</div>`;
   }
+  const over = '<span class="muted">All results are in. The organizer finishes the tournament.</span>';
   const waiting = `${p.open ? `<span class="muted">${plural(p.open, 'result')} to come</span>` : ''}
     ${p.disputed ? `<span class="tn-warn">${plural(p.disputed, 'match', 'matches')} to settle</span>` : ''}`;
   if (t.playoff) {
     const fresh = !t.matches.some((m) => inBracket(t, m.round) && m.seat_b != null && m.reported);
-    return `<div class="tn-actions">${winnerOf(t) != null ? button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish }) : ''}
+    return `<div class="tn-actions">${winnerOf(t) == null ? '' : ends ? button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish }) : p.canFinish ? over : ''}
       ${fresh ? button('undo', t.format === 'single' ? 'Back to setup' : 'Take the playoff back') : ''}
-      ${winnerOf(t) == null ? more([button('untimed', untimedOf(t) ? 'Use the round clock' : 'Play without the clock')]) : ''}${waiting}</div>`;
+      ${winnerOf(t) == null && store.can('settings') ? more([button('untimed', untimedOf(t) ? 'Use the round clock' : 'Play without the clock')]) : ''}${waiting}</div>`;
   }
   const fresh = !t.matches.some((m) => m.round === p.current && m.seat_b != null && m.reported);
   const last = p.current >= p.total;
   const cut = t.topCut ? `Start the top ${t.topCut} playoff` : 'Start a playoff';
   const main = !last ? button('next', `Pair round ${p.current + 1}`, { look: 'primary', off: !p.canPair })
-    : t.topCut ? button('cut', cut, { look: 'primary', off: !p.canFinish }) + (p.canFinish ? button('finish', 'Finish without a playoff') : '')
-      : button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish });
+    : t.topCut ? button('cut', cut, { look: 'primary', off: !p.canFinish }) + (p.canFinish && ends ? button('finish', 'Finish without a playoff') : '')
+      : ends ? button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish }) : p.canFinish ? over : '';
   return `<div class="tn-actions">${main}
     ${fresh ? button('undo', p.current === 1 ? 'Back to setup' : 'Undo these pairings') : ''}
     ${more([
     button('late', 'Add a late player'),
     last && p.canFinish && p.current < MAX_ROUNDS && button('extra', 'Play another round'),
     p.canFinish && !(last && t.topCut) && button('cut', cut),
-    p.canFinish && !last && button('finish', 'Finish early'),
+    ends && p.canFinish && !last && button('finish', 'Finish early'),
   ])}${waiting}</div>`;
 }
 
@@ -400,6 +498,10 @@ function onSubmit(e) {
 }
 
 function onChange(e) {
+  if (e.target.dataset.deck) {
+    pickDeck(e.target).then(render, (error) => { render(); showToast(error.message, 'error'); });
+    return;
+  }
   const { field, id } = e.target.dataset;
   const t = data();
   if (!field || !t) return;
@@ -445,15 +547,42 @@ async function onClick(e) {
       case 'retry': openPage(); break;
       case 'list':
         await store.save();
-        past = await store.list();
-        screen = 'list';
+        await showList();
+        break;
+      case 'matches':
+        await loadMatches();
+        screen = 'matches';
+        setUrl(MATCHES);
         render();
+        break;
+      case 'forget': await forgetMatches(btn.dataset.key); render(); break;
+      case 'accept': case 'decline': {
+        const { tournament } = await store.answer(id, act === 'accept');
+        const { role, player } = asked.find((q) => q.id === id) ?? {};
+        asked = asked.filter((q) => q.id !== id);
+        if (tournament) {
+          await store.load(tournament);
+          show('open');
+        } else {
+          if (act === 'accept' && role === 'player') showToast(`Linked to ${player}. See My matches`);
+          if (screen === 'matches') await loadMatches();
+          render();
+        }
+        break;
+      }
+      case 'dismiss-lost': store.dismissLosses(); render(); break;
+      case 'people': await openPeople(); break;
+      case 'activity': await openActivity(); break;
+      case 'leave':
+        if (!(await confirmDialog({ title: `Stop helping with ${t.name || 'this tournament'}?`, message: "You can't open it any more after this, unless its owner invites you again.", confirmText: 'Stop helping' }))) return;
+        await store.leave();
+        await showList();
         break;
       case 'open': await store.load(id); show('open'); break;
       case 'new': await store.start(); show('open'); break;
       case 'delete': {
         const row = past.find((x) => x.id === id);
-        if (!(await confirmDialog({ title: `Delete ${row.name || 'this tournament'}?`, message: 'Its results and standings go with it.', confirmText: 'Delete', danger: true }))) return;
+        if (!(await confirmDialog({ title: `Delete ${row.name || 'this tournament'}?`, message: 'Its results and standings go with it. Players who linked their account keep their own matches.', confirmText: 'Delete', danger: true }))) return;
         await store.remove(id);
         past = past.filter((x) => x.id !== id);
         render();
@@ -501,12 +630,17 @@ async function onClick(e) {
       default:
     }
   } catch (error) {
-    showToast(error.message, 'error');
+    if (['accept', 'decline'].includes(act) && error.status) {
+      asked = asked.filter((q) => q.id !== id); // taken back, or somebody else has that name now
+      render();
+    }
+    showToast(error instanceof TypeError || error.name === 'TimeoutError' ? 'No connection. Try again in a moment' : error.message, 'error');
   }
 }
 
 function show(next) {
   screen = next;
+  setUrl('/tournament');
   tab = data()?.phase === 'done' && !data().playoff ? 'standings' : 'round';
   shownRound = null;
   lastLeft = null;

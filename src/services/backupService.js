@@ -14,6 +14,8 @@ import { snapshotFeeds, reinstateFeeds } from './phaseFeedService.js';
 import { snapshotPlayTokens, reinstatePlayTokens } from './phasePlayService.js';
 import { simsForBackup, restoreSims } from './simService.js';
 import { tournamentsForBackup, restoreTournaments } from './tournamentService.js';
+import crypto from 'crypto';
+import { MAX_DECKS, MAX_LIST_LINES, cleanDeckSettings } from '../utils/limits.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -38,7 +40,8 @@ let backupConfig = {
   enabled: false,
   frequency: 'daily', // daily, 6hours, 12hours, weekly
   retainCount: 10, // Keep last N backups
-  lastRun: null
+  lastRun: null,
+  lastError: null // shown to admins in Settings
 };
 
 /**
@@ -62,8 +65,10 @@ export function createBackup(userId = null) {
   const userIdFilter = userId ? `WHERE user_id = ${userId}` : '';
 
   // Backup users
+  // Your own export has no use for password and key hashes (restoring it ignores them), and it's a
+  // file people pass around
   backup.data.users = db.prepare(`
-    SELECT id, username, email, password_hash, is_admin, theme, created_at, updated_at
+    SELECT id, username, email, ${userId ? '' : 'password_hash, '}is_admin, theme, created_at, updated_at
     FROM users
     ${userFilter}
   `).all();
@@ -78,7 +83,7 @@ export function createBackup(userId = null) {
   const userIdsStr = userIds.join(',');
 
   // Backup API keys
-  backup.data.api_keys = db.prepare(`
+  backup.data.api_keys = userId ? [] : db.prepare(`
     SELECT id, user_id, key_hash, name, scope, last_used, created_at
     FROM api_keys
     WHERE user_id IN (${userIdsStr})
@@ -236,7 +241,7 @@ export function restoreBackup(backupData, options = {}) {
 
   // Validate backup format
   if (!backupData.version || !backupData.data) {
-    throw new Error('Invalid backup format');
+    throw Object.assign(new Error('Invalid backup format'), { statusCode: 400 });
   }
 
   // If userId is specified, filter backup to only that user
@@ -248,8 +253,21 @@ export function restoreBackup(backupData, options = {}) {
     }
   }
 
+  if (!Array.isArray(usersToRestore)) throw Object.assign(new Error('Invalid backup format'), { statusCode: 400 });
+  // One person's own export has no passwords in it. Overwriting everyone with it would lock the server.
+  if (!userId && overwrite && usersToRestore.some((u) => !u.password_hash)) {
+    throw Object.assign(new Error("This is one person's export, not a full backup, so it can't replace everything. Restore it while signed in as them, or without overwriting."), { statusCode: 400 });
+  }
+  if (userId) {
+    const { n } = db.prepare('SELECT COUNT(*) AS n FROM decks WHERE user_id = ?').get(userId);
+    if ((backupData.data.decks || []).length + (overwrite ? 0 : n) > MAX_DECKS) {
+      throw Object.assign(new Error(`You can have at most ${MAX_DECKS} decks`), { statusCode: 400 });
+    }
+  }
+
   // Start transaction
   const restore = db.transaction(() => {
+    const before = new Map(userId ? [] : db.prepare('SELECT id, username, password_hash, session_version FROM users').all().map((u) => [u.id, u]));
     const phaseFeeds = overwrite && !userId ? snapshotFeeds() : [];
     const phasePlay = overwrite && !userId ? snapshotPlayTokens() : [];
     // If overwrite is enabled, delete existing data
@@ -283,9 +301,10 @@ export function restoreBackup(backupData, options = {}) {
     // card, price watch and API key the user has that isn't in the backup. It would also
     // delete a different user whose username or email collides.
     const insertUser = db.prepare(`
-      INSERT INTO users (id, username, email, password_hash, is_admin, theme, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, username, email, password_hash, is_admin, theme, created_at, updated_at, session_version)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        session_version = excluded.session_version,
         username = excluded.username,
         email = excluded.email,
         password_hash = excluded.password_hash,
@@ -300,6 +319,15 @@ export function restoreBackup(backupData, options = {}) {
     // would let anyone promote themselves or change their credentials.
     for (const user of userId ? [] : usersToRestore) {
       try {
+        const was = before.get(user.id);
+        if (!user.password_hash) {
+          // From their own export: their data comes back below, and the account stays as it is
+          if (!was) throw new Error("this export has no password for them. Create the account first, then restore it signed in as them.");
+          continue;
+        }
+        // Ids are handed out again on a rebuilt server, so a session from before could belong to
+        // someone else. Only an account that is exactly as it was keeps its sessions.
+        const same = was && was.username === user.username && was.password_hash === user.password_hash;
         insertUser.run(
           user.id,
           user.username,
@@ -308,7 +336,8 @@ export function restoreBackup(backupData, options = {}) {
           user.is_admin || 0,
           user.theme ?? null,
           user.created_at,
-          user.updated_at
+          user.updated_at,
+          same ? was.session_version : crypto.randomInt(1, 2 ** 31)
         );
         results.users++;
       } catch (e) {
@@ -455,24 +484,24 @@ export function restoreBackup(backupData, options = {}) {
       try {
         const values = [
           userId || watch.user_id,
-          watch.card_name,
-          watch.max_price ?? null,
-          watch.condition || 'nm',
-          watch.notes ?? null,
-          watch.is_active ?? 1,
+          String(watch.card_name).slice(0, 200),
+          Number(watch.max_price) || null,
+          String(watch.condition || 'nm').slice(0, 20),
+          watch.notes == null ? null : String(watch.notes).slice(0, 1000),
+          watch.is_active === 0 || watch.is_active === false ? 0 : 1,
           watch.expires_at ?? null,
           watch.last_checked ?? null,
-          watch.last_price ?? null,
+          Number(watch.last_price) || null,
           watch.last_notified ?? null,
           watch.created_at ?? null,
           getCardIdByName.get(watch.card_name)?.id ?? null,
           watch.scryfall_id ?? null,
-          watch.image_url ?? null,
+          /^https:\/\//.test(watch.image_url) ? String(watch.image_url).slice(0, 500) : null,
           watch.set_code ?? null,
           watch.set_name ?? null,
           ['price', 'pct', 'new_low'].includes(watch.rule_type) ? watch.rule_type : 'price',
-          watch.pct_change ?? null,
-          watch.window_days ?? null
+          Number(watch.pct_change) || null,
+          Number(watch.window_days) || null
         ];
         if (userId) insertScopedWatch.run(...values);
         else insertWatch.run(watch.id, ...values);
@@ -508,6 +537,15 @@ export function restoreBackup(backupData, options = {}) {
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
+    const cleanSettings = (raw) => {
+      try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? JSON.stringify(cleanDeckSettings(parsed)) : null;
+      } catch {
+        return null;
+      }
+    };
+
     // Backup deck id -> deck id in this database
     const deckIdMap = new Map();
 
@@ -519,7 +557,7 @@ export function restoreBackup(backupData, options = {}) {
             deck.name,
             deck.format,
             deck.description,
-            deck.settings ?? null,
+            cleanSettings(deck.settings),
             deck.created_at,
             deck.updated_at
           );
@@ -531,7 +569,7 @@ export function restoreBackup(backupData, options = {}) {
             deck.name,
             deck.format,
             deck.description,
-            deck.settings ?? null,
+            cleanSettings(deck.settings),
             deck.created_at,
             deck.updated_at
           );
@@ -562,8 +600,15 @@ export function restoreBackup(backupData, options = {}) {
     // Backups from before per-deck ownership don't say which deck holds which copies
     const legacyDeckCards = deckCards.length > 0 && deckCards.every((dc) => dc.owned_quantity === undefined);
 
+    const rowsIn = new Map();
     for (const deckCard of deckCards) {
       try {
+        const rows = (rowsIn.get(deckCard.deck_id) || 0) + 1;
+        rowsIn.set(deckCard.deck_id, rows);
+        if (rows > MAX_LIST_LINES) {
+          if (rows === MAX_LIST_LINES + 1) results.errors.push(`A deck keeps at most ${MAX_LIST_LINES} different cards; the rest were left out`);
+          continue;
+        }
         const printing = getPrintingId.get(deckCard.printing_uuid);
         if (printing) {
           insertDeckCard.run(
@@ -612,19 +657,38 @@ export function restoreBackup(backupData, options = {}) {
     };
     const skipChanges = new Set(restoredDeckIds.filter((id) => hasChanges.get(deckIdMap.get(id))));
     const skipVersions = new Set(restoredDeckIds.filter((id) => hasVersions.get(deckIdMap.get(id))));
-    // Versions point at history rows by id, and restored rows get new ids
-    const changeIdMap = new Map();
+    // Versions point at history rows by id, and restored rows get new ids: deck -> [[old, highest new so far]]
+    const changeIds = new Map();
     for (const change of backupData.data.deck_changes || []) {
       if (!deckIdMap.has(change.deck_id) || skipChanges.has(change.deck_id)) continue;
       if (!['add', 'remove'].includes(change.action) || !change.card_name) continue;
       try {
         const info = insertChange.run(deckIdMap.get(change.deck_id), change.action, String(change.card_name), Number(change.quantity) || 1, change.board_type || 'mainboard', change.created_at ?? null);
-        if (change.id != null) changeIdMap.set(`${change.deck_id}:${change.id}`, Number(info.lastInsertRowid));
+        if (change.id != null) {
+          if (!changeIds.has(change.deck_id)) changeIds.set(change.deck_id, []);
+          changeIds.get(change.deck_id).push([Number(change.id), Number(info.lastInsertRowid)]);
+        }
         results.deck_changes++;
       } catch (e) {
         results.errors.push(`Deck change: ${e.message}`);
       }
     }
+    for (const list of changeIds.values()) {
+      list.sort((a, b) => a[0] - b[0]);
+      for (let i = 1; i < list.length; i++) list[i][1] = Math.max(list[i][1], list[i - 1][1]);
+    }
+    /** The newest restored row at or before an old id, or 0. */
+    const lastChangeBefore = (deckId, oldId) => {
+      const list = changeIds.get(deckId) || [];
+      let lo = 0;
+      let hi = list.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (list[mid][0] <= oldId) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo ? list[lo - 1][1] : 0;
+    };
     for (const version of backupData.data.deck_versions || []) {
       if (!deckIdMap.has(version.deck_id)) continue;
       if (skipVersions.has(version.deck_id)) {
@@ -637,14 +701,7 @@ export function restoreBackup(backupData, options = {}) {
         const cards = typeof version.cards === 'string' ? version.cards : JSON.stringify(version.cards || []);
         if (!Array.isArray(JSON.parse(cards))) throw new Error('cards must be a list');
         // The newest restored row at or before the old marker; without one, fall back to the time
-        let lastChange = null;
-        if (version.last_change_id != null) {
-          lastChange = 0;
-          for (const [key, newId] of changeIdMap) {
-            const [deckId, oldId] = key.split(':').map(Number);
-            if (deckId === version.deck_id && oldId <= version.last_change_id) lastChange = Math.max(lastChange, newId);
-          }
-        }
+        const lastChange = version.last_change_id != null ? lastChangeBefore(version.deck_id, version.last_change_id) : null;
         const kind = ['manual', 'auto', 'restore', 'package'].includes(version.kind) ? version.kind : 'manual';
         const info = insertVersion.run(deckIdMap.get(version.deck_id), String(version.name || 'Version').slice(0, 80), cards,
           jsonListOrNull(version.sideboard), jsonListOrNull(version.commanders), kind, Number(version.card_count) || 0, lastChange,
@@ -754,7 +811,8 @@ export function restoreBackup(backupData, options = {}) {
  * Export backup to a file
  */
 export function exportBackupToFile(backupData, filePath) {
-  fs.writeFileSync(filePath, JSON.stringify(backupData, null, 2), 'utf8');
+  // Password hashes and tokens are in here: for the server's own account only
+  fs.writeFileSync(filePath, JSON.stringify(backupData, null, 2), { encoding: 'utf8', mode: 0o600 });
 }
 
 /**
@@ -776,6 +834,7 @@ export function createScheduledBackup() {
 
   exportBackupToFile(backup, filepath);
   backupConfig.lastRun = new Date().toISOString();
+  backupConfig.lastError = null;
 
   console.log(`✓ Scheduled backup created: ${filename}`);
 
@@ -886,9 +945,10 @@ export function deleteBackupFile(filename) {
 export function configureScheduledBackups(config) {
   const { enabled, frequency, retainCount } = config;
 
-  if (enabled !== undefined) backupConfig.enabled = enabled;
-  if (frequency !== undefined) backupConfig.frequency = frequency;
-  if (retainCount !== undefined) backupConfig.retainCount = retainCount;
+  if (enabled !== undefined) backupConfig.enabled = enabled === true;
+  if (['6hours', '12hours', 'daily', 'weekly'].includes(frequency)) backupConfig.frequency = frequency;
+  const keep = Number(retainCount);
+  if (retainCount !== undefined && Number.isInteger(keep) && keep >= 1 && keep <= 1000) backupConfig.retainCount = keep;
 
   // Stop existing job if any
   if (scheduledBackupJob) {
@@ -923,6 +983,7 @@ export function configureScheduledBackups(config) {
         createScheduledBackup();
       } catch (error) {
         console.error('Scheduled backup failed:', error.message);
+        backupConfig.lastError = `${new Date().toISOString()}: ${error.message}`;
       }
     });
 

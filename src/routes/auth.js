@@ -1,6 +1,8 @@
 import express from 'express';
 import {
   changePassword,
+  endSession,
+  findLogin,
   refreshSession,
   registerUser,
   loginUser,
@@ -11,8 +13,9 @@ import {
   getUserById,
   setUserTheme,
 } from '../services/authService.js';
-import { authenticate } from '../middleware/auth.js';
-import { slidingLimit } from '../utils/slidingLimit.js';
+import { authenticate, sessionOnly } from '../middleware/auth.js';
+import { attemptLimit, slidingLimit } from '../utils/slidingLimit.js';
+import { clientKey } from '../utils/clientKey.js';
 import { isRegistrationEnabled } from '../services/settingsService.js';
 import db from '../db/connection.js';
 import { readFileSync } from 'fs';
@@ -21,27 +24,14 @@ const { version } = JSON.parse(readFileSync(new URL('../../package.json', import
 
 const router = express.Router();
 
-// Guessing passwords: the 10th wrong one for an account from an address starts a wait. Behind a reverse
-// proxy every address looks the same, which is why the account name is part of the key.
-const wrongPassword = slidingLimit({ max: 9, windowMs: 15 * 60 * 1000 });
-const blocked = new Map();
-const attemptKey = (req, name) => `${req.ip}|${String(name).trim().toLowerCase().slice(0, 100)}`;
+const MINUTES = 60 * 1000;
+// Ten wrong passwords for an account from one address start a 15 minute wait. Behind a reverse proxy
+// every visitor has the proxy's address unless TRUST_PROXY is set (see the README).
+const passwordAttempts = attemptLimit({ max: 10, windowMs: 15 * MINUTES, message: 'Too many wrong passwords. Try again in 15 minutes.' });
+const signUps = slidingLimit({ max: 20, windowMs: 60 * MINUTES });
 
-async function limitAttempts(key, check) {
-  if ((blocked.get(key) || 0) > Date.now()) {
-    throw Object.assign(new Error('Too many wrong passwords. Try again in 15 minutes.'), { statusCode: 429 });
-  }
-  blocked.delete(key);
-  try {
-    return await check();
-  } catch (error) {
-    if ([400, 401].includes(error.statusCode) && !wrongPassword(key)) {
-      if (blocked.size >= 5000) blocked.clear();
-      blocked.set(key, Date.now() + 15 * 60 * 1000);
-    }
-    throw error;
-  }
-}
+// By account, so a username and its email don't get ten tries each
+const attemptKey = (req, account, name) => `${clientKey(req)}|${account ? `#${account.id}` : String(name).trim().toLowerCase().slice(0, 100)}`;
 
 /**
  * GET /api/auth/config
@@ -60,6 +50,8 @@ router.post('/register', async (req, res, next) => {
     if (!isRegistrationEnabled()) {
       return res.status(403).json({ error: 'Registration is disabled on this server' });
     }
+
+    if (!signUps(clientKey(req))) return res.status(429).json({ error: 'Too many sign-ups from here. Try again in an hour.' });
 
     const { username, email, password } = req.body;
 
@@ -82,11 +74,11 @@ router.post('/login', async (req, res, next) => {
   try {
     const { username, password } = req.body;
 
-    if (!username || !password) {
+    if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
       return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    const result = await limitAttempts(attemptKey(req, username), () => loginUser(username, password));
+    const result = await passwordAttempts(attemptKey(req, findLogin(username), username), () => loginUser(username, password));
     res.json(result);
   } catch (error) {
     next(error);
@@ -114,6 +106,19 @@ router.post('/refresh', (req, res, next) => {
 });
 
 /**
+ * POST /api/auth/logout  { refreshToken }
+ * Sign this device out for good: its tokens stop working. Always answers the same.
+ */
+router.post('/logout', (req, res, next) => {
+  try {
+    if (typeof req.body.refreshToken === 'string') endSession(req.body.refreshToken);
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
  * GET /api/auth/me
  * Get current user info
  */
@@ -132,16 +137,17 @@ router.get('/me', authenticate, (req, res, next) => {
 });
 
 /**
- * PUT /api/auth/me/password  { currentPassword, newPassword }
+ * PUT /api/auth/me/password  { currentPassword, newPassword, revokeKeys? }
  * Change your own password. Signs out every other session and returns new tokens for this one.
+ * revokeKeys also removes your API keys and MCP token.
  */
-router.put('/me/password', authenticate, async (req, res, next) => {
+router.put('/me/password', authenticate, sessionOnly, async (req, res, next) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword, revokeKeys } = req.body;
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ error: 'Your current password and a new one are required' });
     }
-    res.json(await limitAttempts(attemptKey(req, req.user.username), () => changePassword(req.user.id, currentPassword, newPassword)));
+    res.json(await passwordAttempts(attemptKey(req, req.user), () => changePassword(req.user.id, currentPassword, newPassword, { revokeKeys: revokeKeys === true })));
   } catch (error) {
     next(error);
   }
@@ -216,7 +222,7 @@ router.get('/stats', authenticate, (req, res, next) => {
  * GET /api/auth/api-keys
  * Get user's API keys
  */
-router.get('/api-keys', authenticate, (req, res, next) => {
+router.get('/api-keys', authenticate, sessionOnly, (req, res, next) => {
   try {
     const keys = getUserApiKeys(req.user.id);
     res.json({ apiKeys: keys });
@@ -229,7 +235,7 @@ router.get('/api-keys', authenticate, (req, res, next) => {
  * POST /api/auth/api-keys
  * Generate new API key
  */
-router.post('/api-keys', authenticate, (req, res, next) => {
+router.post('/api-keys', authenticate, sessionOnly, (req, res, next) => {
   try {
     const { name, scope = 'full' } = req.body;
 
@@ -252,7 +258,7 @@ router.post('/api-keys', authenticate, (req, res, next) => {
  * PUT /api/auth/api-keys/:id  { name }
  * Rename an API key
  */
-router.put('/api-keys/:id', authenticate, (req, res, next) => {
+router.put('/api-keys/:id', authenticate, sessionOnly, (req, res, next) => {
   try {
     if (!renameApiKey(req.user.id, parseInt(req.params.id), req.body?.name)) {
       return res.status(404).json({ error: 'API key not found' });
@@ -267,7 +273,7 @@ router.put('/api-keys/:id', authenticate, (req, res, next) => {
  * DELETE /api/auth/api-keys/:id
  * Revoke API key
  */
-router.delete('/api-keys/:id', authenticate, (req, res, next) => {
+router.delete('/api-keys/:id', authenticate, sessionOnly, (req, res, next) => {
   try {
     const keyId = parseInt(req.params.id);
     const success = revokeApiKey(req.user.id, keyId);

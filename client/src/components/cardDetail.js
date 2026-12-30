@@ -6,6 +6,7 @@
  * opening (quantities, the selected printing, the active tab) re-renders only its own
  * section, so adding a copy doesn't reload the modal or lose your place.
  */
+import { esc } from '../utils/escape.js';
 import { openLendDialog } from './lendDialog.js';
 import api from '../services/api.js';
 import { manaPoolUrl } from '../utils/manaPool.js';
@@ -45,7 +46,6 @@ let decksCache = null;
 let lastBoard = 'mainboard';
 let printSort = 'date-desc';
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
 const small = (url) => (url ? url.replace('/normal/', '/small/') : '');
 const backOf = (url) => (url ? url.replace('/front/', '/back/') : '');

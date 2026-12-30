@@ -1,9 +1,9 @@
 /**
  * Format pickers, built from the shared registry so every <select> lists the same formats.
  */
+import { esc as escape } from './escape.js';
 import { groupedFormats } from '../../../shared/formats.js';
 
-const escape = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /**
  * <option>s grouped by format family.

@@ -1,3 +1,4 @@
+import { esc as escapeAttr } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showLoading, hideLoading, formatMana, debounce, showToast } from '../utils/ui.js';
 import { showCardDetail } from './cardDetail.js';
@@ -254,11 +255,11 @@ function renderSetList(sets) {
   setList.innerHTML = sets.map(set => {
     const isSelected = currentFilters.sets.includes(set.code);
     return `
-      <div class="set-item ${isSelected ? 'selected' : ''}" data-set-code="${set.code}">
+      <div class="set-item ${isSelected ? 'selected' : ''}" data-set-code="${escapeAttr(set.code)}">
         <div class="set-checkbox"></div>
         <div class="set-info">
-          <div class="set-name">${set.name}</div>
-          <div class="set-code">${set.code}</div>
+          <div class="set-name">${escapeAttr(set.name)}</div>
+          <div class="set-code">${escapeAttr(set.code)}</div>
         </div>
       </div>
     `;
@@ -358,10 +359,10 @@ function renderSubtypeList(subtypes) {
   subtypeList.innerHTML = subtypes.map(subtype => {
     const isSelected = currentFilters.subtypes.includes(subtype);
     return `
-      <div class="set-item ${isSelected ? 'selected' : ''}" data-subtype="${subtype}">
+      <div class="set-item ${isSelected ? 'selected' : ''}" data-subtype="${escapeAttr(subtype)}">
         <div class="set-checkbox"></div>
         <div class="set-info">
-          <div class="set-name">${subtype}</div>
+          <div class="set-name">${escapeAttr(subtype)}</div>
         </div>
       </div>
     `;
@@ -435,13 +436,10 @@ async function loadCards() {
     if (error.name === 'AbortError') return;
     grid.classList.remove('is-loading');
     console.error('Failed to load cards:', error);
-    grid.innerHTML = `<div class="grid-message"><i class="ph ph-warning-circle"></i><p>Couldn't load cards: ${error.message}</p></div>`;
+    grid.innerHTML = `<div class="grid-message"><i class="ph ph-warning-circle"></i><p>Couldn't load cards: ${escapeAttr(error.message)}</p></div>`;
   }
 }
 
-function escapeAttr(text) {
-  return String(text ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-}
 
 function renderCards(cards) {
   const cardsGrid = document.getElementById('cards-grid');
@@ -454,7 +452,7 @@ function renderCards(cards) {
   cardsGrid.innerHTML = cards.map(card => `
     <div class="card-item" data-card-id="${card.id}" draggable="true" title="${escapeAttr(card.name)}">
       ${card.image_url
-        ? `<img src="${card.image_url}" alt="${escapeAttr(card.name)}" class="card-image" width="488" height="680" loading="lazy" decoding="async">`
+        ? `<img src="${escapeAttr(card.image_url)}" alt="${escapeAttr(card.name)}" class="card-image" width="488" height="680" loading="lazy" decoding="async">`
         : `<div class="card-image card-image-missing">${escapeAttr(card.name)}</div>`}
       <button class="ownership-toggle-btn ${card.is_owned ? 'owned' : ''}" data-card-id="${card.id}" aria-label="Toggle in collection">
         <i class="${card.is_owned ? 'ph-fill ph-check-circle' : 'ph ph-circle'}"></i>
@@ -739,7 +737,7 @@ async function loadDecksForDrag() {
 
     deckZonesContainer.innerHTML = decks.map(deck => `
       <div class="deck-drag-container">
-        <div class="deck-drag-name">${deck.name}</div>
+        <div class="deck-drag-name">${escapeAttr(deck.name)}</div>
         <div class="deck-drag-zones-split">
           <div class="deck-drag-zone" data-deck-id="${deck.id}" data-is-sideboard="true">
             <div class="deck-drag-zone-label">Sideboard</div>

@@ -32,7 +32,7 @@ import java.io.File
 class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     val auth by lazy { AuthStore(this) }
     val api by lazy { Api(auth) }
-    val uploads by lazy { UploadQueue(File(filesDir, "pending-uploads.json"), api) }
+    val uploads by lazy { UploadQueue(File(filesDir, "pending-uploads.json"), { auth.owner }, api::uploadScans) }
 
     /** Lives as long as the app. The stores' state is only touched on the main thread. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -53,7 +53,7 @@ class DeckLotusApp : Application(), SingletonImageLoader.Factory {
     }
     /** The life counter's game and logged games waiting to be sent. */
     val table by lazy {
-        TableStore(File(filesDir, "table.json"), GameLogQueue(File(filesDir, "pending-games.json")) { id, g -> api.logGame(id, g).id }, api, auth, changes, appScope)
+        TableStore(filesDir, GameLogQueue(File(filesDir, "pending-games.json")) { id, g -> api.logGame(id, g).id }, api, auth, changes, appScope)
     }
     val shopping by lazy { ShoppingStore(api, auth, getSharedPreferences("shopping", MODE_PRIVATE), changes, decks, cache, appScope) }
 

@@ -2,6 +2,7 @@
  * The "Prices" tab of the card detail modal: the selected printing's price history with finish
  * and store toggles, the key numbers, every printing side by side, and reprint risk.
  */
+import { esc } from '../utils/escape.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { lineChart, sparkline } from '../utils/charts.js';
 import { formatMoney, formatPct, formatDay } from '../utils/chartMath.js';
@@ -10,7 +11,6 @@ import '../styles/prices.css';
 
 const FINISH_LABELS = { normal: 'Normal', foil: 'Foil', etched: 'Etched' };
 const PROVIDER_COLORS = { tcgplayer: '--primary', cardkingdom: '--info', manapool: '--success' };
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let view = null; // { cardId, data, printingId, finish, providers:Set, chart, showAll, range }
 

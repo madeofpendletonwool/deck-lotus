@@ -34,9 +34,9 @@ router.get('/', authenticate, (req, res, next) => {
 
     const filters = {
       name,
-      colors: colors ? colors.split(',') : [],
+      colors: [...new Set(colors ? colors.split(',') : [])].slice(0, 10),
       type,
-      sets: sets ? sets.split(',') : [],
+      sets: [...new Set(sets ? sets.split(',') : [])].slice(0, 1000),
       finish: finish || 'all',
       sort: sort || 'name',
       availability: availability || 'all',

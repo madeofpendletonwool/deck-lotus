@@ -24,27 +24,19 @@ function authHeaders() {
   };
 }
 
-async function apiGet(path) {
-  const res = await fetch(`${BASE_URL}${path}`, { headers: authHeaders() });
+async function api(path, options = {}) {
+  const res = await fetch(`${BASE_URL}${path}`, { ...options, headers: authHeaders(), signal: AbortSignal.timeout(60_000) });
   if (!res.ok) {
+    // Their message is about the owner's account, so it goes to the log and not to whoever asked
     const text = await res.text().catch(() => '');
-    throw new Error(`Mana Pool API error ${res.status}: ${path}${text ? ` — ${text}` : ''}`);
+    console.error(`Mana Pool ${path} answered ${res.status}: ${text.slice(0, 500)}`);
+    throw Object.assign(new Error(`Mana Pool couldn't do that (it answered ${res.status}). Try again later.`), { statusCode: 502 });
   }
   return res.json();
 }
 
-async function apiPost(path, body) {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Mana Pool API error ${res.status}: ${path}${text ? ` — ${text}` : ''}`);
-  }
-  return res.json();
-}
+const apiGet = (path) => api(path);
+const apiPost = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
 
 // POST /card_info — body: { card_names: [...] }
 // Response: { cards: [{ name, from_price_cents, quantity_available, ... }], not_found: [...] }
@@ -58,10 +50,18 @@ export async function getCardInfoBulk(names) {
 // GET /prices/singles — no params, returns all in-stock singles
 // Response: { meta: { as_of }, data: [{ name, scryfall_id, price_cents, price_cents_nm, price_cents_lp_plus, ... }] }
 // All prices are in cents — divide by 100 for dollars.
+// It's every card they have, so a run of price checks shares one download.
+const PRICES_KEEP_MS = 10 * 60 * 1000;
+let singles = null; // { at, prices: Promise }
 async function getAllSinglePrices() {
   if (!isConfigured()) throw new Error('Mana Pool API token not configured (MANAPOOL_API_TOKEN missing)');
-  const res = await apiGet('/prices/singles');
-  return Array.isArray(res) ? res : (res.data ?? []);
+  if (!singles || Date.now() - singles.at > PRICES_KEEP_MS) {
+    const entry = { at: Date.now(), prices: apiGet('/prices/singles').then((res) => (Array.isArray(res) ? res : (res.data ?? []))) };
+    singles = entry;
+    entry.prices.catch(() => { if (singles === entry) singles = null; });
+    setTimeout(() => { if (singles === entry) singles = null; }, PRICES_KEEP_MS).unref();
+  }
+  return singles.prices;
 }
 
 // Returns the lowest available price (in dollars) for a card at a given condition.
@@ -78,10 +78,10 @@ export async function getLowestPrice(cardName, condition = 'nm', scryfallId = nu
   const useLp = normalised === 'lp' || normalised === 'mp' || normalised === 'hp' || normalised === 'dm';
   // 'any' / null → use price_cents (cheapest available across all conditions)
 
-  const singles = await getAllSinglePrices();
+  const listed = await getAllSinglePrices();
   // When a specific printing is selected, only check that exact printing by scryfall_id
   // to avoid picking up cheaper art cards or tokens with the same name.
-  const matches = singles.filter(s => {
+  const matches = listed.filter(s => {
     if (!s.name || s.name.toLowerCase() !== cardName.toLowerCase()) return false;
     if (scryfallId) return s.scryfall_id === scryfallId;
     return true;

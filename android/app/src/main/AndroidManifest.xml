@@ -12,6 +12,8 @@
     <application
         android:name=".DeckLotusApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="Deck Lotus"
         android:supportsRtl="true"

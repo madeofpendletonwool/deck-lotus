@@ -41,7 +41,8 @@ export function authenticate(req, res, next) {
         id: user.user_id,
         username: user.username,
         email: user.email,
-        is_admin: user.is_admin || false,
+        // Admin GETs include whole-server backups, which is more than "look at my decks"
+        is_admin: user.scope === 'read' ? false : !!user.is_admin,
         apiKeyScope: user.scope || 'full',
       };
       return next();
@@ -50,6 +51,17 @@ export function authenticate(req, res, next) {
 
   // No valid authentication found
   return res.status(401).json({ error: 'Authentication required' });
+}
+
+/**
+ * Signed-in sessions only: no API key, no MCP token. For managing credentials, so one that leaks
+ * can't be used to make another. Goes after authenticate.
+ */
+export function sessionOnly(req, res, next) {
+  if (req.user?.viaMcp || req.user?.apiKeyScope) {
+    return res.status(403).json({ error: 'This can only be done from the Deck Lotus app, signed in.' });
+  }
+  next();
 }
 
 /**
@@ -82,7 +94,8 @@ export function optionalAuthenticate(req, res, next) {
           id: user.user_id,
           username: user.username,
           email: user.email,
-          is_admin: user.is_admin || false,
+          is_admin: user.scope === 'read' ? false : !!user.is_admin,
+          apiKeyScope: user.scope || 'full',
         };
       }
     }

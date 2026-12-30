@@ -3,9 +3,9 @@
  * (shared/lifeCounter.js lifeLog(), or a logged game's life_log). Used on the counter's end screen
  * and a logged game's details.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import { lifeSeries } from '../../../shared/lifeCounter.js';
 
-const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
  * colors: a CSS color per player (same order as log.players). Options: highlight (player index

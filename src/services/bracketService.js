@@ -141,7 +141,7 @@ async function scryfallAll(query) {
     if (!response.ok) throw new Error(`Scryfall answered ${response.status} for ${query}`);
     const body = await response.json();
     for (const c of body.data || []) if (c.name) names.push(c.name);
-    url = body.has_more ? body.next_page : null;
+    url = body.has_more && String(body.next_page).startsWith('https://api.scryfall.com/') ? body.next_page : null;
   }
   return names;
 }

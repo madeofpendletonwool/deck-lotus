@@ -49,7 +49,7 @@ function guardedLookup(hostname, options, callback) {
     if (!privateTargetsAllowed()) {
       const blocked = addresses.find((a) => isPrivateAddress(a.address));
       if (blocked) {
-        return cb(Object.assign(new Error(`${hostname} resolves to a private address (${blocked.address}), which is blocked`), { code: 'EBLOCKED' }));
+        return cb(Object.assign(new Error(`${hostname} is a private address, which is blocked`), { code: 'EBLOCKED' }));
       }
     }
     if (opts.all) return cb(null, addresses);
@@ -62,8 +62,16 @@ function guardedLookup(hostname, options, callback) {
  * redirects (a 3xx is a failure: a redirect could point anywhere).
  */
 export function sendRequest({ url, headers = {}, body = '' }) {
-  return new Promise((resolve) => {
+  return new Promise((settle) => {
     let target;
+    let req = null;
+    // `timeout` below only notices silence; this ends an answer that dribbles in forever
+    const deadline = setTimeout(() => resolve({ status: null, error: 'Timed out after 15 s' }), 15_000);
+    const resolve = (result) => {
+      clearTimeout(deadline);
+      settle(result);
+      req?.destroy();
+    };
     try {
       target = new URL(url);
     } catch {
@@ -76,21 +84,30 @@ export function sendRequest({ url, headers = {}, body = '' }) {
     }
     const lib = target.protocol === 'https:' ? https : http;
     const payload = Buffer.from(body);
-    const req = lib.request(target, {
+    req = lib.request(target, {
       method: 'POST',
       headers: { 'User-Agent': USER_AGENT, 'Content-Length': payload.length, ...headers },
       lookup: guardedLookup,
       timeout: REQUEST_TIMEOUT_MS,
     }, (res) => {
       let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { if (text.length < 2048) text += chunk; });
-      res.on('end', () => {
+      const done = () => {
         const status = res.statusCode;
         const ok = status >= 200 && status < 300;
-        resolve({ status, body: text.slice(0, 2048), retryAfter: res.headers['retry-after'], error: ok ? null : `HTTP ${status}${text ? `: ${text.slice(0, 200)}` : ''}` });
+        // What a machine on the owner's network answers isn't for every user to read
+        const detail = text && !privateTargetsAllowed() ? `: ${text.slice(0, 200)}` : '';
+        resolve({ status, body: text.slice(0, 2048), retryAfter: res.headers['retry-after'], error: ok ? null : `HTTP ${status}${detail}` });
+      };
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        text += chunk;
+        if (text.length >= 2048) done();
       });
+      res.on('end', done);
+      res.on('error', done);
+      res.on('close', done);
     });
+    req.on('upgrade', (res) => resolve({ status: res.statusCode, error: `HTTP ${res.statusCode}` }));
     req.on('timeout', () => req.destroy(new Error('Timed out after 10 s')));
     req.on('error', (err) => resolve({ status: null, error: err.message }));
     req.end(payload);
@@ -274,7 +291,9 @@ function buildConfig(kind, input = {}, existing = {}) {
     const topic = String(input.topic ?? existing.topic ?? '').trim();
     if (!/^[-_A-Za-z0-9]{1,64}$/.test(topic)) throw badRequest('Topic must be 1-64 letters, numbers, - or _');
     const config = { server, topic };
-    const token = input.token === undefined || input.token === '' ? existing.token : String(input.token).trim();
+    // A saved token only goes to the server it was saved for
+    const kept = !existing.server || existing.server === server ? existing.token : undefined;
+    const token = input.token === undefined || input.token === '' ? kept : String(input.token).trim();
     if (token && input.clearToken !== true) config.token = token;
     return config;
   }
@@ -395,6 +414,7 @@ export function restoreChannels(rows, { restoredUserIds = [], scopedUserId = nul
     `INSERT INTO notification_channels (user_id, name, kind, config, secret, event_types, enabled, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))`
   );
+  const count = db.prepare('SELECT COUNT(*) AS n FROM notification_channels WHERE user_id = ?');
   let added = 0;
   for (const c of rows) {
     if (!scopedUserId && !restoredUserIds.includes(c.user_id)) continue;
@@ -402,7 +422,12 @@ export function restoreChannels(rows, { restoredUserIds = [], scopedUserId = nul
     try {
       if (!CHANNEL_KINDS.includes(c.kind)) throw new Error(`unknown kind ${c.kind}`);
       if (existing.get(userId, c.kind, c.config)) continue;
-      insert.run(userId, c.name || c.kind, c.kind, c.config || '{}', c.secret ?? null, c.event_types || '["*"]', c.enabled ? 1 : 0, c.created_at ?? null);
+      if (count.get(userId).n >= MAX_CHANNELS_PER_USER) throw new Error(`at most ${MAX_CHANNELS_PER_USER} channels`);
+      const config = JSON.stringify(buildConfig(c.kind, parseJson(c.config, {})));
+      if (existing.get(userId, c.kind, config)) continue;
+      const events = JSON.stringify(normalizeEventTypes(parseJson(c.event_types, ['*'])));
+      const secret = c.kind === 'webhook' ? (typeof c.secret === 'string' && c.secret ? c.secret.slice(0, 200) : newWebhookSecret()) : null;
+      insert.run(userId, String(c.name || c.kind).slice(0, 80), c.kind, config, secret, events, c.enabled ? 1 : 0, c.created_at ?? null);
       added++;
     } catch (e) {
       errors.push(`Notification channel ${c.name}: ${e.message}`);

@@ -1,12 +1,12 @@
 // Sealed product page (Collection → Sealed): your lots with value, cost and gain; browsing the
 // MTGJSON catalog; a product drawer with contents, decklists and booster EV; opening products
 // into your collection and decks; and the log of what you opened against what it was worth.
+import { esc } from '../utils/escape.js';
 import sealedApi from '../services/sealedApi.js';
 import { showToast, confirmDialog, debounce } from '../utils/ui.js';
 import { showCardDetail } from './cardDetail.js';
 import { PRODUCT_KINDS, categoryLabel, subtypeLabel, lotGain } from '../../../shared/sealed.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = (v) => (v == null ? '—' : `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const signed = (v) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`);
 const pct = (v) => (v == null ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(0)}%`);
@@ -17,7 +17,7 @@ const KIND_ICONS = {
   booster_box: 'ph-package', booster_pack: 'ph-cards', commander: 'ph-crown-simple', deck: 'ph-stack',
   secret_lair: 'ph-diamond', bundle: 'ph-gift', case: 'ph-archive-box', other: 'ph-cube',
 };
-const thumb = (p, size = '') => `<span class="sealed-thumb ${size}">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<i class="ph ${KIND_ICONS[p.kind] || 'ph-cube'}"></i></span>`;
+const thumb = (p, size = '') => `<span class="sealed-thumb ${size}">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy" data-on-error="remove">` : ''}<i class="ph ${KIND_ICONS[p.kind] || 'ph-cube'}"></i></span>`;
 
 const OWNED_SORTS = [
   ['value', 'Value'],

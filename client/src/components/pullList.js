@@ -5,11 +5,11 @@
  * Prints cleanly (see the print rules in main.css) and works at phone width.
  * Ticks are remembered per deck in this browser until you clear them.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { loadCopyFeatures } from '../utils/copyFeatures.js';
 import { CONDITION_LABELS, languageName } from '../../../shared/copies.js';
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KIND_ICON = { binder: 'ph-book-open', box: 'ph-archive-box', deck_box: 'ph-cube', other: 'ph-map-pin' };
 
 let deckId = null;

@@ -3,12 +3,12 @@
  * worth sorting" (copies in boxes worth more than your threshold, one click to move them to a
  * binder). Only reachable with storage locations turned on.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { LOCATION_KINDS } from '../../../shared/copies.js';
 import { loadCopyFeatures } from '../utils/copyFeatures.js';
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const req = (path, method = 'GET', body) => api.request(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 const KIND_ICON = { binder: 'ph-book-open', box: 'ph-archive-box', deck_box: 'ph-cube', other: 'ph-map-pin' };
@@ -139,7 +139,7 @@ async function onClick(e) {
 async function deleteLocation(loc) {
   const others = data.locations.filter((l) => l.id !== loc.id);
   const ok = await confirmDialog({
-    title: `Delete ${esc(loc.name)}?`,
+    title: `Delete ${loc.name}?`,
     message: `${loc.copies ? `Its ${loc.copies.toLocaleString()} ${loc.copies === 1 ? 'copy stays' : 'copies stay'} in your collection, marked as not put away.` : 'Nothing is stored there.'}${data.locations.some((l) => l.parent_id === loc.id) ? ' Locations inside it move to the top level.' : ''}`,
     confirmText: 'Delete',
     danger: true,

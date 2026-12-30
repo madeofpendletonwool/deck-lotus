@@ -102,8 +102,22 @@ class ApiClient {
     return data;
   }
 
+  /** Forget the session here. */
   logout() {
     this.setToken(null);
+  }
+
+  /** Sign out: the server stops accepting this session too, if it can be reached. */
+  async signOut() {
+    const { refreshToken } = this;
+    this.logout();
+    if (!refreshToken) return;
+    await fetch(`${this.baseURL}/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => {});
   }
 
   async getProfile() {
@@ -111,10 +125,10 @@ class ApiClient {
   }
 
   /** Other sessions are signed out; this one carries on with the new tokens. */
-  async changePassword(currentPassword, newPassword) {
+  async changePassword(currentPassword, newPassword, revokeKeys = false) {
     const tokens = await this.request('/auth/me/password', {
       method: 'PUT',
-      body: JSON.stringify({ currentPassword, newPassword }),
+      body: JSON.stringify({ currentPassword, newPassword, revokeKeys }),
     });
     this.setToken(tokens.accessToken, tokens.refreshToken);
   }

@@ -1,3 +1,4 @@
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showLoading, hideLoading, formatMana, showToast } from '../utils/ui.js';
 import { openExportModal } from './exportModal.js';
@@ -205,7 +206,6 @@ function renderSharedDeckCards() {
   sideboard.innerHTML = renderCardsList(sideboardCards);
 }
 
-const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** A cube reads best as columns by color, the way cube sites lay them out. */
 function renderCubeTable(cards) {
@@ -217,7 +217,7 @@ function renderCubeTable(cards) {
   return `<div class="cube-table" style="--cube-cols:${columns.length}">${columns.map((col) => `
     <section class="cube-column" data-cat="${col.id}">
       <header class="cube-column-head"><span>${col.label}</span><span class="cube-column-count">${sum(byCat.get(col.id))}</span></header>
-      ${byCat.get(col.id).map((c) => `<span class="cube-card is-static" data-cat="${col.id}" title="${esc([c.type_line, tagsOf(c).join(', ')].filter(Boolean).join('\n'))}">${(c.quantity ?? 1) > 1 ? `<span class="cube-card-qty">${c.quantity}×</span>` : ''}<span class="cube-card-name">${esc(c.name)}</span>${showPrices() ? `<span class="cube-card-price">${priceLabel(c)}</span>` : ''}</span>`).join('') || '<p class="cube-column-empty">—</p>'}
+      ${byCat.get(col.id).map((c) => `<span class="cube-card is-static" data-cat="${col.id}" title="${esc([c.type_line, tagsOf(c).join(', ')].filter(Boolean).join('\n'))}">${(c.quantity ?? 1) > 1 ? `<span class="cube-card-qty">${Number(c.quantity)}×</span>` : ''}<span class="cube-card-name">${esc(c.name)}</span>${showPrices() ? `<span class="cube-card-price">${priceLabel(c)}</span>` : ''}</span>`).join('') || '<p class="cube-column-empty">—</p>'}
     </section>`).join('')}</div>`;
 }
 
@@ -270,19 +270,19 @@ function renderCardsList(cards) {
 function renderCardItem(card) {
   return `
     <div class="deck-card-item" style="cursor: default;">
-      <img src="${card.image_url}"
+      <img src="${esc(card.image_url)}"
            class="deck-card-image"
-           alt="${card.name}"
-           onerror="this.style.display='none'">
+           alt="${esc(card.name)}"
+           data-on-error="hide">
       <div class="deck-card-info">
-        <div class="card-name">${card.name}</div>
-        <div class="card-type">${card.type_line || ''}</div>
+        <div class="card-name">${esc(card.name)}</div>
+        <div class="card-type">${esc(card.type_line || '')}</div>
         <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.25rem;">
           ${esc(card.set_code)} • ${esc(card.artist || 'Unknown')}${showPrices() ? ` • ${priceLabel(card)}` : ''}
         </div>
       </div>
       <div class="deck-card-controls">
-        <span class="quantity-display" style="font-weight: 600; font-size: 1.2rem;">${card.quantity}x</span>
+        <span class="quantity-display" style="font-weight: 600; font-size: 1.2rem;">${Number(card.quantity)}x</span>
       </div>
     </div>
   `;

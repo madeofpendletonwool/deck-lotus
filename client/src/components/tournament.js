@@ -3,6 +3,7 @@
  * Setup, then three tabs: this round's matches, standings, and who sits where. The rules are in
  * shared/tournament.js; saving is in services/tournamentStore.js.
  */
+import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
 import { confirmDialog, showToast } from '../utils/ui.js';
 import {
@@ -15,7 +16,6 @@ const POLL_MS = 10000;
 const WARN_MS = 5 * 60000;
 const TABS = [['round', 'Round', 'ph-sword'], ['standings', 'Standings', 'ph-ranking'], ['seating', 'Seating', 'ph-users-three']];
 
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 

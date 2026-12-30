@@ -9,7 +9,7 @@ WORKDIR /app/client
 COPY client/package*.json ./
 
 # Install ALL frontend dependencies (including dev, needed for build)
-RUN npm install
+RUN npm ci
 
 # Copy frontend source, and the format rules it shares with the server
 COPY client/ ./
@@ -30,7 +30,7 @@ RUN apk add --no-cache python3 make g++
 COPY package*.json ./
 
 # Install backend dependencies
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 
 # Stage 3: Final production image
 FROM node:26-alpine

@@ -6,7 +6,7 @@
  *
  *   1. createPlayLink: a signed address for one deck, good for an hour. Following it needs no sign-in.
  *   2. readLinkedDeck: Phase fetches the deck. With auto-logging on, it comes with a `resultsUrl`
- *      holding the user's write token and the saved version that matches the list sent.
+ *      holding a token for that deck and the saved version that matches the list sent.
  *   3. logPhaseResult: Phase posts a finished game there, now or after days offline. client_ref
  *      keeps a repeat from being logged twice.
  */
@@ -69,6 +69,9 @@ function playableDeck(deckId, userId) {
 // Signed with the write token, so resetting it also ends the links
 const sign = (token, body) => crypto.createHmac('sha256', token).update(`deck-link:${body}`).digest('base64url');
 
+// What a results address holds: good for logging games on this one deck, and nothing else
+const resultsToken = (token, deckId) => crypto.createHmac('sha256', token).update(`deck-results:${Number(deckId)}`).digest('base64url');
+
 /** { path, decklist }: where Phase fetches the deck, and the list for a client that can't. */
 export function createPlayLink(deckId, userId, now = Date.now()) {
   const deck = playableDeck(deckId, userId);
@@ -94,7 +97,7 @@ export function readLinkedDeck(link, now = Date.now()) {
   // the write lock; then the version is worked out when the result comes in.
   const versionId = isDatabaseLocked() ? null : currentVersionId(Number(deckId), row.user_id);
   // Relative to the deck's own address: behind a proxy, only the browser knows the public one
-  return { ...deck, resultsUrl: `/api/phase/results/${row.token}/${deckId}${versionId ? `?version=${versionId}` : ''}` };
+  return { ...deck, resultsUrl: `/api/phase/results/${resultsToken(row.token, deckId)}/${deckId}${versionId ? `?version=${versionId}` : ''}` };
 }
 
 /** Colors of an opponent's commanders, from our card data. */
@@ -105,8 +108,15 @@ function commanderColors(names) {
   )?.color_identity || '').join('');
 }
 
-/** The user a write token belongs to, or a 403. */
-export function phaseResultUser(token) {
+/**
+ * The user a results address belongs to, or a 403. Decks opened before 1.0 were given the write token
+ * itself; those still work until it's reset, for games on their way.
+ */
+export function phaseResultUser(token, deckId) {
+  const owner = db.get(`SELECT p.token, p.user_id FROM decks d JOIN phase_play p ON p.user_id = d.user_id WHERE d.id = ?`, [Number(deckId)]);
+  const given = Buffer.from(String(token));
+  const wanted = owner && Buffer.from(resultsToken(owner.token, deckId));
+  if (wanted && given.length === wanted.length && crypto.timingSafeEqual(given, wanted)) return owner.user_id;
   const row = db.get(`SELECT user_id FROM phase_play WHERE token = ?`, [String(token)]);
   if (!row) throw fail(403, "This results address isn't valid any more. Open the deck from Deck Lotus again.");
   return row.user_id;

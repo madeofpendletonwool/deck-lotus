@@ -193,7 +193,14 @@ export function releaseExcess(conn, userId, cardIds = null) {
 /** Run releaseExcess for every user with decks. For after a sync or restore. */
 export function releaseExcessForAll(conn) {
   let released = 0;
-  for (const { id } of conn.prepare(`SELECT DISTINCT user_id AS id FROM decks`).all()) released += releaseExcess(conn, id);
+  for (const { id } of conn.prepare(`SELECT DISTINCT user_id AS id FROM decks`).all()) {
+    try {
+      released += releaseExcess(conn, id);
+    } catch (error) {
+      // A card data sync ends here, and one user's data mustn't undo it for everyone
+      console.error(`Could not balance deck copies for user ${id}:`, error.message);
+    }
+  }
   return released;
 }
 

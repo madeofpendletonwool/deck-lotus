@@ -1,3 +1,5 @@
+import { esc } from './escape.js';
+
 export function showLoading() {
   document.getElementById('loading').classList.remove('hidden');
 }
@@ -18,12 +20,13 @@ export function showError(message, container = 'auth-error') {
   }
 }
 
+/** `content` is HTML: escape anything in it that people typed. */
 export function showModal(title, content) {
   const modal = document.getElementById('modal');
   const modalBody = document.getElementById('modal-body');
 
   modalBody.innerHTML = `
-    <h2>${title}</h2>
+    <h2>${esc(title)}</h2>
     <div>${content}</div>
   `;
 
@@ -89,6 +92,15 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// <img data-on-error="remove|hide|blank">: what to do with an image that doesn't load. Inline
+// onerror="" would need a weaker Content-Security-Policy.
+document.addEventListener('error', (e) => {
+  const action = e.target?.dataset?.onError;
+  if (action === 'remove') e.target.remove();
+  else if (action === 'hide') e.target.style.display = 'none';
+  else if (action === 'blank') e.target.style.visibility = 'hidden';
+}, true);
+
 export function debounce(func, wait) {
   let timeout;
   return function executedFunction(...args) {
@@ -136,7 +148,7 @@ export function formatMana(manaCost) {
 
   // Convert mana cost to mana font icons
   // {W} -> <i class="ms ms-w"></i>
-  return manaCost.replace(/\{([^}]+)\}/g, (match, symbol) => {
+  return esc(manaCost).replace(/\{([\w/∞½]+)\}/g, (match, symbol) => {
     const sym = symbol.toLowerCase()
       .replace('/', '')  // Handle split mana
       .replace('p', 'p'); // Phyrexian mana
@@ -160,7 +172,7 @@ export function formatDate(dateString) {
 export function formatOracleText(text) {
   if (!text) return '';
   // Replace both actual newlines and escaped \n with <br>
-  return text.replace(/\\n/g, '<br>').replace(/\n/g, '<br>');
+  return esc(text).replace(/\\n/g, '<br>').replace(/\n/g, '<br>');
 }
 
 /**
@@ -203,7 +215,7 @@ export function showToast(message, type = 'success', duration = 3000) {
 
 /**
  * Styled confirmation dialog — a drop-in replacement for native confirm().
- * Returns a Promise<boolean>.
+ * Returns a Promise<boolean>. Every part is plain text.
  */
 export function confirmDialog({
   title = 'Are you sure?',
@@ -220,11 +232,11 @@ export function confirmDialog({
     overlay.innerHTML = `
       <div class="modal-content modal-sm confirm-dialog ${danger ? 'confirm-danger' : ''}">
         <div class="confirm-icon"><i class="ph-fill ${iconName}"></i></div>
-        <h2>${title}</h2>
-        ${message ? `<p>${message}</p>` : ''}
+        <h2>${esc(title)}</h2>
+        ${message ? `<p>${esc(message)}</p>` : ''}
         <div class="modal-footer">
-          <button class="btn btn-ghost" data-act="cancel">${cancelText}</button>
-          <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-act="ok">${confirmText}</button>
+          <button class="btn btn-ghost" data-act="cancel">${esc(cancelText)}</button>
+          <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-act="ok">${esc(confirmText)}</button>
         </div>
       </div>`;
     document.body.appendChild(overlay);

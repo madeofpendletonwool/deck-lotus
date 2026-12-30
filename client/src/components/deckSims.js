@@ -6,6 +6,7 @@
  * Only there when the server has a runner (phaseSimEnabled). The numbers come from the server,
  * worked out by shared/simStats.js.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { intervalCell } from '../utils/winRateUi.js';
@@ -17,7 +18,6 @@ const ACTIVE = ['queued', 'running'];
 const ROUND_CHOICES = [10, 20, 40, 100];
 const STATE_LABEL = { queued: 'Waiting', running: 'Playing', done: 'Finished', failed: 'Failed', cancelled: 'Stopped' };
 
-const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (x) => (x == null ? '–' : `${Math.round(x * 100)}%`);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const points = (x) => `${Math.abs(Math.round(x * 100))} ${Math.abs(Math.round(x * 100)) === 1 ? 'point' : 'points'}`;

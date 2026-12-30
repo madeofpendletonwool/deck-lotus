@@ -26,6 +26,9 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 defaults:
   run:
     working-directory: android
@@ -43,7 +46,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       # No card index here: it's only needed to scan, and the app says so when it's missing
       - name: Unit tests and debug APK
@@ -73,7 +76,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       # The last release's index holds a fingerprint for every printing it knew, so only
       # cards released since then need their images downloaded. Without one (the first

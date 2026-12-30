@@ -7,6 +7,7 @@
  * The counting happens on the server (shared/collection.js). A DeckCollection renders into one
  * container; the deck builder gives it a binder and an add button, the shared deck page doesn't.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import { formatMana, showToast, copyText } from '../utils/ui.js';
 
 const STATUS = {
@@ -23,9 +24,6 @@ const TYPE_LABELS = {
 };
 const PAGE_SIZE = 60;
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 const money = (n) => `$${(Number(n) || 0).toFixed(2)}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const smallImage = (url) => (url ? url.replace('/normal/', '/small/') : '');

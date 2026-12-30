@@ -6,9 +6,12 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Authenticator
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -18,11 +21,8 @@ import okhttp3.Response
 import okhttp3.Route
 import java.io.IOException
 import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 
 // ---- Wire models (the server speaks snake_case) ----
 
@@ -429,27 +429,21 @@ class Api(private val auth: AuthStore) {
         .build()
 
     /**
-     * For servers with a self-signed certificate (opt-in on the login screen):
-     * accepts any certificate and any host name, the only way such a server
-     * can be reached without installing the certificate on the phone.
+     * For servers with a self-signed certificate (opt-in on the login screen): accepts the
+     * certificate seen on the first connection, and no other after that.
      */
-    private val trustAnyClient: OkHttpClient by lazy {
-        val trustAll = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-        val sslContext = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustAll), SecureRandom()) }
+    private val pinnedClient: OkHttpClient by lazy {
+        val trust = PinnedTrust(pin = { auth.pin }, remember = { auth.pin = it })
+        val sslContext = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), SecureRandom()) }
         baseClient.newBuilder()
-            .sslSocketFactory(sslContext.socketFactory, trustAll)
-            // Self-signed certificates rarely carry a name matching the address you type.
-            .hostnameVerifier(HostnameVerifier { _, _ -> true })
+            .sslSocketFactory(sslContext.socketFactory, trust)
+            .hostnameVerifier(trust)
             .build()
     }
 
     /** The client matching the current certificate setting. */
     private val client: OkHttpClient
-        get() = if (auth.allowSelfSigned) trustAnyClient else baseClient
+        get() = if (auth.allowSelfSigned) pinnedClient else baseClient
 
     private object NoAuth
 
@@ -472,12 +466,19 @@ class Api(private val auth: AuthStore) {
                             .post(json.encodeToString(RefreshRequest(account.refreshToken)).toRequestBody(jsonType))
                             .build(),
                     ).execute()
-                    r.use { if (it.isSuccessful) json.decodeFromString<Tokens>(it.body!!.string()) else null }
+                    r.use {
+                        // Only the server saying no ends the session. A 502 from a proxy or a hotel's
+                        // sign-in page says nothing about it.
+                        if (it.code == 400 || it.code == 401) { signOut(); return null }
+                        if (!it.isSuccessful) return null
+                        json.decodeFromString<Tokens>(it.body!!.string())
+                    }
                 } catch (_: IOException) {
                     // Offline: don't sign out over a network blip.
                     return null
+                } catch (_: SerializationException) {
+                    return null
                 }
-                if (refreshed == null) { signOut(); return null }
                 auth.updateTokens(refreshed.accessToken, refreshed.refreshToken)
                 return response.request.newBuilder().header("Authorization", "Bearer ${refreshed.accessToken}").build()
             }
@@ -500,7 +501,12 @@ class Api(private val auth: AuthStore) {
                 val msg = runCatching { json.decodeFromString<ErrorBody>(body).error }.getOrNull()
                 throw ApiException(r.code, msg ?: "Server returned ${r.code}")
             }
-            json.decodeFromString<T>(body)
+            try {
+                json.decodeFromString<T>(body)
+            } catch (_: SerializationException) {
+                // A web page, most likely: a Wi-Fi sign-in page, or another site at that address
+                throw ApiException(r.code, "That didn't come from a Deck Lotus server. Check your connection.")
+            }
         }
     }
 
@@ -517,7 +523,7 @@ class Api(private val auth: AuthStore) {
     suspend fun login(serverUrl: String, username: String, password: String, allowSelfSigned: Boolean = false): Account {
         val base = normalizeServer(serverUrl) ?: throw ApiException(0, "That doesn't look like a server address")
         // Set before the first request so a self-signed server can be reached at all.
-        auth.allowSelfSigned = allowSelfSigned
+        auth.trustFor(base, allowSelfSigned)
         val res: LoginResponse = call(
             Request.Builder().url(url(base, "/api/auth/login"))
                 .tag(NoAuth::class.java, NoAuth)
@@ -527,7 +533,21 @@ class Api(private val auth: AuthStore) {
         return Account(base, res.user.username, res.accessToken, res.refreshToken, allowSelfSigned).also(auth::save)
     }
 
-    fun logout() = auth.clear()
+    /** Signs out here at once, and tells the server to stop accepting this session if it can be reached. */
+    fun logout() {
+        val account = auth.account
+        val client = client
+        auth.clear()
+        if (account == null) return
+        val request = Request.Builder().url(url(account.serverUrl, "/api/auth/logout"))
+            .tag(NoAuth::class.java, NoAuth)
+            .post(json.encodeToString(RefreshRequest(account.refreshToken)).toRequestBody(jsonType))
+            .build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = Unit
+            override fun onResponse(call: Call, response: Response) = response.close()
+        })
+    }
 
     suspend fun inventory(q: InventoryQuery, page: Int, limit: Int = 60): InventoryPage {
         val u = url(server(), "/api/inventory").toHttpUrlOrNull()!!.newBuilder()

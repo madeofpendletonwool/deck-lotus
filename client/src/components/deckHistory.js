@@ -5,6 +5,7 @@
  * The diff follows the cube "Changes & versions" layout: tiles up top, then adds and cuts grouped
  * by card type, then what the change does to the curve, colors, price and mana base.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog, formatMana, popover } from '../utils/ui.js';
 import { groupSessions, diffLists } from '../utils/deckDiff.js';
@@ -18,9 +19,6 @@ const TYPE_LABELS = {
 const KIND_LABELS = { auto: 'Auto, from a game', restore: 'Before a restore', package: 'Before a mana base package' };
 const SESSIONS_SHOWN = 15;
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 const money = (n) => `$${(Number(n) || 0).toFixed(2)}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const smallImage = (url) => (url ? url.replace('/normal/', '/small/') : '');
@@ -337,7 +335,7 @@ export class DeckHistory {
     } else if (t.dataset.histRestore) {
       const v = this.versions.find((x) => String(x.id) === t.dataset.histRestore);
       const ok = await confirmDialog({
-        title: `Restore “${escapeHtml(v?.name)}”?`,
+        title: `Restore “${v?.name ?? ''}”?`,
         message: `The main deck${v?.sideboard_known ? ', sideboard and commanders' : ''} will match this version. Your current list is saved as a version first, and every add and cut goes in the history, so you can undo it.`,
         confirmText: 'Restore',
         icon: 'ph-clock-counter-clockwise',
@@ -374,7 +372,7 @@ export class DeckHistory {
       });
     } else if (t.dataset.histDelete) {
       const v = this.versions.find((x) => String(x.id) === t.dataset.histDelete);
-      const ok = await confirmDialog({ title: `Delete “${escapeHtml(v.name)}”?`, message: 'Games logged against it keep their results, without a version.', confirmText: 'Delete', danger: true });
+      const ok = await confirmDialog({ title: `Delete “${v.name}”?`, message: 'Games logged against it keep their results, without a version.', confirmText: 'Delete', danger: true });
       if (!ok) return;
       try {
         await api.deleteDeckVersion(deckId, v.id);

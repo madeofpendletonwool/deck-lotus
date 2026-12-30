@@ -8,12 +8,12 @@
  * in shared/brackets.js) and stored, so it's only redone when the list or the data behind it
  * changes.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, debounce } from '../utils/ui.js';
 import { BRACKETS, bracketLabel, bracketName, hasBrackets } from '../../../shared/brackets.js';
 import '../styles/brackets.css';
 
-const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const SOURCE_LABEL = {
   mtgjson: 'MTGJSON card data',

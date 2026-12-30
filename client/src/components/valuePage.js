@@ -7,6 +7,7 @@
  *  - "Today's cards at past prices": the collection you have now, priced on each past day from
  *    price history. Available as far back as history goes, even before you started recording.
  */
+import { esc } from '../utils/escape.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { lineChart, sparkline, barChart } from '../utils/charts.js';
 import { formatMoney, formatPct, formatDay } from '../utils/chartMath.js';
@@ -16,7 +17,6 @@ import { loadCostReport } from './collectionValue.js';
 import { loadCopyFeatures, copyFeatures } from '../utils/copyFeatures.js';
 import '../styles/prices.css';
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const FORMATS = [['', 'Any format'], ['commander', 'Commander'], ['modern', 'Modern'], ['pioneer', 'Pioneer'], ['standard', 'Standard'], ['legacy', 'Legacy'], ['vintage', 'Vintage'], ['pauper', 'Pauper']];
 const COLOR_TOKENS = { White: '--warning', Blue: '--info', Black: '--text-muted', Red: '--danger', Green: '--success', Multicolor: '--brand-pink', Colorless: '--border-strong' };
 const RARITY_TOKENS = { mythic: '--danger', rare: '--warning', uncommon: '--info', common: '--text-muted' };

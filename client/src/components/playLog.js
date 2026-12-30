@@ -6,6 +6,7 @@
  * decks you've met before, and everything else waits under "More". Statistics come from
  * shared/playStats.js and carry Wilson intervals measured against par (25% in a four-player pod).
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog, formatMana } from '../utils/ui.js';
 import { deckPlayStats, GAME_TAGS, ordinal, parseTime, durationLabel } from '../../../shared/playStats.js';
@@ -21,9 +22,6 @@ const TAG_LABEL = Object.fromEntries(GAME_TAGS.map((t) => [t.id, t.label]));
 const RESULT_LABEL = { win: 'Win', loss: 'Loss', draw: 'Draw' };
 const GAMES_SHOWN = 25;
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 const pct = (x, digits = 0) => (x == null ? '–' : `${(x * 100).toFixed(digits)}%`);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const pips = (colors) => (colors ? formatMana(colors.split('').map((c) => `{${c}}`).join('')) : '');

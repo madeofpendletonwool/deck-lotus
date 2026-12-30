@@ -39,22 +39,28 @@ fun List<ScannedCard>.asRows(): List<ScannedCard> =
     groupBy { it.key }.values.map { copies -> copies.first().copy(count = copies.sumOf { it.count }) }
 
 /** Scans survive the app being killed; this is the only copy until inventory sync exists. */
-class SessionStore(private val file: File) {
+class SessionStore(private val root: File) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun load(): List<ScannedCard> = try {
-        if (file.exists()) json.decodeFromString<List<ScannedCard>>(file.readText()) else emptyList()
+    /** The scans [owner] hasn't added yet. */
+    fun load(owner: String?): List<ScannedCard> = try {
+        val file = accountFile(root, owner, NAME)
+        if (file?.exists() == true) json.decodeFromString<List<ScannedCard>>(file.readText()) else emptyList()
     } catch (_: Exception) {
         emptyList()
     }
 
-    fun save(cards: List<ScannedCard>) {
+    @Synchronized
+    fun save(owner: String?, cards: List<ScannedCard>) {
+        val file = accountFile(root, owner, NAME) ?: return
         val tmp = File(file.path + ".tmp")
         tmp.writeText(json.encodeToString(cards))
         tmp.renameTo(file)
     }
 
     companion object {
+        private const val NAME = "session.json"
+
         /** "4 Lightning Bolt (M10) 146" lines, foils marked *F*. Deck Lotus / Moxfield style. */
         fun exportText(cards: List<ScannedCard>): String =
             cards.groupBy { Triple(it.scryfallId, it.face, it.foil) }.values

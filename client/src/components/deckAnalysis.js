@@ -7,6 +7,7 @@
  * A DeckTools instance renders into one container and reads the deck through `getDeck`, so the
  * deck builder and the shared deck page can each have one.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import { formatMana, popover, showToast } from '../utils/ui.js';
 import {
   analyzeManaBase,
@@ -27,9 +28,6 @@ import { compileQuery } from '../utils/cardQuery.js';
 const TRIALS = 20000;
 const MAX_TURNS = 10;
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 function readJson(key, fallback) {
   try {

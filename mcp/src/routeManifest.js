@@ -165,7 +165,7 @@ export const ROUTES = [
   ['PUT /api/price-monitoring/:id', F, 'Change a watch.'],
   ['DELETE /api/price-monitoring/:id', F, 'Delete a watch.'],
   ['GET /api/price-monitoring/:id/history', R, 'Price checks recorded for a watch.'],
-  ['POST /api/price-monitoring/check-now', X('Runs price checks for every user on the server.')],
+  ['POST /api/price-monitoring/check-now', X('Runs price checks for your own watches.')],
   ['GET /api/price-monitoring/schedule', R, 'The server\'s price check schedule.'],
   ['POST /api/price-monitoring/schedule', X('Changes the schedule for the whole server.')],
   ['GET /api/price-history/card/:cardId', R, 'Price history of a card.'],

@@ -1,32 +1,20 @@
-/**
- * Validate email format
- */
+/** Validate email format. The length check comes first: the pattern is slow on very long input. */
 export function isValidEmail(email) {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email);
+  return typeof email === 'string' && email.length <= 254 && /^[^\s@<>"'`\\]+@[^\s@<>"'`\\]+\.[^\s@<>"'`\\]+$/.test(email);
 }
 
-/**
- * Validate username format
- */
+/** 3-20 characters, alphanumeric and underscores only */
 export function isValidUsername(username) {
-  // 3-20 characters, alphanumeric and underscores only
-  const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
-  return usernameRegex.test(username);
+  return typeof username === 'string' && /^[a-zA-Z0-9_]{3,20}$/.test(username);
 }
 
-/**
- * Validate password strength
- */
-export function isValidPassword(password) {
-  // At least 8 characters
-  return password && password.length >= 8;
+/** Why a new password won't do, or null. bcrypt ignores everything after 72 bytes. */
+export function passwordProblem(password) {
+  if (typeof password !== 'string' || password.length < 8) return 'Password must be at least 8 characters long.';
+  if (Buffer.byteLength(password) > 72) return 'Password must be at most 72 characters long.';
+  return null;
 }
 
-/**
- * Sanitize input to prevent SQL injection (basic)
- */
 export function sanitizeInput(input) {
-  if (typeof input !== 'string') return input;
-  return input.trim();
+  return typeof input === 'string' ? input.trim() : input;
 }

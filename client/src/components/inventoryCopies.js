@@ -4,13 +4,13 @@
  * copy fields on the add forms, and the collection CSV export. Nothing here renders unless the
  * index came back with copySettings, which only happens when a copy feature is on.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
 import { CONDITIONS, CONDITION_LABELS, LANGUAGES, languageName } from '../../../shared/copies.js';
 import { costTotals } from '../utils/inventory.js';
 import { toCollectionCsv } from '../utils/collectionCsv.js';
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const req = (path, method = 'GET', body) => api.request(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 

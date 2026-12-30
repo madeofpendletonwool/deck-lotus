@@ -3,18 +3,21 @@ import { isValidTheme, resolveTheme } from '../../shared/themes.js';
 import crypto from 'crypto';
 import db from '../db/connection.js';
 import { generateTokens, verifyToken } from '../utils/jwt.js';
-import { isValidEmail, isValidUsername, isValidPassword, sanitizeInput } from '../utils/validators.js';
+import { isValidEmail, isValidUsername, passwordProblem, sanitizeInput } from '../utils/validators.js';
 import { isDatabaseLocked } from './syncService.js';
 
 const SALT_ROUNDS = 10;
+
+const SESSION_KEEP_MS = 400 * 24 * 60 * 60 * 1000;
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
 // Compared against when the username doesn't exist, so a login takes as long either way
 const NO_USER_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), SALT_ROUNDS);
 
-const tokensFor = (user) => generateTokens({
-  userId: user.id, username: user.username, isAdmin: !!user.is_admin, sessionVersion: user.session_version,
+// sid names one signed-in device, and stays the same as its tokens are renewed, so signing out ends it
+const tokensFor = (user, sid = crypto.randomUUID()) => generateTokens({
+  userId: user.id, username: user.username, isAdmin: !!user.is_admin, sessionVersion: user.session_version, sid,
 });
 
 /**
@@ -25,8 +28,18 @@ const tokensFor = (user) => generateTokens({
 function userForToken(token, type) {
   const decoded = verifyToken(token);
   if (!decoded || (decoded.type && decoded.type !== type)) return null;
+  if (decoded.sid && db.get('SELECT 1 FROM revoked_sessions WHERE sid = ?', [decoded.sid])) return null;
   const user = db.get('SELECT id, username, is_admin, session_version FROM users WHERE id = ?', [decoded.userId]);
-  return user && user.session_version === (decoded.sessionVersion || 0) ? user : null;
+  return user && user.session_version === (decoded.sessionVersion || 0) ? { ...user, sid: decoded.sid } : null;
+}
+
+/** Sign out the device a refresh (or access) token belongs to. Its tokens stop working at once. */
+export function endSession(token) {
+  const decoded = verifyToken(token);
+  if (!decoded?.sid) return;
+  db.run(`DELETE FROM revoked_sessions WHERE expires_at < ?`, [Date.now()]);
+  // Kept for longer than any token we hand out lives
+  db.run(`INSERT OR IGNORE INTO revoked_sessions (sid, expires_at) VALUES (?, ?)`, [decoded.sid, Date.now() + SESSION_KEEP_MS]);
 }
 
 /** For requests: { id, username, is_admin } or null. */
@@ -38,78 +51,82 @@ export function userForAccessToken(token) {
 /** Fresh tokens for a refresh token, or null. */
 export function refreshSession(token) {
   const user = userForToken(token, 'refresh');
-  return user && tokensFor(user);
+  return user && tokensFor(user, user.sid);
 }
 
 /**
  * Change your own password. Every other session is signed out; the tokens returned keep this one
- * going. API keys keep working, since they're managed separately.
+ * going. API keys and the MCP token keep working unless revokeKeys is set.
  */
-export async function changePassword(userId, currentPassword, newPassword) {
+export async function changePassword(userId, currentPassword, newPassword, { revokeKeys = false } = {}) {
   const user = db.get('SELECT id, password_hash FROM users WHERE id = ?', [userId]);
   if (!user) throw fail(404, 'User not found');
   if (!(await bcrypt.compare(String(currentPassword), user.password_hash))) throw fail(400, 'Your current password is wrong');
   await resetUserPassword(userId, newPassword);
+  if (revokeKeys) revokeAllKeys(userId);
   return tokensFor(db.get('SELECT id, username, is_admin, session_version FROM users WHERE id = ?', [userId]));
+}
+
+function assertPassword(password) {
+  const problem = passwordProblem(password);
+  if (problem) throw fail(400, problem);
+}
+
+/** Someone else already has this name or email. Case doesn't make them different: "Admin" is "admin". */
+function assertFree(username, email, exceptId = 0) {
+  const taken = db.get(
+    'SELECT id FROM users WHERE (username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) AND id != ?',
+    [username, email, exceptId]
+  );
+  if (taken) throw fail(409, 'Username or email already exists.');
+}
+
+function assertNames(username, email) {
+  if (!isValidUsername(username)) {
+    throw fail(400, 'Invalid username. Must be 3-20 characters, alphanumeric and underscores only.');
+  }
+  if (!isValidEmail(email)) throw fail(400, 'Invalid email format.');
+}
+
+async function createUser(username, email, password, isAdmin) {
+  username = sanitizeInput(username);
+  email = sanitizeInput(email);
+  assertNames(username, email);
+  assertPassword(password);
+  assertFree(username, email);
+  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+  assertFree(username, email); // again: another sign-up can finish while the password is hashed
+  const userId = db.run(
+    'INSERT INTO users (username, email, password_hash, is_admin) VALUES (?, ?, ?, ?)',
+    [username, email, passwordHash, isAdmin]
+  ).lastInsertRowid;
+  return { id: userId, username, email, is_admin: isAdmin };
 }
 
 /**
  * Register a new user
  */
 export async function registerUser(username, email, password) {
-  username = sanitizeInput(username);
-  email = sanitizeInput(email);
+  const user = await createUser(username, email, password, 0);
+  return { user, ...tokensFor({ ...user, session_version: 0 }) };
+}
 
-  // Validate inputs
-  if (!isValidUsername(username)) {
-    throw fail(400, 'Invalid username. Must be 3-20 characters, alphanumeric and underscores only.');
-  }
-  if (!isValidEmail(email)) {
-    throw fail(400, 'Invalid email format.');
-  }
-  if (!isValidPassword(password)) {
-    throw fail(400, 'Password must be at least 8 characters long.');
-  }
-
-  // Check if user already exists
-  const existingUser = db.get(
-    'SELECT id FROM users WHERE username = ? OR email = ?',
-    [username, email]
+/** The account a sign-in name means: { id, ... } or undefined. */
+export function findLogin(usernameOrEmail) {
+  if (typeof usernameOrEmail !== 'string') return undefined;
+  return db.get(
+    'SELECT id, username, email, password_hash, is_admin, session_version FROM users ' +
+      // Capitals don't matter, unless two older accounts differ only by them
+      'WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE ORDER BY username = ? DESC, email = ? DESC, id LIMIT 1',
+    Array(4).fill(usernameOrEmail)
   );
-
-  if (existingUser) {
-    throw fail(409, 'Username or email already exists.');
-  }
-
-  // Hash password
-  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-
-  // Insert user (is_admin defaults to 0)
-  const result = db.run(
-    'INSERT INTO users (username, email, password_hash, is_admin) VALUES (?, ?, ?, 0)',
-    [username, email, passwordHash]
-  );
-
-  const userId = result.lastInsertRowid;
-
-  // Generate tokens
-  const tokens = tokensFor({ id: userId, username, is_admin: 0, session_version: 0 });
-
-  return {
-    user: { id: userId, username, email, is_admin: 0 },
-    ...tokens,
-  };
 }
 
 /**
  * Login user
  */
 export async function loginUser(usernameOrEmail, password) {
-  const user = db.get(
-    'SELECT id, username, email, password_hash, is_admin, session_version FROM users WHERE username = ? OR email = ?',
-    [usernameOrEmail, usernameOrEmail]
-  );
-
+  const user = findLogin(usernameOrEmail);
   const matches = await bcrypt.compare(String(password), user?.password_hash || NO_USER_HASH);
   if (!user || !matches) throw fail(401, 'Invalid credentials.');
 
@@ -220,44 +237,17 @@ export function setUserTheme(userId, theme) {
   return true;
 }
 
+/** Revoke every API key and the MCP token. */
+export function revokeAllKeys(userId) {
+  db.run('DELETE FROM api_keys WHERE user_id = ?', [userId]);
+  db.run('DELETE FROM mcp_tokens WHERE user_id = ?', [userId]);
+}
+
 /**
  * Create admin user (used for initial setup)
  */
 export async function createAdminUser(username, email, password) {
-  username = sanitizeInput(username);
-  email = sanitizeInput(email);
-
-  // Validate inputs
-  if (!isValidUsername(username)) {
-    throw fail(400, 'Invalid username. Must be 3-20 characters, alphanumeric and underscores only.');
-  }
-  if (!isValidEmail(email)) {
-    throw fail(400, 'Invalid email format.');
-  }
-  if (!isValidPassword(password)) {
-    throw fail(400, 'Password must be at least 8 characters long.');
-  }
-
-  // Check if user already exists
-  const existingUser = db.get(
-    'SELECT id FROM users WHERE username = ? OR email = ?',
-    [username, email]
-  );
-
-  if (existingUser) {
-    throw fail(409, 'Username or email already exists.');
-  }
-
-  // Hash password
-  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-
-  // Insert admin user
-  const result = db.run(
-    'INSERT INTO users (username, email, password_hash, is_admin) VALUES (?, ?, ?, 1)',
-    [username, email, passwordHash]
-  );
-
-  return result.lastInsertRowid;
+  return (await createUser(username, email, password, 1)).id;
 }
 
 /**
@@ -273,29 +263,22 @@ export function getAllUsers() {
  * Update user (admin only)
  */
 export function updateUser(userId, updates) {
-  const allowedFields = ['username', 'email', 'is_admin'];
-  const fields = [];
-  const values = [];
-
-  for (const [key, value] of Object.entries(updates)) {
-    if (allowedFields.includes(key)) {
-      fields.push(`${key} = ?`);
-      values.push(value);
-    }
-  }
-
-  if (fields.length === 0) {
-    throw new Error('No valid fields to update');
-  }
-
-  values.push(userId);
-
-  const result = db.run(
-    `UPDATE users SET ${fields.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-    values
-  );
-
-  return result.changes > 0;
+  const user = db.get('SELECT id, username, email, is_admin FROM users WHERE id = ?', [userId]);
+  if (!user) return false;
+  const next = {
+    username: updates.username === undefined ? user.username : sanitizeInput(updates.username),
+    email: updates.email === undefined ? user.email : sanitizeInput(updates.email),
+    is_admin: updates.is_admin === undefined ? user.is_admin : updates.is_admin,
+  };
+  if (![0, 1, true, false].includes(next.is_admin)) throw fail(400, 'is_admin must be true or false');
+  // Only what changes is checked, so an account from before a rule existed can still be promoted
+  if (next.username !== user.username && !isValidUsername(next.username)) throw fail(400, 'Invalid username. Must be 3-20 characters, alphanumeric and underscores only.');
+  if (next.email !== user.email && !isValidEmail(next.email)) throw fail(400, 'Invalid email format.');
+  if (next.username !== user.username || next.email !== user.email) assertFree(next.username, next.email, userId);
+  return db.run(
+    `UPDATE users SET username = ?, email = ?, is_admin = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    [next.username, next.email, next.is_admin ? 1 : 0, userId]
+  ).changes > 0;
 }
 
 /**
@@ -310,9 +293,7 @@ export function deleteUser(userId) {
  * Set a user's password and sign out their sessions
  */
 export async function resetUserPassword(userId, newPassword) {
-  if (!isValidPassword(newPassword)) {
-    throw fail(400, 'Password must be at least 8 characters long.');
-  }
+  assertPassword(newPassword);
 
   const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
 

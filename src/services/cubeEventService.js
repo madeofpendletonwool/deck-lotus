@@ -417,6 +417,15 @@ function sniffImage(buf) {
   return null;
 }
 
+// Per user, across all their events
+const PHOTO_QUOTA = (Number(process.env.EVENT_PHOTO_QUOTA_MB) || 2048) * 1048576;
+function photoBytes(userId) {
+  const rows = db.all(
+    `SELECT ph.filename FROM cube_event_photos ph JOIN cube_events e ON e.id = ph.event_id JOIN decks d ON d.id = e.deck_id WHERE d.user_id = ?`, [userId]
+  );
+  return rows.reduce((sum, r) => sum + (fs.statSync(path.join(photoDir(), path.basename(r.filename)), { throwIfNoEntry: false })?.size || 0), 0);
+}
+
 export function addPhoto(deckId, userId, eventId, seatId, buffer) {
   ownedEvent(deckId, userId, eventId);
   if (!Buffer.isBuffer(buffer) || !buffer.length) throw bad('Send a JPEG, PNG or WebP image');
@@ -426,6 +435,7 @@ export function addPhoto(deckId, userId, eventId, seatId, buffer) {
   if (seatId != null) eventSeat(eventId, seatId);
   const { n } = db.get(`SELECT COUNT(*) as n FROM cube_event_photos WHERE event_id = ?`, [eventId]);
   if (n >= MAX_PHOTOS) throw bad(`An event keeps at most ${MAX_PHOTOS} photos`);
+  if (photoBytes(userId) + buffer.length > PHOTO_QUOTA) throw bad(`Your event photos have reached this server's limit (${Math.round(PHOTO_QUOTA / 1048576)} MB). Delete some first.`);
   const dir = photoDir();
   fs.mkdirSync(dir, { recursive: true });
   const filename = `${eventId}-${crypto.randomUUID()}.${PHOTO_TYPES[mime]}`;
@@ -486,14 +496,14 @@ export function prunePhotoFiles() {
 /** Events, seats and matches for a set of decks, as a backup carries them. */
 export function eventsForBackup(deckIds) {
   if (!deckIds.length) return { cube_events: [], cube_event_seats: [], cube_event_matches: [] };
-  const list = deckIds.map(() => '?').join(',');
-  const events = db.all(`SELECT * FROM cube_events WHERE deck_id IN (${list}) ORDER BY id`, deckIds);
+  // One JSON parameter, not one per id: SQLite allows 32,766 parameters
+  const inJson = 'IN (SELECT value FROM json_each(?))';
+  const events = db.all(`SELECT * FROM cube_events WHERE deck_id ${inJson} ORDER BY id`, [JSON.stringify(deckIds)]);
   const eventIds = events.map((e) => e.id);
-  const eList = eventIds.map(() => '?').join(',');
   return {
     cube_events: events,
-    cube_event_seats: eventIds.length ? db.all(`SELECT * FROM cube_event_seats WHERE event_id IN (${eList}) ORDER BY id`, eventIds) : [],
-    cube_event_matches: eventIds.length ? db.all(`SELECT * FROM cube_event_matches WHERE event_id IN (${eList}) ORDER BY id`, eventIds) : [],
+    cube_event_seats: eventIds.length ? db.all(`SELECT * FROM cube_event_seats WHERE event_id ${inJson} ORDER BY id`, [JSON.stringify(eventIds)]) : [],
+    cube_event_matches: eventIds.length ? db.all(`SELECT * FROM cube_event_matches WHERE event_id ${inJson} ORDER BY id`, [JSON.stringify(eventIds)]) : [],
   };
 }
 

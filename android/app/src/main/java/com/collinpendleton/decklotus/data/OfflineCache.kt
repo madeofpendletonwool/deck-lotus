@@ -81,6 +81,21 @@ class OfflineCache(private val root: File, private val auth: AuthStore) {
     }
 }
 
+/**
+ * [name] in the signed-in account's own folder under [root], or null when signed out. A copy from
+ * before accounts had folders moves to the first account that asks for it.
+ */
+fun accountFile(root: File, owner: String?, name: String): File? {
+    if (owner == null) return null
+    val file = File(File(root, "accounts/$owner"), name)
+    if (!file.exists()) {
+        file.parentFile?.mkdirs()
+        val old = File(root, name)
+        if (old.exists()) old.renameTo(file)
+    }
+    return file
+}
+
 /** A folder name for one server and account that doesn't put either in the file system. */
 fun cacheDirName(server: String, username: String): String =
     MessageDigest.getInstance("SHA-256").digest("$server|$username".toByteArray())

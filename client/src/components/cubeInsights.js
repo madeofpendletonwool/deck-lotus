@@ -5,6 +5,7 @@
  *
  * cubeTools owns the view switching; this module draws into #cube-view when Insights is open.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, formatMana, confirmDialog } from '../utils/ui.js';
 import { COLORS, COLOR_CATEGORIES, GUILDS, analyzeCube, colorCategoryOf, manaValue, cubeCards } from '../utils/cube.js';
@@ -68,9 +69,6 @@ function writePref(key, value) {
   }
 }
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 const qtySum = (cards) => cards.reduce((s, c) => s + (c.quantity ?? 1), 0);
 const pct = (x) => `${Math.round(x * 100)}%`;

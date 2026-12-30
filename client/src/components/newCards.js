@@ -6,6 +6,7 @@
  *
  * Also owns the nav badge (new fits since you last looked) and the watch's settings toggles.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { formatMana, showToast } from '../utils/ui.js';
 import { showCardDetail } from './cardDetail.js';
@@ -20,7 +21,6 @@ let seenBefore = null; // when you last looked, so newer cards get a dot
 let settings = null;
 let badgeTimer = null;
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${Number(n).toFixed(2)}`;
 const small = (url) => (url ? url.replace('/normal/', '/small/') : '');
 

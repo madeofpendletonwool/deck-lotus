@@ -1,5 +1,6 @@
 import { esc as escapeAttr } from '../utils/escape.js';
 import api from '../services/api.js';
+import * as wants from '../services/wantsStore.js';
 import { showLoading, hideLoading, formatMana, debounce, showToast } from '../utils/ui.js';
 import { showCardDetail } from './cardDetail.js';
 
@@ -428,7 +429,11 @@ async function loadCards() {
     // Remove undefined values
     Object.keys(filters).forEach(key => filters[key] === undefined && delete filters[key]);
 
-    const result = await api.browseCards(filters, { signal: controller.signal });
+    const [result] = await Promise.all([
+      api.browseCards(filters, { signal: controller.signal }),
+      wants.ensureLoaded().catch(() => {}),
+    ]);
+    if (controller.signal.aborted) return;
     renderCards(result.cards || []);
     updatePagination(result.page, result.totalPages, result.total);
     grid.classList.remove('is-loading');
@@ -456,6 +461,9 @@ function renderCards(cards) {
         : `<div class="card-image card-image-missing">${escapeAttr(card.name)}</div>`}
       <button class="ownership-toggle-btn ${card.is_owned ? 'owned' : ''}" data-card-id="${card.id}" aria-label="Toggle in collection">
         <i class="${card.is_owned ? 'ph-fill ph-check-circle' : 'ph ph-circle'}"></i>
+      </button>
+      <button class="want-btn ${wants.isWanted(card.id) ? 'wanted' : ''}" data-card-id="${card.id}" aria-label="Toggle want list" aria-pressed="${wants.isWanted(card.id)}">
+        <i class="${wants.isWanted(card.id) ? 'ph-fill ph-heart' : 'ph ph-heart'}"></i>
       </button>
       <button class="quick-add-btn" data-card-id="${card.id}" aria-label="Add to a deck"><i class="ph ph-plus"></i></button>
     </div>
@@ -495,6 +503,27 @@ function renderCards(cards) {
       e.stopPropagation();
       const cardId = btn.dataset.cardId;
       await toggleCardOwnership(cardId, btn);
+    });
+  });
+
+  // Want-list quick-add handlers
+  cardsGrid.querySelectorAll('.want-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const cardId = Number(btn.dataset.cardId);
+      try {
+        if (wants.cardState(cardId) === 'ordered') {
+          showToast('Already ordered: see Shopping → Ordered', 'info', 2500);
+          return;
+        }
+        const now = (await wants.toggle(cardId)) === 'wanted';
+        btn.classList.toggle('wanted', now);
+        btn.setAttribute('aria-pressed', String(now));
+        btn.innerHTML = `<i class="${now ? 'ph-fill ph-heart' : 'ph ph-heart'}"></i>`;
+        showToast(now ? 'Added to want list' : 'Removed from want list', 'success', 1500);
+      } catch (error) {
+        showToast(error.message, 'error');
+      }
     });
   });
 

@@ -175,6 +175,13 @@ export const ROUTES = [
   ['POST /api/price-history/signals', R, 'Buy signals for cards. { cardIds }'],
   ['GET /api/price-history/movers', R, 'Biggest price movers. ?window=7&by=cents|pct&format=&mine=1'],
 
+  // ── Want list (purchase pipeline) ──
+  ['GET /api/wants', R, 'Your want list. ?status=wanted|ordered|received'],
+  ['POST /api/wants', F, 'Want a card or sealed product. { card_id? | sealed_uuid?, printing_id?, quantity?, target_price?, source?, status? }'],
+  ['PATCH /api/wants/:id', F, 'Change a want\'s quantity, target price or notes.'],
+  ['POST /api/wants/:id/transition', F, 'Move a want through the pipeline. { status: ordered|received|failed|wanted, printing_id?, finish?, quantity? }'],
+  ['DELETE /api/wants/:id', F, 'Remove a want.'],
+
   // ── Shopping helpers ──
   ['GET /api/manapool/status', R, 'Whether the Mana Pool integration is set up.'],
   ['POST /api/manapool/optimize', F, 'Ask Mana Pool for the cheapest cart. { items: [{ name, quantity }] }'],

@@ -3,6 +3,7 @@ export const MAX_COPIES = 9999; // of one printing in one place; migration 050 e
 export const MAX_LIST_LINES = 10_000;
 export const MAX_LINE_LENGTH = 300; // the longest real card name is 141 characters
 export const MAX_DECKS = 5000; // per user
+export const MAX_WANTS = 5000; // per user
 
 const bad = (message) => Object.assign(new Error(message), { statusCode: 400 });
 

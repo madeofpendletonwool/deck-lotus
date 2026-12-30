@@ -280,6 +280,7 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **Filters** — price range, rarity, color, set search, and budget mode
 - **Session Tracking** — mark cards as "found" or "skip" during an LGS visit
 - **Export** — export the full shopping list as formatted text
+- **Want List** — tap the heart on any card, or Want on a sealed product, then track it from wanted to ordered to received; set a target price to get an alert, and received copies go into your collection
 
 ### Card Browsing & Inventory
 - **Advanced Card Browser** — filter by color, type, CMC range, set, subtype, and rarity

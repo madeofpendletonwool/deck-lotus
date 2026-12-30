@@ -39,9 +39,9 @@ export function putCardWants(conn, rows) {
   const join = conn.prepare(`UPDATE want_list SET quantity = MIN(9999, quantity + ?) WHERE id = ?`);
   const dropWatch = conn.prepare(`DELETE FROM price_watches WHERE id = ? AND user_id = ?`);
   const insert = conn.prepare(`
-    INSERT INTO want_list (id, user_id, kind, card_id, printing_id, status, quantity, target_price, source, notes,
+    INSERT INTO want_list (id, user_id, kind, card_id, printing_id, status, quantity, target_price, target_currency, source, notes,
                            ordered_at, received_at, watch_id, created_at, updated_at)
-    VALUES (?, ?, 'card', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, 'card', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const result = { restored: 0, lost: 0 };
   // Wants that keep their printing go first, so one that lost its own joins them, not the reverse
@@ -59,7 +59,7 @@ export function putCardWants(conn, rows) {
       join.run(row.quantity, existing.id);
       if (row.watch_id) dropWatch.run(row.watch_id, row.user_id);
     } else {
-      insert.run(row.id, row.user_id, cardId, p?.id ?? null, row.status, row.quantity, row.target_price, row.source, row.notes,
+      insert.run(row.id, row.user_id, cardId, p?.id ?? null, row.status, row.quantity, row.target_price, row.target_currency, row.source, row.notes,
         row.ordered_at, row.received_at, row.watch_id, row.created_at, row.updated_at);
     }
     result.restored++;

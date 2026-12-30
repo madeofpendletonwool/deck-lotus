@@ -5,6 +5,7 @@
  * browser, so a refresh in the middle of a shop keeps your place.
  */
 import { currencySymbol } from '../utils/priceSource.js';
+import { CURRENCY_SYMBOLS } from '../../../shared/currency.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import * as wants from '../services/wantsStore.js';
@@ -45,7 +46,7 @@ let receivingId = null; // ordered want currently expanded into the inline recei
 const cardPrintings = new Map(); // cardId -> printings, cached for the receive picker
 
 const money = (n) => `${currencySymbol()}${n.toFixed(2)}`;
-// Price history, price alerts, sealed product and Mana Pool only have dollars, whatever the price source
+// Sealed product and Mana Pool only have dollars, whatever the price source
 const dollars = (n) => `$${Number(n).toFixed(2)}`;
 const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 const small = (url) => (url ? url.replace('/normal/', '/small/') : '');
@@ -247,7 +248,7 @@ function signalBadge(item) {
   const s = item.signal;
   if (!s || s.kind === 'steady') return '';
   const icon = s.kind === 'rising' ? 'ph-trend-up' : 'ph-trend-down';
-  const detail = `Cheapest copy ${dollars(s.price / 100)}; 90-day range ${dollars(s.low / 100)} to ${dollars(s.high / 100)}`;
+  const detail = `Cheapest copy ${money(s.price / 100)}; 90-day range ${money(s.low / 100)} to ${money(s.high / 100)}`;
   return `<span class="buy-signal" data-kind="${s.kind}" title="${esc(detail)}"><i class="ph ${icon}"></i>${esc(s.label)}</span>`;
 }
 
@@ -342,7 +343,7 @@ function pipelineRowHtml(w, status) {
   const ownedNote = w.owned ? `<span class="shop-owned">have ${Number(w.owned)}</span>` : '';
   const thumb = `<button type="button" class="shop-thumb" data-action="detail" data-card="${w.card_id}" data-sealed="${esc(w.sealed_uuid || '')}" aria-label="Show ${esc(w.name)}">${dp.image_url ? `<img src="${esc(small(dp.image_url))}" alt="" loading="lazy">` : ''}</button>`;
   const nameLine = `<div class="shop-row-name"><span class="shop-name">${esc(w.name)}</span>${w.mana_cost ? `<span class="shop-cost">${formatMana(w.mana_cost)}</span>` : ''}</div>`;
-  const priceCell = `<div class="shop-row-price">${dp.price != null ? `<strong>${w.kind === 'sealed' ? dollars(dp.price) : money(dp.price)}</strong>` : '<span class="muted">—</span>'}${status === 'wanted' ? '' : (w.target_price != null ? `<small>target ${dollars(w.target_price)}</small>` : '')}</div>`;
+  const priceCell = `<div class="shop-row-price">${dp.price != null ? `<strong>${w.kind === 'sealed' ? dollars(dp.price) : money(dp.price)}</strong>` : '<span class="muted">—</span>'}${status === 'wanted' ? '' : (w.target_price != null ? `<small>target ${CURRENCY_SYMBOLS[w.target_currency]}${Number(w.target_price).toFixed(2)}</small>` : '')}</div>`;
 
   if (status === 'ordered' && receivingId === w.id) return receiveEditorHtml(w, thumb, nameLine);
 
@@ -357,7 +358,8 @@ function pipelineRowHtml(w, status) {
         <span class="shop-qty" title="Copies wanted">${Number(w.quantity)}</span>
         <button type="button" class="qty-btn" data-action="want-qty-inc" data-id="${w.id}" aria-label="More"><i class="ph ph-plus"></i></button>
       </div>`;
-    const target = `<input type="number" class="shop-target-input" data-id="${w.id}" min="0" step="0.01" value="${w.target_price != null ? Number(w.target_price) : ''}" placeholder="target $" aria-label="Target price for ${esc(w.name)}">`;
+    const symbol = w.target_currency ? CURRENCY_SYMBOLS[w.target_currency] : w.kind === 'sealed' ? '$' : currencySymbol();
+    const target = `<input type="number" class="shop-target-input" data-id="${w.id}" min="0" step="0.01" value="${w.target_price != null ? Number(w.target_price) : ''}" placeholder="target ${symbol}" aria-label="Target price for ${esc(w.name)}">${w.target_price != null ? `<span class="muted">${symbol}</span>` : ''}`;
     const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="order" data-id="${w.id}"><i class="ph ph-truck"></i> Order</button>
        <button type="button" class="btn btn-sm btn-ghost" data-action="unwant" data-id="${w.id}" aria-label="Remove from want list"><i class="ph ph-x"></i></button>`;
     return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${esc(w.sealed_uuid || '')}">${nameLine}${subLine}</div>${stepper}<div class="shop-row-price">${priceCell.replace(/^<div class="shop-row-price">|<\/div>$/g, '')}${target}</div><div class="shop-row-actions">${actions}</div></div>`;

@@ -5,13 +5,15 @@
 import { esc } from '../utils/escape.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { lineChart, sparkline } from '../utils/charts.js';
-import { inDollars } from '../utils/priceSource.js';
+import { currentSource } from '../utils/priceSource.js';
 import { formatMoney, formatPct, formatDay } from '../utils/chartMath.js';
-import { densify, priceStats, pickSeries, PROVIDER_LABELS, USD_PROVIDERS } from '../../../shared/priceHistory.js';
+import { densify, priceStats, pickSeries, PROVIDER_LABELS } from '../../../shared/priceHistory.js';
 import '../styles/prices.css';
 
 const FINISH_LABELS = { normal: 'Normal', foil: 'Foil', etched: 'Etched' };
-const PROVIDER_COLORS = { tcgplayer: '--primary', cardkingdom: '--info', manapool: '--success' };
+const PROVIDER_COLORS = { tcgplayer: '--primary', cardkingdom: '--info', manapool: '--success', cardmarket: '--primary' };
+// The price source's stores first, then the others in its currency (the server sends no others)
+const storeOrder = () => [...new Set([...currentSource().providers, ...Object.keys(PROVIDER_COLORS)])];
 
 let view = null; // { cardId, data, printingId, finish, providers:Set, chart, showAll, range }
 
@@ -35,18 +37,17 @@ function render(panel) {
   const { row, series } = seriesOf(data, view.printingId);
   const finishes = ['normal', 'foil', 'etched'].filter((f) => series.some((s) => s.finish === f));
   if (!finishes.includes(view.finish)) view.finish = finishes[0] || 'normal';
-  const providers = USD_PROVIDERS.filter((p) => series.some((s) => s.provider === p && s.finish === view.finish));
+  const providers = storeOrder().filter((p) => series.some((s) => s.provider === p && s.finish === view.finish));
   if (!view.providers || ![...view.providers].some((p) => providers.includes(p))) view.providers = new Set(providers.slice(0, 1));
 
-  const main = pickSeries(series.filter((s) => view.providers.has(s.provider)), view.finish);
+  const main = pickSeries(series.filter((s) => view.providers.has(s.provider)), view.finish, storeOrder());
   const daily = main ? densify(main.points, today - 364, today, main.lastDay) : [];
   const stats = main ? priceStats(daily, main.points) : null;
   const cover = data.coverage;
 
   panel.innerHTML = `
     <div class="cp">
-      ${!cover.days ? `<div class="cp-note"><i class="ph ph-info"></i> No price history has been recorded yet. An admin can backfill 90 days from Settings → Card data.</div>` : ''}
-      ${inDollars() ? '' : '<div class="cp-note"><i class="ph ph-info"></i> Price history covers the US stores, in dollars.</div>'}
+      ${!cover.days ? `<div class="cp-note"><i class="ph ph-info"></i> No price history ${currentSource().currency === 'EUR' ? 'from Cardmarket ' : ''}has been recorded yet. An admin can backfill 90 days from Settings → Card data.</div>` : ''}
       <div class="cp-tools">
         <div class="seg" role="group" aria-label="Finish">${finishes.map((f) => `<button type="button" class="seg-btn ${f === view.finish ? 'active' : ''}" data-cp-finish="${f}" aria-pressed="${f === view.finish}">${FINISH_LABELS[f]}</button>`).join('') || '<span class="muted cp-empty-seg">No prices</span>'}</div>
         <div class="cp-providers" role="group" aria-label="Stores">${providers.map((p) => `
@@ -69,7 +70,7 @@ function render(panel) {
     </div>`;
 
   const lines = series.filter((s) => s.finish === view.finish && view.providers.has(s.provider))
-    .sort((a, b) => USD_PROVIDERS.indexOf(a.provider) - USD_PROVIDERS.indexOf(b.provider))
+    .sort((a, b) => storeOrder().indexOf(a.provider) - storeOrder().indexOf(b.provider))
     .map((s) => ({
       name: PROVIDER_LABELS[s.provider],
       color: PROVIDER_COLORS[s.provider],
@@ -98,7 +99,7 @@ function compareRows(data, today) {
     const key = `${p.set_code}|${p.collector_number}`;
     if (seen.has(key) || !p.series.length) continue;
     seen.add(key);
-    const s = pickSeries(p.series, 'normal');
+    const s = pickSeries(p.series, 'normal', storeOrder());
     const daily = densify(s.points, today - 89, today, s.lastDay);
     const stats = priceStats(daily);
     if (stats.latest == null) continue;

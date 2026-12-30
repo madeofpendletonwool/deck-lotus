@@ -5,8 +5,8 @@
  * backfill (about 40 seconds of parsing 1.3 GB of JSON) never stalls the server. The data model
  * is described in shared/priceHistory.js; the writer is src/db/priceHistory.js.
  */
-import { withPriceSource } from '../utils/priceSource.js';
-import { DEFAULT_PRICE_SOURCE } from '../../shared/priceSources.js';
+import { currentPriceSource, withPriceSource } from '../utils/priceSource.js';
+import { DEFAULT_PRICE_SOURCE, PRICE_SOURCES, isValidPriceSource } from '../../shared/priceSources.js';
 import { fork } from 'child_process';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -21,7 +21,7 @@ import { sendPriceMoveAlert } from './notificationService.js';
 import { emit } from './eventBus.js';
 import { createSyncRun, applySyncMessage, finishSyncRun, syncPercent } from '../utils/syncProgress.js';
 import {
-  PROVIDER_NAMES, FINISH_NAMES, todayDay, densify, pickSeries, cheapestDaily, sumDaily, buySignal,
+  PROVIDER_CODES, PROVIDER_NAMES, FINISH_NAMES, todayDay, densify, pickSeries, cheapestDaily, sumDaily, buySignal,
   evaluateMoveRule, topMovers, reprintRisk, changeOver, dateFromDay,
 } from '../../shared/priceHistory.js';
 
@@ -141,11 +141,31 @@ export function setupPriceHistory() {
 // Status
 // ---------------------------------------------------------------------------------------------
 
-/** The days we have, from the capture log. */
+/** The days we have, from the capture log. Cardmarket's start later on servers from before it was recorded. */
 export function coverage() {
-  const db = getDb();
-  const row = db.prepare(`SELECT MIN(day) AS first, MAX(day) AS last, COUNT(*) AS days FROM price_history_days`).get();
+  const { currency } = currentPriceSource();
+  const from = currency === 'USD' ? 0 : firstEuroDay();
+  if (from == null) return { firstDay: null, lastDay: null, days: 0 };
+  const row = getDb().prepare(`SELECT MIN(day) AS first, MAX(day) AS last, COUNT(*) AS days FROM price_history_days WHERE day >= ?`).get(from);
   return { firstDay: row.first ?? null, lastDay: row.last ?? null, days: row.days || 0 };
+}
+
+let euroStart = null; // { key, day }; finding it reads every series, so once per capture
+
+function firstEuroDay() {
+  const db = getDb();
+  const key = db.prepare(`SELECT MAX(captured_at) || '/' || COUNT(*) AS k FROM price_history_days`).get().k;
+  if (euroStart?.key !== key) {
+    euroStart = { key, day: db.prepare(`SELECT MIN(first_day) AS d FROM price_series WHERE provider = ${PROVIDER_CODES.cardmarket}`).get().d };
+  }
+  return euroStart.day;
+}
+
+/** Somebody uses Cardmarket, but its history is short: this server took its 90 days before it was recorded. */
+function missingEuroHistory() {
+  if (!getDb().prepare(`SELECT 1 FROM users WHERE price_source = 'cardmarket' LIMIT 1`).get()) return false;
+  const first = firstEuroDay();
+  return first == null || first > todayDay() - 30;
 }
 
 /** Row count from ANALYZE's statistics when present, since COUNT(*) walks millions of rows. */
@@ -161,7 +181,7 @@ function approxRows(table) {
 }
 
 export function getHistoryStatus() {
-  const cover = coverage();
+  const cover = withPriceSource(DEFAULT_PRICE_SOURCE, coverage);
   const settings = historySettings();
   let sizeBytes = null;
   try {
@@ -180,6 +200,7 @@ export function getHistoryStatus() {
     sizeBytes,
     settings,
     // Offer the backfill until it has run once, as long as there's less than a month of history
+    offerEuroBackfill: missingEuroHistory(),
     offerBackfill: !settings.backfilledAt && !lastJobs.backfill?.status?.startsWith('succ') && cover.days < 30,
   };
 }
@@ -246,10 +267,11 @@ function attachDaily(holdings, from, to) {
   const series = seriesFor(holdings.map((h) => h.uuid));
   // Prefer series still being priced at the end of the window: a store that stopped listing a
   // printing would otherwise value it at nothing, where current prices fall back to another store
+  const { providers } = currentPriceSource();
   const picked = holdings.map((h) => {
     const all = series.get(h.uuid) || [];
     const alive = all.filter((s) => s.lastDay >= to - VALUE_GRACE_DAYS);
-    return pickSeries(alive.length ? alive : all, h.finish || 'normal');
+    return pickSeries(alive.length ? alive : all, h.finish || 'normal', providers);
   });
   const points = pointsFor(picked.filter(Boolean).map((s) => s.id), from);
   holdings.forEach((h, i) => {
@@ -264,7 +286,7 @@ function attachDaily(holdings, from, to) {
 const toLine = (values, from) => values.map((cents, i) => [from + i, cents]);
 
 // Printings that can be bought and played: no digital, gold or silver borders, or memorabilia
-const BUYABLE_SQL = `COALESCE(s.is_online_only, 0) = 0 AND COALESCE(p.border_color, '') NOT IN ('gold', 'silver') AND COALESCE(s.type, '') != 'memorabilia'`;
+export const BUYABLE_SQL = `COALESCE(s.is_online_only, 0) = 0 AND COALESCE(p.border_color, '') NOT IN ('gold', 'silver') AND COALESCE(s.type, '') != 'memorabilia'`;
 
 /** Per card, the cheapest buyable copy's price per day over [from, to]. Map card_id -> daily. */
 export function cheapestByCard(cardIds, from, to) {
@@ -288,7 +310,7 @@ export function cheapestByCard(cardIds, from, to) {
 // Card detail
 // ---------------------------------------------------------------------------------------------
 
-/** Every printing's series with points, the cheapest-copy line, and reprint risk. */
+/** Every printing's series in the price source's currency, the cheapest-copy line, and reprint risk. */
 export function getCardHistory(cardId) {
   const db = getDb();
   const card = db.prepare(`SELECT id, name, is_reserved FROM cards WHERE id = ?`).get(cardId);
@@ -299,7 +321,10 @@ export function getCardHistory(cardId) {
     FROM printings p LEFT JOIN sets s ON s.code = p.set_code
     WHERE p.card_id = ?
   `).all(cardId);
+  const { providers, currency } = currentPriceSource();
+  const sameCurrency = new Set(PRICE_SOURCES.filter((s) => s.currency === currency).flatMap((s) => s.providers));
   const series = seriesFor(printings.map((p) => p.uuid));
+  for (const [uuid, list] of series) series.set(uuid, list.filter((s) => sameCurrency.has(s.provider)));
   const allSeries = [...series.values()].flat();
   const points = pointsFor(allSeries.map((s) => s.id));
   const end = windowEnd();
@@ -319,13 +344,13 @@ export function getCardHistory(cardId) {
 
   const buyable = printings.filter((p) => !p.online && !['gold', 'silver'].includes(p.border_color) && p.set_type !== 'memorabilia');
   const daily = cheapestDaily(buyable.map((p) => {
-    const s = pickSeries(series.get(p.uuid) || [], 'normal');
+    const s = pickSeries(series.get(p.uuid) || [], 'normal', providers);
     return s ? densify(points.get(s.id) || [], from, end, s.lastDay) : [];
   }).filter((a) => a.length));
 
   const paper = printings.filter((p) => !p.online && p.release_date)
     .map((p) => ({ setName: p.set_name || p.set_code, releaseDate: p.release_date }));
-  const risk = reprintRisk({ printings: paper, isReserved: !!card.is_reserved, daily, today: todayDay() });
+  const risk = reprintRisk({ printings: paper, isReserved: !!card.is_reserved, daily, today: todayDay(), currency });
 
   return { cardId: card.id, today: end, coverage: coverage(), printings: out, cheapest: { from, values: daily }, reprint: risk };
 }
@@ -383,8 +408,8 @@ export function getCollectionValue(userId, days = 365) {
 
   const snapshots = getDb().prepare(`
     SELECT day, value_cents, nonfoil_cents, foil_cents, card_count FROM collection_value_snapshots
-    WHERE user_id = ? AND day >= ? ORDER BY day
-  `).all(userId, from);
+    WHERE user_id = ? AND source = ? AND day >= ? ORDER BY day
+  `).all(userId, currentPriceSource().id, from);
 
   const movers = {};
   for (const window of [7, 30]) {
@@ -434,8 +459,8 @@ export function getDecksValue(userId, days = 365) {
   }
   const snaps = db.prepare(`
     SELECT s.deck_id, s.day, s.value_cents FROM deck_value_snapshots s JOIN decks d ON d.id = s.deck_id
-    WHERE d.user_id = ? AND s.day >= ? ORDER BY s.day
-  `).all(userId, from);
+    WHERE d.user_id = ? AND s.source = ? AND s.day >= ? ORDER BY s.day
+  `).all(userId, currentPriceSource().id, from);
   return {
     from,
     to: end,
@@ -470,15 +495,15 @@ export function getDeckTrend(userId, deckId) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * What a user's collection and each of their decks is worth today, at current prices. Always in
- * dollars, like the rest of the history, whatever source the request that triggers it uses.
+ * What a user's collection and each of their decks is worth today, at a price source's current prices.
  */
-export function writeSnapshots(userId, day = todayDay()) {
-  return withPriceSource(DEFAULT_PRICE_SOURCE, () => snapshotValues(userId, day));
+export function writeSnapshots(userId, day = todayDay(), source = DEFAULT_PRICE_SOURCE) {
+  return withPriceSource(source, () => snapshotValues(userId, day));
 }
 
 function snapshotValues(userId, day) {
   const db = getDb();
+  const source = currentPriceSource().id;
   const value = db.prepare(`
     SELECT
       COALESCE(SUM(op.quantity * COALESCE(${ownedPriceSql()}, 0)), 0) AS total,
@@ -489,30 +514,34 @@ function snapshotValues(userId, day) {
   `).get(userId);
   const cents = (dollars) => Math.round((dollars || 0) * 100);
   db.prepare(`
-    INSERT INTO collection_value_snapshots (user_id, day, value_cents, nonfoil_cents, foil_cents, card_count)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(user_id, day) DO UPDATE SET value_cents = excluded.value_cents, nonfoil_cents = excluded.nonfoil_cents,
+    INSERT INTO collection_value_snapshots (user_id, day, source, value_cents, nonfoil_cents, foil_cents, card_count)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, source, day) DO UPDATE SET value_cents = excluded.value_cents, nonfoil_cents = excluded.nonfoil_cents,
       foil_cents = excluded.foil_cents, card_count = excluded.card_count
-  `).run(userId, day, cents(value.total), cents(value.nonfoil), cents(value.total) - cents(value.nonfoil), value.copies);
+  `).run(userId, day, source, cents(value.total), cents(value.nonfoil), cents(value.total) - cents(value.nonfoil), value.copies);
 
   const upsertDeck = db.prepare(`
-    INSERT INTO deck_value_snapshots (deck_id, day, value_cents, card_count) VALUES (?, ?, ?, ?)
-    ON CONFLICT(deck_id, day) DO UPDATE SET value_cents = excluded.value_cents, card_count = excluded.card_count
+    INSERT INTO deck_value_snapshots (deck_id, day, source, value_cents, card_count) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(deck_id, source, day) DO UPDATE SET value_cents = excluded.value_cents, card_count = excluded.card_count
   `);
   const countCards = db.prepare(`SELECT COALESCE(SUM(dc.quantity), 0) AS n FROM deck_cards dc WHERE dc.deck_id = ? AND ${BOARD_SQL} != 'maybeboard'`);
   for (const deck of db.prepare(`SELECT id FROM decks WHERE user_id = ?`).all(userId)) {
-    upsertDeck.run(deck.id, day, cents(getDeckPrice(deck.id).total), countCards.get(deck.id).n);
+    upsertDeck.run(deck.id, day, source, cents(getDeckPrice(deck.id).total), countCards.get(deck.id).n);
   }
 }
 
+/** Everyone's snapshots: at US market prices, so that history has no gaps, and at the source they use. */
 export function writeAllSnapshots() {
   const db = getDb();
   const day = todayDay();
-  const users = db.prepare(`SELECT id FROM users`).all();
+  const users = db.prepare(`SELECT id, price_source FROM users`).all();
   // One user's data going wrong mustn't cost everyone else theirs
   for (const u of users) {
     try {
-      db.transaction(() => writeSnapshots(u.id, day))();
+      const own = isValidPriceSource(u.price_source) ? u.price_source : DEFAULT_PRICE_SOURCE;
+      db.transaction(() => {
+        for (const source of new Set([DEFAULT_PRICE_SOURCE, own])) writeSnapshots(u.id, day, source);
+      })();
     } catch (error) {
       console.error(`Value snapshot for user ${u.id} failed:`, error.message);
     }
@@ -522,9 +551,10 @@ export function writeAllSnapshots() {
 
 function ensureTodaySnapshot(userId) {
   const db = getDb();
-  if (!db.prepare(`SELECT 1 FROM collection_value_snapshots WHERE user_id = ? AND day = ?`).get(userId, todayDay())) {
+  const source = currentPriceSource().id;
+  if (!db.prepare(`SELECT 1 FROM collection_value_snapshots WHERE user_id = ? AND source = ? AND day = ?`).get(userId, source, todayDay())) {
     try {
-      db.transaction(() => writeSnapshots(userId))();
+      db.transaction(() => writeSnapshots(userId, todayDay(), source))();
     } catch (error) {
       // A sync holding the write lock: the chart still works from history
       console.warn('Could not write value snapshot:', error.message);
@@ -551,24 +581,25 @@ export function getBuySignals(cardIds) {
 const moversCache = new Map();
 
 /**
- * Biggest movers across the market: TCGplayer nonfoil prices (the most complete series), at
- * least $1 at one end. Optionally only cards legal in a format, or in the user's decks.
+ * Biggest movers across the market: nonfoil prices of the source's first store (TCGplayer for the
+ * US market, the most complete series), at least 1 dollar or euro at one end. Optionally only cards legal in a format, or in the user's decks.
  */
 export function getMarketMovers({ window = 7, format = null, userId = null, mine = false, by = 'cents', limit = 25 } = {}) {
   const db = getDb();
   const end = windowEnd();
-  const key = `${window}:${end}`;
+  const provider = PROVIDER_CODES[currentPriceSource().providers[0]];
+  const key = `${window}:${end}:${provider}`;
   let candidates = moversCache.get(key);
   if (!candidates) {
     candidates = db.prepare(`
       SELECT s.printing_uuid AS uuid, s.last_cents AS now,
              (SELECT cents FROM price_points pp WHERE pp.series_id = s.id AND pp.day <= ? ORDER BY pp.day DESC LIMIT 1) AS prev
       FROM price_series s
-      WHERE s.provider = 1 AND s.finish = 0 AND s.last_day >= ? AND s.first_day <= ?
-    `).all(end - window, end - 1, end - window)
+      WHERE s.provider = ? AND s.finish = 0 AND s.last_day >= ? AND s.first_day <= ?
+    `).all(end - window, provider, end - 1, end - window)
       .filter((r) => r.prev && r.now !== r.prev && Math.max(r.now, r.prev) >= 100)
       .map((r) => ({ ...r, cents: r.now - r.prev, pct: ((r.now - r.prev) / r.prev) * 100 }));
-    moversCache.clear();
+    if (moversCache.size >= 6) moversCache.clear(); // a few windows and stores for the current day
     moversCache.set(key, candidates);
   }
 
@@ -630,40 +661,42 @@ export async function evaluateMoveWatches() {
     WHERE w.is_active = 1 AND w.rule_type IN ('pct', 'new_low')
       AND (w.expires_at IS NULL OR w.expires_at > datetime('now'))
   `).all();
-  if (!watches.length) return [];
-  const end = windowEnd();
-  const results = [];
-  for (const watch of watches) {
-    const window = watch.window_days || 7;
-    const from = end - window;
-    let daily = null;
-    if (watch.scryfall_id) {
-      const rows = db.prepare(`SELECT uuid FROM printings WHERE scryfall_id = ?`).all(watch.scryfall_id).map((r) => ({ uuid: r.uuid, finish: 'normal' }));
-      if (rows.length) daily = cheapestDaily(attachDaily(rows, from, end).map((r) => r.daily));
-    }
-    if (!daily && watch.resolved_card_id) daily = cheapestByCard([watch.resolved_card_id], from, end).get(watch.resolved_card_id);
-    const rule = { type: watch.rule_type, pct: watch.pct_change, windowDays: window };
-    const result = daily ? evaluateMoveRule(rule, daily) : null;
-    if (!result) continue;
-
-    db.prepare(`INSERT INTO price_check_log (watch_id, found_price, notified) VALUES (?, ?, ?)`).run(watch.id, result.latest / 100, result.hit ? 1 : 0);
-    db.prepare(`UPDATE price_watches SET last_checked = datetime('now'), last_price = ? WHERE id = ?`).run(result.latest / 100, watch.id);
-    const hoursSince = watch.last_notified ? (Date.now() - new Date(`${watch.last_notified}Z`).getTime()) / 3_600_000 : Infinity;
-    if (result.hit && hoursSince > 24) {
-      emit(watch.user_id, 'price.pct_move', {
-        watch_id: watch.id,
-        card_name: watch.card_name,
-        from_price: result.reference != null ? result.reference / 100 : null,
-        to_price: result.latest / 100,
-        pct: result.pct != null ? Math.round(result.pct * 10) / 10 : null,
-        rule: rule.type,
-        window_days: rule.windowDays,
-      }, { fallback: () => sendPriceMoveAlert({ cardName: watch.card_name, rule, result }) });
-      db.prepare(`UPDATE price_watches SET last_notified = datetime('now') WHERE id = ?`).run(watch.id);
-    }
-    results.push({ id: watch.id, cardName: watch.card_name, ...result });
-  }
-  console.log(`✓ Checked ${results.length} price move watch(es), ${results.filter((r) => r.hit).length} hit`);
+  const results = watches.map((w) => withPriceSource(w.currency === 'EUR' ? 'cardmarket' : DEFAULT_PRICE_SOURCE, () => evaluateMoveWatch(w))).filter(Boolean);
+  if (watches.length) console.log(`✓ Checked ${results.length} price move watch(es), ${results.filter((r) => r.hit).length} hit`);
   return results;
+}
+
+function evaluateMoveWatch(watch) {
+  const db = getDb();
+  const end = windowEnd();
+  const window = watch.window_days || 7;
+  const from = end - window;
+  let daily = null;
+  if (watch.scryfall_id) {
+    const rows = db.prepare(`SELECT uuid FROM printings WHERE scryfall_id = ?`).all(watch.scryfall_id).map((r) => ({ uuid: r.uuid, finish: 'normal' }));
+    if (rows.length) daily = cheapestDaily(attachDaily(rows, from, end).map((r) => r.daily));
+  }
+  if (!daily && watch.resolved_card_id) daily = cheapestByCard([watch.resolved_card_id], from, end).get(watch.resolved_card_id);
+  const rule = { type: watch.rule_type, pct: watch.pct_change, windowDays: window };
+  const result = daily ? evaluateMoveRule(rule, daily) : null;
+  if (!result) return null;
+
+  db.prepare(`INSERT INTO price_check_log (watch_id, found_price, notified) VALUES (?, ?, ?)`).run(watch.id, result.latest / 100, result.hit ? 1 : 0);
+  db.prepare(`UPDATE price_watches SET last_checked = datetime('now'), last_price = ? WHERE id = ?`).run(result.latest / 100, watch.id);
+  const hoursSince = watch.last_notified ? (Date.now() - new Date(`${watch.last_notified}Z`).getTime()) / 3_600_000 : Infinity;
+  if (result.hit && hoursSince > 24) {
+    emit(watch.user_id, 'price.pct_move', {
+      watch_id: watch.id,
+      card_name: watch.card_name,
+      from_price: result.reference != null ? result.reference / 100 : null,
+      to_price: result.latest / 100,
+      pct: result.pct != null ? Math.round(result.pct * 10) / 10 : null,
+      rule: rule.type,
+      window_days: rule.windowDays,
+      currency: watch.currency || 'USD',
+    }, { fallback: () => sendPriceMoveAlert({ cardName: watch.card_name, rule, result, currency: watch.currency }) });
+    db.prepare(`UPDATE price_watches SET last_notified = datetime('now') WHERE id = ?`).run(watch.id);
+  }
+  return { id: watch.id, cardName: watch.card_name, ...result };
 }
 

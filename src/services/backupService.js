@@ -17,6 +17,8 @@ import { simsForBackup, restoreSims } from './simService.js';
 import { tournamentsForBackup, restoreTournaments } from './tournamentService.js';
 import crypto from 'crypto';
 import { MAX_DECKS, MAX_LIST_LINES, cleanDeckSettings } from '../utils/limits.js';
+import { parseCurrency } from '../../shared/currency.js';
+import { DEFAULT_PRICE_SOURCE, isValidPriceSource } from '../../shared/priceSources.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -118,7 +120,7 @@ export function createBackup(userId = null) {
   backup.data.price_watches = db.prepare(`
     SELECT id, user_id, card_name, max_price, condition, notes, is_active, expires_at,
            last_checked, last_price, last_notified, created_at,
-           scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days, sealed_uuid
+           scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days, sealed_uuid, currency
     FROM price_watches
     WHERE user_id IN (${userIdsStr})
   `).all();
@@ -197,11 +199,11 @@ export function createBackup(userId = null) {
   // What collections and decks were worth on past days. Price history itself is reference data
   // anyone can rebuild from MTGJSON, so it stays out of backups.
   backup.data.collection_value_snapshots = db.prepare(`
-    SELECT user_id, day, value_cents, nonfoil_cents, foil_cents, card_count
+    SELECT user_id, day, source, value_cents, nonfoil_cents, foil_cents, card_count
     FROM collection_value_snapshots WHERE user_id IN (${userIdsStr})
   `).all();
   backup.data.deck_value_snapshots = deckIds.length ? db.prepare(`
-    SELECT deck_id, day, value_cents, card_count FROM deck_value_snapshots WHERE deck_id IN (${deckIds.join(',')})
+    SELECT deck_id, day, source, value_cents, card_count FROM deck_value_snapshots WHERE deck_id IN (${deckIds.join(',')})
   `).all() : [];
 
   // phase_feeds and phase_play are left out on purpose: their tokens open a user's decks, or log
@@ -470,10 +472,10 @@ export function restoreBackup(backupData, options = {}) {
     const getCardIdByName = db.prepare(`SELECT id FROM cards WHERE name = ? LIMIT 1`);
     const watchColumns = `user_id, card_name, max_price, condition, notes, is_active, expires_at,
       last_checked, last_price, last_notified, created_at, card_id, scryfall_id, image_url, set_code, set_name,
-      rule_type, pct_change, window_days, sealed_uuid`;
+      rule_type, pct_change, window_days, sealed_uuid, currency`;
     const insertWatch = db.prepare(`
       INSERT INTO price_watches (id, ${watchColumns})
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         user_id = excluded.user_id, card_name = excluded.card_name, max_price = excluded.max_price,
         condition = excluded.condition, notes = excluded.notes, is_active = excluded.is_active,
@@ -482,11 +484,11 @@ export function restoreBackup(backupData, options = {}) {
         created_at = excluded.created_at, card_id = excluded.card_id, scryfall_id = excluded.scryfall_id,
         image_url = excluded.image_url, set_code = excluded.set_code, set_name = excluded.set_name,
         rule_type = excluded.rule_type, pct_change = excluded.pct_change, window_days = excluded.window_days,
-        sealed_uuid = excluded.sealed_uuid
+        sealed_uuid = excluded.sealed_uuid, currency = excluded.currency
     `);
     const insertScopedWatch = db.prepare(`
       INSERT INTO price_watches (${watchColumns})
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     // Backup watch id -> watch id here, so restored wants find their alerts
     const watchIdMap = new Map();
@@ -513,7 +515,8 @@ export function restoreBackup(backupData, options = {}) {
           ['price', 'pct', 'new_low'].includes(watch.rule_type) ? watch.rule_type : 'price',
           Number(watch.pct_change) || null,
           Number(watch.window_days) || null,
-          watch.sealed_uuid == null ? null : String(watch.sealed_uuid).slice(0, 100)
+          watch.sealed_uuid == null ? null : String(watch.sealed_uuid).slice(0, 100),
+          parseCurrency(watch.currency)
         ];
         if (userId) {
           watchIdMap.set(watch.id, Number(insertScopedWatch.run(...values).lastInsertRowid));
@@ -749,27 +752,28 @@ export function restoreBackup(backupData, options = {}) {
     // Sealed lots and openings merge in; nothing already there is deleted
     Object.assign(results, restoreSealed(backupData.data, { restoredUserIds, userId, deckIdMap }, results.errors));
     // Value snapshots: rows already there win, so a restore only fills in days that are missing
+    const snapSource = (snap) => (isValidPriceSource(snap.source) ? snap.source : DEFAULT_PRICE_SOURCE);
     const insertCollectionSnap = db.prepare(`
-      INSERT INTO collection_value_snapshots (user_id, day, value_cents, nonfoil_cents, foil_cents, card_count)
-      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, day) DO NOTHING
+      INSERT INTO collection_value_snapshots (user_id, day, source, value_cents, nonfoil_cents, foil_cents, card_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, source, day) DO NOTHING
     `);
     for (const snap of backupData.data.collection_value_snapshots || []) {
       if (!restoredUserIds.includes(snap.user_id) || !Number.isInteger(snap.day)) continue;
       try {
-        results.value_snapshots += insertCollectionSnap.run(userId || snap.user_id, snap.day, Number(snap.value_cents) || 0,
+        results.value_snapshots += insertCollectionSnap.run(userId || snap.user_id, snap.day, snapSource(snap), Number(snap.value_cents) || 0,
           Number(snap.nonfoil_cents) || 0, Number(snap.foil_cents) || 0, Number(snap.card_count) || 0).changes;
       } catch (e) {
         results.errors.push(`Value snapshot: ${e.message}`);
       }
     }
     const insertDeckSnap = db.prepare(`
-      INSERT INTO deck_value_snapshots (deck_id, day, value_cents, card_count)
-      VALUES (?, ?, ?, ?) ON CONFLICT(deck_id, day) DO NOTHING
+      INSERT INTO deck_value_snapshots (deck_id, day, source, value_cents, card_count)
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT(deck_id, source, day) DO NOTHING
     `);
     for (const snap of backupData.data.deck_value_snapshots || []) {
       if (!deckIdMap.has(snap.deck_id) || !Number.isInteger(snap.day)) continue;
       try {
-        results.value_snapshots += insertDeckSnap.run(deckIdMap.get(snap.deck_id), snap.day, Number(snap.value_cents) || 0, Number(snap.card_count) || 0).changes;
+        results.value_snapshots += insertDeckSnap.run(deckIdMap.get(snap.deck_id), snap.day, snapSource(snap), Number(snap.value_cents) || 0, Number(snap.card_count) || 0).changes;
       } catch (e) {
         results.errors.push(`Deck value snapshot: ${e.message}`);
       }

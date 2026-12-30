@@ -10,9 +10,9 @@
 import { esc } from '../utils/escape.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { lineChart, sparkline, barChart } from '../utils/charts.js';
-import { currentSource } from '../utils/priceSource.js';
+import { currencySymbol, currentSource } from '../utils/priceSource.js';
 import { formatMoney, formatPct, formatDay } from '../utils/chartMath.js';
-import { changeOver } from '../../../shared/priceHistory.js';
+import { changeOver, PROVIDER_LABELS } from '../../../shared/priceHistory.js';
 import { showCardDetail } from './cardDetail.js';
 import { loadCostReport } from './collectionValue.js';
 import { loadCopyFeatures, copyFeatures } from '../utils/copyFeatures.js';
@@ -77,9 +77,6 @@ async function load() {
       const [collection, decks] = await Promise.all([priceHistoryApi.collection(3650), priceHistoryApi.decks(365)]);
       if (seq === loadSeq) renderCollection(collection, decks);
     }
-    if (seq === loadSeq && state.tab !== 'cost' && currentSource().id !== 'market') {
-      body().insertAdjacentHTML('afterbegin', `<p class="val-small muted">History is kept at US market prices, in dollars, so these values differ from the ${esc(currentSource().label)} prices on other pages.</p>`);
-    }
   } catch (error) {
     if (seq === loadSeq) body().innerHTML = `<div class="grid-message"><i class="ph ph-warning"></i><h3>Couldn't load values</h3><p>${esc(error.message)}</p></div>`;
   }
@@ -126,7 +123,7 @@ function renderMovers(data) {
       <h3>Biggest moves in your collection</h3>
       <div class="val-controls">
         <div class="seg" role="group" aria-label="Window">${[7, 30].map((w) => `<button type="button" class="seg-btn ${state.moverWindow === w ? 'active' : ''}" data-mover-window="${w}">${w} days</button>`).join('')}</div>
-        <div class="seg" role="group" aria-label="Rank by">${[['cents', '$'], ['pct', '%']].map(([v, l]) => `<button type="button" class="seg-btn ${state.moverBy === v ? 'active' : ''}" data-mover-by="${v}">${l}</button>`).join('')}</div>
+        <div class="seg" role="group" aria-label="Rank by">${[['cents', currencySymbol()], ['pct', '%']].map(([v, l]) => `<button type="button" class="seg-btn ${state.moverBy === v ? 'active' : ''}" data-mover-by="${v}">${l}</button>`).join('')}</div>
       </div>
     </div>
     <div class="val-grid-2">
@@ -150,7 +147,7 @@ function renderCollection(data, decks) {
   const cover = data.coverage;
   const noHistory = !cover.days;
   body().innerHTML = `
-    ${noHistory ? '<div class="cp-note"><i class="ph ph-info"></i> No price history yet. Values start filling in after the next price capture; an admin can backfill 90 days from Settings → Card data.</div>' : ''}
+    ${noHistory ? `<div class="cp-note"><i class="ph ph-info"></i> No price history${currentSource().currency === 'EUR' ? ' from Cardmarket' : ''} yet. Values start filling in after the next price capture; an admin can backfill 90 days from Settings → Card data.</div>` : ''}
     ${headline(data)}
     <section class="val-section">
       <div class="val-chart"></div>
@@ -259,11 +256,11 @@ function renderMarket(data) {
   body().innerHTML = `
     <div class="val-controls val-market-controls">
       <div class="seg" role="group" aria-label="Window">${[1, 7, 30].map((w) => `<button type="button" class="seg-btn ${m.window === w ? 'active' : ''}" data-market-window="${w}">${w === 1 ? '1 day' : `${w} days`}</button>`).join('')}</div>
-      <div class="seg" role="group" aria-label="Rank by">${[['cents', 'Dollars'], ['pct', 'Percent']].map(([v, l]) => `<button type="button" class="seg-btn ${m.by === v ? 'active' : ''}" data-market-by="${v}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Rank by">${[['cents', 'Amount'], ['pct', 'Percent']].map(([v, l]) => `<button type="button" class="seg-btn ${m.by === v ? 'active' : ''}" data-market-by="${v}">${l}</button>`).join('')}</div>
       <label class="inv-select"><span>Legal in</span><select data-market-format>${FORMATS.map(([v, l]) => `<option value="${v}" ${m.format === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="val-check"><input type="checkbox" data-market-mine ${m.mine ? 'checked' : ''}> Only cards in my decks</label>
     </div>
-    <p class="val-small muted">TCGplayer nonfoil prices, ${formatDay(data.from, { withYear: true })} to ${formatDay(data.to, { withYear: true })}. Cards under $1 at both ends are left out.</p>
+    <p class="val-small muted">${PROVIDER_LABELS[currentSource().providers[0]]} nonfoil prices, ${formatDay(data.from, { withYear: true })} to ${formatDay(data.to, { withYear: true })}. Cards under ${currencySymbol()}1 at both ends are left out.</p>
     <div class="val-grid-2">
       <div><h4>Gainers</h4>${list(data.gainers, 'No gainers match.')}</div>
       <div><h4>Losers</h4>${list(data.losers, 'No losers match.')}</div>

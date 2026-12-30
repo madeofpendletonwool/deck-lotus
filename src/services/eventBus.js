@@ -85,6 +85,7 @@ export function emit(userId, type, data = {}, { fallback = null } = {}) {
       foundPrice: data.found_price,
       threshold: data.threshold ?? null,
       condition: data.condition || 'any',
+      currency: data.currency,
     }).catch((err) => console.error(`Global ntfy alert failed: ${err.message}`));
   }
   return { event, channels };

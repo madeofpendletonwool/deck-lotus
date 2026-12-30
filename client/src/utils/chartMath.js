@@ -6,6 +6,8 @@
  * number, prices being cents.
  */
 
+import { currencySymbol } from './priceSource.js';
+
 const DAY_MS = 86_400_000;
 
 /** A linear scale from a domain to a range, with invert. A flat domain maps to the range's middle. */
@@ -211,15 +213,15 @@ export function clipToRange(points, days, end) {
   return points.filter(([x]) => x >= from && x <= end);
 }
 
-/** Cents as "$1,234.56", or "$1.2k" when compact. */
-export function formatMoney(cents, { compact = false } = {}) {
+/** Cents as "$1,234.56", or "$1.2k" when compact; in the price source's currency unless told otherwise. */
+export function formatMoney(cents, { compact = false, symbol = currencySymbol() } = {}) {
   if (cents == null || Number.isNaN(cents)) return '—';
   const dollars = cents / 100;
   if (compact && Math.abs(dollars) >= 1000) {
-    return `${dollars < 0 ? '-' : ''}$${(Math.abs(dollars) / 1000).toFixed(Math.abs(dollars) >= 10_000 ? 0 : 1)}k`;
+    return `${dollars < 0 ? '-' : ''}${symbol}${(Math.abs(dollars) / 1000).toFixed(Math.abs(dollars) >= 10_000 ? 0 : 1)}k`;
   }
   const abs = Math.abs(dollars).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `${dollars < 0 ? '-' : ''}$${abs}`;
+  return `${dollars < 0 ? '-' : ''}${symbol}${abs}`;
 }
 
 /** A signed percent: "+12%", "-3.5%". */

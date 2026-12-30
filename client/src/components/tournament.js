@@ -1,22 +1,31 @@
 /**
- * The Tournament page (/tournament): a Swiss event for any draft, prerelease or casual night.
- * Setup, then three tabs: this round's matches, standings, and who sits where. The rules are in
- * shared/tournament.js; saving is in services/tournamentStore.js. The public page that players open is
+ * The Tournament page (/tournament): Swiss rounds, a playoff after them, or single elimination, for any
+ * draft, prerelease or casual night. Setup, then three tabs: this round's matches (with the bracket, once
+ * there is one), standings, and who sits where. The rules are in shared/tournament.js; saving is in
+ * services/tournamentStore.js. The public page that players open is
  * its own small app in client/src/live.js, and the link to it is in tournamentShare.js.
  */
 import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
 import { confirmDialog, showToast } from '../utils/ui.js';
 import {
-  MAX_PLAYERS, MAX_ROUNDS, RESULTS, SHORT_RESULTS, TOP_CUTS, pairsAcross, progress, sameScore, scoreOf, shuffled,
-  suggestedRounds, table, timeLeft,
+  MAX_ROUNDS, RESULTS, SHORT_RESULTS, TOP_CUTS, inBracket, matchName, pairsAcross, placesOf, progress, roundName, sameScore,
+  scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
 } from '../../../shared/tournament.js';
-import { WARN_MS, idleDrawing, redraw, seatingHtml, showClock, standingsHtml } from './tournamentViews.js';
+import {
+  WARN_MS, bracketHtml, championHtml, idleDrawing, placesHtml, redraw, seatingHtml, showClock, standingsHtml,
+} from './tournamentViews.js';
+import { openLatePlayer, openPlayoff, readNames, refreshDialog } from './tournamentDialogs.js';
 import { openShare } from './tournamentShare.js';
 import '../styles/tournament.css';
 
 const POLL_MS = 5000;
-const TABS = [['round', 'Round', 'ph-sword'], ['standings', 'Standings', 'ph-ranking'], ['seating', 'Seating', 'ph-users-three']];
+/** [id, label, icon] */
+const tabsOf = (t) => [
+  ['round', !t.playoff ? 'Round' : t.format === 'single' ? 'Bracket' : 'Playoff', 'ph-sword'],
+  t.format === 'single' ? ['standings', 'Players', 'ph-users'] : ['standings', 'Standings', 'ph-ranking'],
+  ['seating', 'Seating', 'ph-users-three'],
+];
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const scoreText = (s) => (s[0] === s[1] ? `draw ${s[0]}-${s[1]}` : `${s[0]}-${s[1]}`);
@@ -61,6 +70,12 @@ export function setupTournament() {
     }
   });
   root.addEventListener('dragend', () => { dragFrom = null; });
+  // The More menu: in sight when it opens, and closed by a tap anywhere else
+  root.addEventListener('toggle', (e) => { if (e.target.open) e.target.querySelector('.tn-more-items')?.scrollIntoView({ block: 'nearest' }); }, true);
+  document.addEventListener('click', (e) => {
+    const menu = root.querySelector('.tn-actions .tn-more[open]');
+    if (menu && !menu.querySelector('summary').contains(e.target)) menu.open = false;
+  });
   window.addEventListener('page:tournament', openPage);
   window.addEventListener('online', () => store.save());
   store.subscribe((reason, text) => {
@@ -71,6 +86,7 @@ export function setupTournament() {
       return;
     }
     if (reason === 'remote') lastLeft = null;
+    if (reason === 'remote') refreshDialog();
     if (!visible() || screen !== 'open') return;
     if (reason === 'saved' || reason === 'waiting') renderSaveState();
     else if (typing()) stale = true;
@@ -108,6 +124,18 @@ function apply(op) {
   render();
 }
 
+/** The same for a change that can put someone else in a later match of the bracket, which may have been played. */
+async function applyInBracket(op) {
+  try {
+    apply(op);
+  } catch (error) {
+    if (!error.redo) throw error;
+    if (await confirmDialog({ title: 'Clear the later result too?', message: `${error.message}. This change puts someone else in that match, so it has to be played again.`, confirmText: 'Change and clear', danger: true })) {
+      apply({ ...op, redo: true });
+    }
+  }
+}
+
 // ---- Drawing --------------------------------------------------------------------------------
 
 function render() {
@@ -128,7 +156,7 @@ function renderSaveState() {
 
 function listHtml() {
   const rows = past.map((t) => {
-    const state = t.phase === 'done' ? (t.winner ? `Won by ${esc(t.winner)}` : 'Finished') : t.phase === 'setup' ? 'Not started' : `Round ${t.round} of ${t.rounds}`;
+    const state = t.winner ? `Won by ${esc(t.winner)}` : t.phase === 'done' ? 'Finished' : t.phase === 'setup' ? 'Not started' : t.stage ?? `Round ${t.round} of ${t.rounds}`;
     const date = new Date(`${t.created_at.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
     return `<li class="tn-past">
       <button type="button" class="tn-past-open" data-act="open" data-id="${t.id}"><strong>${esc(t.name || 'Tournament')}</strong><span>${date} · ${plural(t.players, 'player')} · ${state}</span></button>
@@ -155,6 +183,7 @@ function problemsHtml() {
 
 function setupHtml(t) {
   const n = t.players.length;
+  const single = t.format === 'single';
   const auto = suggestedRounds(n);
   const seats = t.players.map((p, i) => `<li class="tn-seat" data-seat="${i}">
       <span class="tn-grip" draggable="true" title="Drag to another seat"><i class="ph ph-dots-six-vertical"></i></span>
@@ -174,17 +203,20 @@ function setupHtml(t) {
           <button type="submit" class="btn btn-secondary">Add</button>
         </form>
         ${n ? `<ol class="tn-seats">${seats}</ol>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="shuffle" ${n < 2 ? 'disabled' : ''}><i class="ph ph-shuffle"></i> Shuffle seats</button>`
+          <button type="button" class="btn btn-ghost btn-sm" data-act="shuffle" ${n < 2 ? 'disabled' : ''}><i class="ph ph-shuffle"></i> Shuffle ${single ? 'order' : 'seats'}</button>
+          ${single ? '<p class="an-note tn-order">The order is the seeding as well as the seats: number 1 is the top seed. Shuffle for a random bracket. Byes go to the top.</p>' : ''}`
     : '<p class="muted">Add at least two. The order is the seating order for the draft.</p>'}
       </section>
       <section class="tn-options">
         <h3>Settings</h3>
         <label><span>Name</span><input type="text" data-field="name" value="${esc(t.name)}" maxlength="80" placeholder="Friday draft"></label>
-        <label><span>Rounds</span><select data-field="rounds"><option value="">${auto} (suggested)</option>${roundOptions}</select></label>
+        <label><span>Format</span><select data-field="format"><option value="swiss">Swiss rounds</option><option value="single" ${single ? 'selected' : ''}>Single elimination</option></select></label>
+        ${single ? '' : `<label><span>Rounds</span><select data-field="rounds"><option value="">${auto} (suggested)</option>${roundOptions}</select></label>`}
         <label><span>Minutes per round</span><input type="number" data-field="timerMinutes" min="1" max="600" value="${t.timerMinutes}" inputmode="numeric"></label>
-        <label><span>Highlight a top cut</span><select data-field="topCut">${TOP_CUTS.map((c) => `<option value="${c}" ${t.topCut === c ? 'selected' : ''}>${c ? `Top ${c}` : 'None'}</option>`).join('')}</select></label>
-        <label class="tn-check"><input type="checkbox" data-field="acrossTable" ${pairsAcross(t) ? 'checked' : ''}><span>Pair round 1 across the table<small>So nobody opens against who they passed to. Off: random.</small></span></label>
-        <button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 ? 'disabled' : ''}>Start round 1</button>
+        ${single ? `<label class="tn-check"><input type="checkbox" data-field="untimed" ${untimedOf(t) ? 'checked' : ''}><span>No time limit</span></label>` : `
+        <label><span>Playoff after the rounds</span><select data-field="topCut">${TOP_CUTS.map((c) => `<option value="${c}" ${t.topCut === c ? 'selected' : ''}>${c ? `Top ${c}` : 'None'}</option>`).join('')}</select></label>
+        <label class="tn-check"><input type="checkbox" data-field="acrossTable" ${pairsAcross(t) ? 'checked' : ''}><span>Pair round 1 across the table<small>So nobody opens against who they passed to. Off: random.</small></span></label>`}
+        <button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button>
       </section>
     </div>`;
 }
@@ -192,11 +224,12 @@ function setupHtml(t) {
 function playHtml(t) {
   const p = progress(t);
   const done = t.phase === 'done';
-  const panel = tab === 'standings' ? standingsHtml(t, { action: done ? null : dropButton }) : tab === 'seating' ? seatingHtml(t) : roundHtml(t, p);
+  const clock = !done && !(t.playoff && (untimedOf(t) || winnerOf(t) != null));
+  const panel = tab === 'standings' ? playersHtml(t, done) : tab === 'seating' ? seatingHtml(t) : roundHtml(t, p);
   return `${header(esc(t.name || 'Tournament'))}
     <div class="tn-bar">
-      <strong>${done ? 'Finished' : `Round ${p.current} / ${p.total}`}</strong>
-      ${done ? '' : `<div class="tn-clock">
+      <strong>${done ? 'Finished' : t.playoff ? roundName(t, p.current) : `Round ${p.current} / ${p.total}`}</strong>
+      ${!clock ? '' : `<div class="tn-clock">
         <span class="tn-time" role="timer"></span>
         <button type="button" class="btn btn-secondary btn-sm" data-act="clock">${t.timer.endsAt != null ? 'Pause' : 'Start'}</button>
         <button type="button" class="tn-icon tn-min" data-act="less" aria-label="One minute less">−1</button>
@@ -204,59 +237,102 @@ function playHtml(t) {
         <button type="button" class="tn-icon" data-act="clock-reset" aria-label="Reset the clock">Reset</button>
       </div>`}
     </div>
-    <div class="tn-tabs" role="tablist">${TABS.map(([id, label, icon]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${tab === id}" class="${tab === id ? 'active' : ''}"><i class="ph ${icon}"></i> ${label}</button>`).join('')}</div>
+    <div class="tn-tabs" role="tablist">${tabsOf(t).map(([id, label, icon]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${tab === id}" class="${tab === id ? 'active' : ''}"><i class="ph ${icon}"></i> ${label}</button>`).join('')}</div>
     <div role="tabpanel">${panel}</div>`;
 }
 
-const dropButton = (r) => `<button type="button" class="btn btn-ghost btn-sm" data-act="drop" data-id="${r.id}">${r.dropped ? 'Return' : 'Drop'}</button>`;
+function playersHtml(t, done) {
+  const single = t.format === 'single';
+  // Once there's a bracket, only for those who can still win it, and anyone dropped by mistake
+  const inIt = t.playoff && new Set(placesOf(t).filter((p) => p.seed && (p.from == null || p.dropped)).map((p) => p.id));
+  const button = (act, r, label) => `<button type="button" class="btn btn-ghost btn-sm" data-act="${act}" data-id="${r.id}">${label}</button>`;
+  const drop = (r) => {
+    if (inIt && !inIt.has(r.id)) return '';
+    const player = t.players.find((x) => x.id === r.id);
+    const played = t.matches.some((m) => [m.seat_a, m.seat_b].includes(r.id));
+    return player.late && !played ? button('remove', r, 'Remove') : button('drop', r, r.dropped ? 'Return' : 'Drop');
+  };
+  const action = done ? null : drop;
+  return `${done || t.playoff ? '' : '<div class="tn-above"><button type="button" class="btn btn-secondary btn-sm" data-act="late"><i class="ph ph-user-plus btn-icon"></i> Add a late player</button></div>'}
+    ${t.playoff && !single ? '<p class="an-note">The Swiss rounds. The playoff doesn\'t change these.</p>' : ''}
+    ${single ? placesHtml(t, { action }) : standingsHtml(t, { action })}`;
+}
 
 function roundHtml(t, p) {
-  const round = Math.min(shownRound ?? p.current, p.current);
+  const bracket = !!t.playoff;
+  const newest = Math.max(...t.matches.map((m) => m.round));
+  const round = Math.min(shownRound ?? p.current, newest);
+  const atNow = round === p.current;
   const names = new Map(t.players.map((x) => [x.id, x.name]));
-  const records = new Map(table(t).map((r) => [r.id, `${r.wins}-${r.losses}-${r.draws}`]));
+  const records = inBracket(t, round) ? new Map(t.playoff.seeds.map((id, i) => [id, `Seed ${i + 1}`]))
+    : new Map(table(t).map((r) => [r.id, `${r.wins}-${r.losses}-${r.draws}`]));
+  const gone = new Set(t.players.filter((x) => x.dropped).map((x) => x.id));
   const done = t.phase === 'done';
   const same = (m, s) => !m.other && sameScore(scoreOf(m), s);
   const first = (id) => esc(names.get(id));
   const from = (m, by) => (by === 'a' ? first(m.seat_a) : by === 'b' ? first(m.seat_b) : by === 'both' ? 'Both players' : 'The organizer');
   const side = (m, id, won) => `<div class="tn-side ${won ? 'won' : ''}"><strong>${esc(names.get(id))}</strong><span>${records.get(id)}</span></div>`;
-  const cards = t.matches.filter((m) => m.round === round).map((m) => {
+  // Now, in the bracket: also matches of the next round that can start already
+  const shown = t.matches.filter((m) => (bracket && atNow ? m.round >= round : m.round === round) && !(inBracket(t, m.round) && m.seat_b == null));
+  const cards = (done && shownRound == null && bracket ? [] : shown).map((m) => {
+    const scores = (list) => list.filter((s) => !inBracket(t, m.round) || s[0] !== s[1]);
+    const left = inBracket(t, m.round) && !m.reported && [m.seat_a, m.seat_b].filter((id) => gone.has(id));
     if (m.seat_b == null) return `<li class="tn-match bye">${side(m, m.seat_a, false)}<span class="tn-bye">Bye</span></li>`;
-    const button = (s, label) => `<button type="button" class="${same(m, s) ? 'active' : ''}" data-act="result" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${s.join(',')}" aria-pressed="${same(m, s)}" ${done ? 'disabled' : ''}>${label}</button>`;
-    const claim = (score, by) => `<button type="button" class="btn btn-secondary btn-sm" data-act="result" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${score.join(',')}" ${done ? 'disabled' : ''}>${from(m, by)}${by === 'both' ? ' say' : ' says'} ${scoreText(score)}</button>`;
-    return `<li class="tn-match ${m.other ? 'disputed' : m.reported ? 'in' : ''}">
-      <span class="tn-table">Table ${m.table}${!m.other && ['a', 'b', 'both'].includes(m.by) ? ` · ${m.by === 'both' ? 'both players agree' : `reported by ${from(m, m.by)}`}` : ''}</span>
+    const button = (s, label) => `<button type="button" class="${same(m, s) ? 'active' : ''}" data-act="result" data-round="${m.round}" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${s.join(',')}" aria-pressed="${same(m, s)}" ${done ? 'disabled' : ''}>${label}</button>`;
+    const claim = (score, by) => `<button type="button" class="btn btn-secondary btn-sm" data-act="result" data-round="${m.round}" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${score.join(',')}" ${done ? 'disabled' : ''}>${from(m, by)}${by === 'both' ? ' say' : ' says'} ${scoreText(score)}</button>`;
+    return `<li class="tn-match ${m.other ? 'disputed' : m.reported || left?.length === 1 ? 'in' : ''}">
+      <span class="tn-table">${inBracket(t, m.round) ? `${matchName(t, m.round)} · ` : ''}Table ${m.table}${!m.other && ['a', 'b', 'both'].includes(m.by) ? ` · ${m.by === 'both' ? 'both players agree' : `reported by ${from(m, m.by)}`}` : ''}</span>
       <div class="tn-players">${side(m, m.seat_a, m.reported && m.wins_a > m.wins_b)}<span class="tn-vs">vs</span>${side(m, m.seat_b, m.reported && m.wins_b > m.wins_a)}</div>
       ${m.other ? `<div class="tn-claims"><strong>The scores don't match. Which is right?</strong>${claim(scoreOf(m), m.by)}${claim(m.other.score, m.other.by)}</div>` : ''}
-      <div class="tn-results" role="group" aria-label="Result, ${esc(names.get(m.seat_a))} first">${RESULTS.map((s) => button(s, `${s[0]}-${s[1]}`)).join('')}</div>
-      <div class="tn-results short" role="group" aria-label="Unfinished match">${SHORT_RESULTS.map((s) => button(s, s[2] ? 'Draw' : `${s[0]}-${s[1]}`)).join('')}</div>
+      ${left?.length === 1 ? `<p class="tn-left">${first(left[0])} dropped out, so ${first(left[0] === m.seat_a ? m.seat_b : m.seat_a)} goes through.</p>` : ''}
+      <div class="tn-results" role="group" aria-label="Result, ${esc(names.get(m.seat_a))} first">${scores(RESULTS).map((s) => button(s, `${s[0]}-${s[1]}`)).join('')}</div>
+      <div class="tn-results short" role="group" aria-label="Unfinished match">${scores(SHORT_RESULTS).map((s) => button(s, s[2] ? 'Draw' : `${s[0]}-${s[1]}`)).join('')}</div>
     </li>`;
   }).join('');
   const look = p.unsettled.filter((r) => r !== round).map((r) => `<button type="button" class="btn btn-secondary btn-sm" data-act="round" data-round="${r}">Settle round ${r}</button>`).join('');
-  const steps = p.current > 1 ? `<div class="tn-steps">
+  const note = inBracket(t, round) ? "A corrected result puts the right player in the next match."
+    : bracket ? "Corrections change the standings, not who is in the playoff." : 'Corrections change the standings, not pairings already made.';
+  const steps = newest > 1 ? `<div class="tn-steps">
       <button type="button" class="tn-icon" data-act="round" data-round="${round - 1}" ${round > 1 ? '' : 'disabled'} aria-label="Previous round"><i class="ph ph-caret-left"></i></button>
-      <span>Round ${round}</span>
-      <button type="button" class="tn-icon" data-act="round" data-round="${round + 1}" ${round < p.current ? '' : 'disabled'} aria-label="Next round"><i class="ph ph-caret-right"></i></button>
-      ${round < p.current && !done ? '<small class="muted">Corrections change the standings, not pairings already made.</small>' : ''}
+      <span>${roundName(t, round)}</span>
+      <button type="button" class="tn-icon" data-act="round" data-round="${round + 1}" ${round < newest ? '' : 'disabled'} aria-label="Next round"><i class="ph ph-caret-right"></i></button>
+      ${round < p.current && !done ? `<small class="muted">${note}</small>` : ''}
     </div>` : '';
-  return `${look && !done ? `<div class="tn-notice"><strong>An earlier match needs a result</strong>${look}</div>` : ''}${steps}<ul class="tn-matches">${cards}</ul>${round === p.current ? roundActions(t, p) : ''}`;
+  return `${look && !done ? `<div class="tn-notice"><strong>An earlier match needs a result</strong>${look}</div>` : ''}${inBracket(t, round) ? championHtml(t) : ''}${steps}
+    ${cards ? `<ul class="tn-matches">${cards}</ul>` : ''}${atNow ? roundActions(t, p) : ''}
+    ${inBracket(t, round) ? `${winnerOf(t) != null && t.format !== 'single' ? `<h3 class="tn-part">Final places</h3>${placesHtml(t)}` : ''}<h3 class="tn-part">Bracket</h3>${bracketHtml(t)}` : ''}`;
 }
+
+const button = (act, label, { look = 'ghost', off = false } = {}) => `<button type="button" class="btn btn-${look}" data-act="${act}" ${off ? 'disabled' : ''}>${label}</button>`;
+const more = (items) => (items.some(Boolean) ? `<details class="tn-more"><summary class="btn btn-ghost">More</summary><div class="tn-more-items">${items.filter(Boolean).join('')}</div></details>` : '');
 
 function roundActions(t, p) {
   if (t.phase === 'done') {
     return `<div class="tn-actions"><button type="button" class="btn btn-primary" data-act="again">New tournament, same players</button>
       <button type="button" class="btn btn-ghost" data-act="reopen">Reopen to correct a result</button></div>`;
   }
+  const waiting = `${p.open ? `<span class="muted">${plural(p.open, 'result')} to come</span>` : ''}
+    ${p.disputed ? `<span class="tn-warn">${plural(p.disputed, 'match', 'matches')} to settle</span>` : ''}`;
+  if (t.playoff) {
+    const fresh = !t.matches.some((m) => inBracket(t, m.round) && m.seat_b != null && m.reported);
+    return `<div class="tn-actions">${winnerOf(t) != null ? button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish }) : ''}
+      ${fresh ? button('undo', t.format === 'single' ? 'Back to setup' : 'Take the playoff back') : ''}
+      ${winnerOf(t) == null ? more([button('untimed', untimedOf(t) ? 'Use the round clock' : 'Play without the clock')]) : ''}${waiting}</div>`;
+  }
   const fresh = !t.matches.some((m) => m.round === p.current && m.seat_b != null && m.reported);
   const last = p.current >= p.total;
-  const main = last
-    ? `<button type="button" class="btn btn-primary" data-act="finish" ${p.canFinish ? '' : 'disabled'}>Finish tournament</button>
-       <button type="button" class="btn btn-ghost" data-act="extra" ${p.canFinish && p.current < MAX_ROUNDS ? '' : 'disabled'}>Play another round</button>`
-    : `<button type="button" class="btn btn-primary" data-act="next" ${p.canPair ? '' : 'disabled'}>Pair round ${p.current + 1}</button>
-       ${p.canFinish ? '<button type="button" class="btn btn-ghost" data-act="finish">Finish early</button>' : ''}`;
+  const cut = t.topCut ? `Start the top ${t.topCut} playoff` : 'Start a playoff';
+  const main = !last ? button('next', `Pair round ${p.current + 1}`, { look: 'primary', off: !p.canPair })
+    : t.topCut ? button('cut', cut, { look: 'primary', off: !p.canFinish }) + (p.canFinish ? button('finish', 'Finish without a playoff') : '')
+      : button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish });
   return `<div class="tn-actions">${main}
-    ${fresh ? `<button type="button" class="btn btn-ghost" data-act="undo">${p.current === 1 ? 'Back to setup' : 'Undo these pairings'}</button>` : ''}
-    ${p.open ? `<span class="muted">${plural(p.open, 'result')} to come</span>` : ''}
-    ${p.disputed ? `<span class="tn-warn">${plural(p.disputed, 'match', 'matches')} to settle</span>` : ''}</div>`;
+    ${fresh ? button('undo', p.current === 1 ? 'Back to setup' : 'Undo these pairings') : ''}
+    ${more([
+    button('late', 'Add a late player'),
+    last && p.canFinish && p.current < MAX_ROUNDS && button('extra', 'Play another round'),
+    p.canFinish && !(last && t.topCut) && button('cut', cut),
+    p.canFinish && !last && button('finish', 'Finish early'),
+  ])}${waiting}</div>`;
 }
 
 // ---- Clock ----------------------------------------------------------------------------------
@@ -318,19 +394,7 @@ function onSubmit(e) {
   if (e.target.dataset.form !== 'add') return;
   e.preventDefault();
   const t = data();
-  const players = [];
-  const full = () => t.players.length + players.length >= MAX_PLAYERS;
-  const taken = new Set(t.players.map((p) => p.name.toLowerCase()));
-  const skipped = [];
-  for (const raw of e.target.elements.names.value.split(/[,;\n]/)) {
-    const name = raw.replace(/\s+/g, ' ').trim().slice(0, 40);
-    if (!name) continue;
-    if (taken.has(name.toLowerCase()) || full()) { skipped.push(name); continue; }
-    taken.add(name.toLowerCase());
-    // Not simply the next number: somebody else may be adding players too
-    players.push({ id: 1000 + Math.floor(Math.random() * 1e9), name });
-  }
-  if (skipped.length) showToast(full() ? `${MAX_PLAYERS} players is the limit` : `Already playing: ${skipped.join(', ')}`, 'info');
+  const players = readNames(e.target.elements.names.value, t);
   if (players.length) apply({ type: 'add', players });
   root.querySelector('.tn-add input').focus();
 }
@@ -358,6 +422,11 @@ function onChange(e) {
     set({ timerMinutes: minutes });
   } else if (field === 'acrossTable') set({ acrossTable: e.target.checked });
   else if (field === 'rounds') set({ rounds: value ? Number(value) : null });
+  else if (field === 'untimed') set({ untimed: e.target.checked });
+  else if (field === 'format') {
+    set({ format: value });
+    render();
+  }
   else if (field === 'topCut') set({ topCut: Number(value) });
 }
 
@@ -396,26 +465,35 @@ async function onClick(e) {
         break;
       }
       case 'remove': apply({ type: 'remove', player: id }); break;
+      case 'late': openLatePlayer({ apply }); break;
+      case 'cut': openPlayoff({ apply: (op) => { lastLeft = null; shownRound = null; apply(op); } }); break;
+      case 'untimed': lastLeft = null; apply({ type: 'settings', untimed: !untimedOf(t) }); break;
       case 'shuffle': order(shuffled(t.players)); break;
       case 'start': case 'next': tab = 'round'; newRound({ type: 'round', round: current + 1 }); break;
       case 'extra': newRound({ type: 'round', round: current + 1, extra: true }); break;
       case 'undo': newRound({ type: 'undo', round: current }); break;
-      case 'finish': apply({ type: 'finish', round: current }); tab = 'standings'; render(); break;
+      case 'finish': apply({ type: 'finish', round: current }); shownRound = null; tab = t.playoff ? 'round' : 'standings'; render(); break;
       case 'reopen': apply({ type: 'reopen' }); break;
       case 'share': await openShare({ onChange: () => { if (visible() && screen === 'open') whenIdle(render); } }); break;
       case 'dismiss': store.dismissProblems(); render(); break;
-      case 'again': await store.start({ name: t.name, players: t.players.map((p) => p.name), create: true }); show('open'); break;
+      case 'again': await store.start({
+        name: t.name, players: t.players.map((p) => p.name), format: t.format, topCut: t.topCut, timerMinutes: t.timerMinutes, untimed: t.untimed, create: true,
+      }); show('open'); break;
       case 'tab': tab = btn.dataset.tab; render(); break;
-      case 'round': shownRound = Number(btn.dataset.round); render(); break;
+      case 'round':
+        shownRound = Number(btn.dataset.round);
+        if (shownRound === current) shownRound = null; // and follow along from here
+        render();
+        break;
       case 'result': {
-        const round = Math.min(shownRound ?? Infinity, current);
+        const round = Number(btn.dataset.round);
         const [a, b] = [Number(btn.dataset.a), Number(btn.dataset.b)];
         const m = t.matches.find((x) => x.round === round && x.seat_a === a);
         const score = btn.getAttribute('aria-pressed') === 'true' ? null : btn.dataset.score.split(',').map(Number);
-        apply({ type: 'result', round, a, b, score, was: scoreOf(m), saw: m.other?.score ?? null });
+        await applyInBracket({ type: 'result', round, a, b, score, was: scoreOf(m), saw: m.other?.score ?? null });
         break;
       }
-      case 'drop': apply({ type: 'drop', player: id, dropped: !t.players.find((p) => p.id === id).dropped }); break;
+      case 'drop': await applyInBracket({ type: 'drop', player: id, dropped: !t.players.find((p) => p.id === id).dropped }); break;
       case 'clock': clock(t.timer.endsAt != null ? 'pause' : 'start'); break;
       case 'clock-reset': clock('reset'); break;
       case 'less': clock('adjust', -60000); break;
@@ -429,7 +507,7 @@ async function onClick(e) {
 
 function show(next) {
   screen = next;
-  tab = data()?.phase === 'done' ? 'standings' : 'round';
+  tab = data()?.phase === 'done' && !data().playoff ? 'standings' : 'round';
   shownRound = null;
   lastLeft = null;
   render();

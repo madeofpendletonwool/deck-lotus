@@ -187,15 +187,16 @@ export function act(op) {
 }
 
 /**
- * Pairings made while offline are read out to the room, so they go along with the operation and the
- * server keeps them. Online, the server pairs by itself, from results this page may not have yet.
+ * Pairings and brackets made while offline are read out to the room, so they go along with the
+ * operation and the server keeps them. Online, the server pairs by itself, from results this page may not have yet.
  */
 function announce(doc) {
   let t = doc.base;
   for (const op of doc.queue) {
     try {
       t = applyOp(t, op, ME, now());
-      if (op.type === 'round') op.pairs ||= t.matches.filter((m) => m.round === op.round).map((m) => [m.seat_a, m.seat_b]);
+      if (['round', 'playoff'].includes(op.type) && t.playoff) op.seeds ||= t.playoff.seeds;
+      else if (op.type === 'round') op.pairs ||= t.matches.filter((m) => m.round === op.round).map((m) => [m.seat_a, m.seat_b]);
     } catch {
       // Didn't apply here either
     }
@@ -216,9 +217,10 @@ async function push(doc) {
     sent.forEach((op, i) => {
       const { error } = row.results[i];
       // Two people started the round at once: both see the same pairings now, and nothing was lost
-      if (error && op.type === 'round' && !op.pairs) onChange('hint', error);
+      if (error && ['round', 'playoff'].includes(op.type) && !op.pairs && !op.seeds) onChange('hint', error);
       else if (error) doc.problems.push(`${describe(op, doc.data)}: ${error}`);
       else if (op.pairs && !samePairs(op, row.data)) doc.problems.push(`The tables for round ${op.round} are not the ones shown here before. Read them out again`);
+      else if (op.seeds && row.data.playoff && JSON.stringify(op.seeds) !== JSON.stringify(row.data.playoff.seeds)) doc.problems.push('The bracket is not the one shown here before. Read it out again');
     });
     take(doc, row);
   }
@@ -246,13 +248,14 @@ async function pushWhole(doc) {
 }
 
 const NAMES = {
-  add: 'Add players', remove: 'Remove a player', order: 'Change the seats', rename: 'Rename a player', settings: 'Change the settings',
+  playoff: 'Start the playoff', remove: 'Remove a player', order: 'Change the seats', rename: 'Rename a player', settings: 'Change the settings',
   finish: 'Finish the tournament', reopen: 'Reopen the tournament', clock: 'Change the clock',
 };
 function describe(op, t) {
   const name = (id) => t.players.find((p) => p.id === id)?.name ?? 'A player';
   if (op.type === 'result') return `Round ${op.round}, ${name(op.a)} against ${name(op.b)}, ${op.score ? op.score.slice(0, 2).join('-') : 'clear the result'}`;
   if (op.type === 'round') return `Start round ${op.round}`;
+  if (op.type === 'add') return `Add ${op.players.map((p) => p.name).join(', ')}`;
   if (op.type === 'undo') return `Undo round ${op.round}`;
   if (op.type === 'drop') return `${op.dropped ? 'Drop' : 'Return'} ${name(op.player)}`;
   return NAMES[op.type] ?? 'A change';

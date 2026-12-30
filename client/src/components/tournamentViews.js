@@ -3,15 +3,22 @@
  * HTML text; names are typed by people, so everything goes through esc().
  */
 import { esc } from '../utils/escape.js';
-import { podsOf, table, timeLeft } from '../../../shared/tournament.js';
+import { bracketOf } from '../../../shared/bracket.js';
+import { placesOf, podsOf, roundName, scoreOf, table, timeLeft } from '../../../shared/tournament.js';
 
 export const WARN_MS = 5 * 60000;
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 /** `action(row)` is a last cell for each player; `me` is the player to pick out. */
 export function standingsHtml(t, { action = null, me = null } = {}) {
-  const rows = table(t).map((r) => `<tr class="${t.topCut && r.rank <= t.topCut ? 'cut' : ''} ${t.topCut === r.rank ? 'cut-line' : ''} ${r.dropped ? 'dropped' : ''} ${r.id === me ? 'me' : ''}">
-      <td class="num">${r.rank}</td><th scope="row">${esc(r.player)}${r.dropped ? ' <span class="muted">dropped</span>' : ''}</th>
+  const standing = table(t);
+  const seeds = t.playoff?.seeds;
+  // Whoever is in the playoff, once it has started: someone who dropped before it isn't
+  const cut = (r) => (seeds ? seeds.includes(r.id) : r.rank <= t.topCut);
+  const last = seeds ? Math.max(...standing.filter(cut).map((r) => r.rank)) : t.topCut;
+  const lateFrom = new Map(t.players.filter((p) => p.late?.from > 1).map((p) => [p.id, p.late.from]));
+  const rows = standing.map((r) => `<tr class="${cut(r) ? 'cut' : ''} ${last === r.rank ? 'cut-line' : ''} ${r.dropped ? 'dropped' : ''} ${r.id === me ? 'me' : ''}">
+      <td class="num">${r.rank}</td><th scope="row">${esc(r.player)}${r.dropped ? ' <span class="muted">dropped</span>' : ''}${lateFrom.has(r.id) ? `<small>joined in round ${lateFrom.get(r.id)}</small>` : ''}</th>
       <td class="num"><strong>${r.points}</strong></td><td class="num">${r.wins}-${r.losses}-${r.draws}</td>
       <td class="num">${pct(r.oppMatchWinPct)}</td><td class="num">${pct(r.gameWinPct)}</td><td class="num">${pct(r.oppGameWinPct)}</td>
       ${action ? `<td class="act">${action(r)}</td>` : ''}</tr>`).join('');
@@ -19,7 +26,7 @@ export function standingsHtml(t, { action = null, me = null } = {}) {
       <thead><tr><th class="num">#</th><th>Player</th><th class="num" title="Match points: 3 for a win, 1 for a draw">MP</th><th class="num" title="Wins, losses, draws">Record</th>
       <th class="num" title="Opponents' match-win percentage">OMW%</th><th class="num" title="Game-win percentage">GW%</th><th class="num" title="Opponents' game-win percentage">OGW%</th>${action ? '<th class="act"></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table></div>
-    <p class="an-note">Ties break on OMW%, then GW%, then OGW%. A dropped player isn't paired again; their results still count for everyone they played.</p>`;
+    <p class="an-note">Ties break on OMW%, then GW%, then OGW%. A dropped player isn't paired again; their results still count for everyone they played.${lateFrom.size ? " Rounds that a late player missed don't count in anybody else's tiebreaks." : ''}</p>`;
 }
 
 /** Each pod as a table seen from above, with lines between round one opponents. */
@@ -27,7 +34,9 @@ export function seatingHtml(t, { me = null } = {}) {
   const first = t.matches.filter((m) => m.round === 1);
   const bye = first.find((m) => m.seat_b == null)?.seat_a;
   let seat = 0;
-  const pods = podsOf(t.players);
+  // Whoever came later wasn't at the draft
+  const later = t.players.filter((p) => p.late);
+  const pods = podsOf(t.players.filter((p) => !p.late));
   const drawn = pods.map((pod, i) => {
     const at = new Map(pod.map((p, j) => {
       const angle = (j / pod.length) * 2 * Math.PI - Math.PI / 2;
@@ -46,7 +55,60 @@ export function seatingHtml(t, { me = null } = {}) {
     return `<figure>${pods.length > 1 ? `<figcaption>Pod ${i + 1}</figcaption>` : ''}
       <svg viewBox="0 0 400 300" role="img" aria-label="Seats in order: ${esc(pod.map((p) => p.name).join(', '))}"><ellipse cx="200" cy="150" rx="128" ry="92"/>${lines}${seats}</svg></figure>`;
   }).join('');
-  return `<div class="tn-pods">${drawn}</div><p class="an-note">Lines join round 1 opponents. Seat 1 is at the top, then clockwise.</p>`;
+  return `<div class="tn-pods">${drawn}</div><p class="an-note">Lines join round 1 opponents. Seat 1 is at the top, then clockwise.${later.length ? ` Came later, without a seat: ${later.map((p) => esc(p.name)).join(', ')}.` : ''}</p>`;
+}
+
+const ordinal = (n) => `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
+/** '3rd', or '5th to 8th' for players who share places. */
+export const placeText = ({ from, to }) => (from === to ? ordinal(from) : `${ordinal(from)} to ${ordinal(to)}`);
+
+/** The winner of the final, once there is one. */
+export function championHtml(t) {
+  const [final] = bracketOf(t).at(-1);
+  if (final.winner == null) return '';
+  const name = (id) => esc(t.players.find((p) => p.id === id).name);
+  const rival = name(final.winner === final.a ? final.b : final.a);
+  const score = scoreOf(final.match);
+  return `<div class="tn-champion"><i class="ph ph-trophy"></i><div><strong>${name(final.winner)} wins the tournament</strong>
+    <span>${final.walkover || !score ? `${rival} dropped out of the final` : `${Math.max(score[0], score[1])}-${Math.min(score[0], score[1])} against ${rival} in the final`}</span></div></div>`;
+}
+
+/**
+ * The bracket: rounds side by side where there's room, and under each other on a phone, starting with
+ * the one being played.
+ */
+export function bracketHtml(t, { me = null } = {}) {
+  const rounds = bracketOf(t);
+  const names = new Map(t.players.map((p) => [p.id, p.name]));
+  const seedOf = new Map(t.playoff.seeds.map((id, i) => [id, i + 1]));
+  const open = rounds.findIndex((r) => r.some((s) => s.winner == null));
+  const now = open < 0 ? rounds.length - 1 : open;
+  const side = (s, id, feeder, score) => {
+    if (id === undefined) return `<div class="tn-tie-side unknown"><span class="seed"></span><span class="name">Winner at table ${feeder}</span></div>`;
+    if (id === null) return '<div class="tn-tie-side unknown"><span class="seed"></span><span class="name">Bye</span></div>';
+    const state = s.winner == null ? '' : s.winner === id ? 'won' : 'lost';
+    return `<div class="tn-tie-side ${state} ${id === me ? 'me' : ''}"><span class="seed" title="Seed ${seedOf.get(id)}">${seedOf.get(id)}</span><span class="name">${esc(names.get(id))}</span><span class="score">${s.walkover && state === 'lost' ? 'left' : score ?? ''}</span></div>`;
+  };
+  const columns = rounds.map((slots, i) => {
+    const ties = slots.map((s) => {
+      const score = s.match && s.b != null && !s.match.other ? scoreOf(s.match) : null;
+      const note = s.match?.other ? 'Score being settled' : s.winner == null ? `Table ${s.table}` : '';
+      return `<li class="tn-tie ${s.b === null ? 'bye' : ''} ${s.match && s.winner == null ? 'live' : ''}"><div class="tn-tie-box">
+        ${side(s, s.a, s.feeders[0], score?.[0])}${side(s, s.b, s.feeders[1], score?.[1])}${note ? `<small>${note}</small>` : ''}</div></li>`;
+    }).join('');
+    const byes = slots.filter((s) => s.b === null).map((s) => esc(names.get(s.a)));
+    return `<section style="--order: ${i >= now ? i - now : rounds.length - 1 - i}"><h3>${roundName(t, slots[0].round)}</h3>
+      ${byes.length ? `<p class="tn-byes">Straight to the next round: ${byes.join(', ')}</p>` : ''}<ol>${ties}</ol></section>`;
+  }).join('');
+  return `<div class="tn-bracket-room"><div class="tn-bracket ${rounds.length <= 3 ? 'narrow' : rounds.length === 4 ? 'middle' : rounds.length <= 6 ? 'wide' : ''}">${columns}</div></div>`;
+}
+
+/** Everyone's final place, or that they're still in it. `action(row)` is a last cell. */
+export function placesHtml(t, { me = null, action = null } = {}) {
+  const rows = placesOf(t).map((r) => `<tr class="${r.id === me ? 'me' : ''} ${r.from === 1 ? 'cut' : ''} ${r.dropped ? 'dropped' : ''}">
+      <td class="num">${r.from == null ? '<span class="muted">still in</span>' : r.from === r.to ? r.from : `${r.from}-${r.to}`}</td>
+      <th scope="row">${esc(r.name)}${r.dropped ? ' <span class="muted">dropped</span>' : ''}</th><td class="num">${r.seed ?? ''}</td>${action ? `<td class="act">${action(r)}</td>` : ''}</tr>`).join('');
+  return `<table class="tn-standings tn-places"><thead><tr><th class="num">Place</th><th>Player</th><th class="num">Seed</th>${action ? '<th class="act"></th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 /** Bring a clock up to date: the time in `el`, colored when it's nearly or past up. */

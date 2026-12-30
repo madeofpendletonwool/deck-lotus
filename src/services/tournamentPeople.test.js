@@ -73,6 +73,9 @@ const ALL_IN = [{ type: 'result', ...WIN }, { type: 'result', ...WIN, a: 2, b: 4
 /** Each operation at a moment when it makes sense: [operation, what happened before, who may]. */
 const STAFF = ['owner', 'co', 'judge'];
 const HOSTS = ['owner', 'co'];
+/** The four of the fixture and two more, as a team draft that is ready to start. */
+const SIX = [{ type: 'undo', round: 1 }, { type: 'add', players: [{ id: 5, name: 'P5' }, { id: 6, name: 'P6' }] }, { type: 'settings', format: 'team' },
+  { type: 'teams', teams: [{ id: 1, name: '', seats: [[1], [2], [3]] }, { id: 2, name: '', seats: [[4], [5], [6]] }] }];
 const OPERATIONS = {
   add: [{ players: [{ name: 'Zed' }] }, [], STAFF],
   remove: [{ player: 9 }, [{ type: 'add', players: [{ id: 9, name: 'Zed' }] }], STAFF],
@@ -88,6 +91,10 @@ const OPERATIONS = {
   report: [{ round: 1, opponent: 3, score: [2, 0, 0] }, [], []],
   drop: [{ player: 1, dropped: true }, [], STAFF],
   clock: [{ action: 'start' }, [], STAFF],
+  teams: [{ teams: [{ id: 1, name: '', seats: [[6], [5], [4]] }] }, SIX, HOSTS],
+  seat: [{ player: 1, swap: 6 }, SIX, HOSTS],
+  team: [{ team: 2, name: 'Reds' }, SIX, HOSTS],
+  sub: [{ player: 1, by: { name: 'Zed' } }, [...SIX, { type: 'round', round: 1 }], STAFF],
 };
 const base = (who) => who.replace(/Key$/, '');
 
@@ -411,4 +418,46 @@ test('backups: the server’s own brings people back, somebody’s own file does
   restoreBackup(stolen, { userId: eve.id });
   assert.deepEqual((await call(eve.headers, 'GET', '/tournaments/matches')).body.tournaments.map((x) => x.deleted), [true]);
   assert.deepEqual(sql('SELECT * FROM tournament_people WHERE user_id = ?', eve.id), []);
+});
+
+test('a substitution in a team draft: both people keep their account and their own matches', async () => {
+  const t = await fixture(...SIX, { type: 'round', round: 1 }); // lina is P1, a phone has P2
+  const zoe = await account('zoe');
+  const op = async (...ops) => {
+    const { body } = await call(WHO.judge, 'POST', `${t.path}/ops`, { ops });
+    assert.deepEqual(body.results.map((r) => r.error), ops.map(() => null));
+    return body.data;
+  };
+  const mine = async (who) => (await call(who.headers, 'GET', '/tournaments/matches')).body.tournaments.find((x) => x.name === 'Night' && x.team);
+  // P1 meets 5, 6 and 4
+  await op({ type: 'result', round: 1, a: 1, b: 5, score: [2, 0, 0] }, { type: 'sub', player: 1, by: { id: 9, name: 'Zoe' } });
+  t.add(zoe, 'player', 9);
+  await op({ type: 'result', round: 2, a: 9, b: 6, score: [1, 2, 0] });
+  const seen = (h) => h.matches.map((m) => [m.stage, m.opponent, m.result]);
+  assert.deepEqual(seen(await mine(lina)), [['Round 1', 'P5', 'win']]);
+  assert.deepEqual(seen(await mine(zoe)), [['Round 2', 'P6', 'loss'], ['Round 3', 'P4', null]]);
+  assert.deepEqual((await mine(zoe)).team, { name: 'Team A', against: 'Team B', score: [1, 1], result: null });
+  // P1 comes back, then leaves for good: their link never moved
+  await op({ type: 'sub', player: 9, by: { id: 1 } }, { type: 'drop', player: 1, dropped: true });
+  assert.deepEqual(seen(await mine(lina)), [['Round 1', 'P5', 'win'], ['Round 3', 'P4', 'left']]);
+  assert.deepEqual(seen(await mine(zoe)), [['Round 2', 'P6', 'loss']]);
+  const { lines } = (await call(WHO.owner, 'GET', `${t.path}/activity`)).body;
+  assert.deepEqual(lines.slice(0, 5).map((l) => l.text), [
+    'P1 left without a substitute', 'P1 is back in Team A, in place of Zoe', 'Round 2, Zoe against P6: 1-2', "Zoe took P1's place in Team A", 'Round 1, P1 against P5: 2-0',
+  ]);
+
+  // Through a backup, onto a server where the tournament is gone
+  const file = createBackup();
+  const before = svc.getTournament(ann.id, t.id);
+  const people = () => sql('SELECT user_id, player_id FROM tournament_people WHERE role = \'player\' AND tournament_id = (SELECT MAX(id) FROM tournaments) ORDER BY player_id');
+  sql('DELETE FROM tournaments WHERE id = ?', t.id);
+  assert.equal(await mine(zoe), undefined);
+  restoreBackup(JSON.parse(JSON.stringify(file)), {});
+  const [{ id }] = sql('SELECT MAX(id) AS id FROM tournaments');
+  assert.deepEqual(svc.getTournament(ann.id, id).data, before.data);
+  assert.deepEqual(people(), [{ user_id: lina.id, player_id: 1 }, { user_id: zoe.id, player_id: 9 }]);
+  // Deleted: each keeps a copy, with the team's result
+  svc.deleteTournament(ann.id, id);
+  const kept = await mine(zoe);
+  assert.deepEqual([kept.deleted, kept.format, kept.team.name, seen(kept)], [true, 'team', 'Team A', [['Round 2', 'P6', 'loss']]]);
 });

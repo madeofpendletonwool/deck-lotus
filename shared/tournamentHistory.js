@@ -2,6 +2,8 @@
  * One player's side of a tournament, for the match history of the account linked to them:
  *
  * { name, date, player: their name, players: how many, format, phase, place: { from, to } | null,
+ *   team: { name, against, score: [their match wins, the others'], result: 'win' | 'loss' | 'draw' | null
+ *           while it's open } | null,         in a team draft, instead of a place
  *   matches: [{ round, stage: 'Round 2' | 'Semifinal', opponent: name | null, score: [mine, theirs,
  *               draws] | null, result }] }
  *
@@ -10,6 +12,7 @@
  * scores disagree; and null for a match without a result.
  */
 import { bracketOf } from './bracket.js';
+import { isTeam, podScore, seatOf, teamName, walkover } from './teams.js';
 import { inBracket, matchName, placesOf, scoreOf } from './tournament.js';
 
 export const PLAYED = ['win', 'loss', 'draw'];
@@ -29,13 +32,24 @@ export function historyOf(t, playerId, date = null) {
     if (m.seat_b == null) result = 'bye';
     else if (m.other) result = 'disputed';
     else if (score) result = score[0] > score[1] ? 'win' : score[0] < score[1] ? 'loss' : 'draw';
-    else if (slot?.walkover) result = me.dropped ? 'left' : 'walkover';
+    else if (slot?.walkover || (isTeam(t) && walkover(t, m))) result = me.dropped ? 'left' : 'walkover';
     return { round: m.round, stage: matchName(t, m.round), opponent: names.get(mine ? m.seat_b : m.seat_a) ?? null, score, result };
   });
-  const place = t.phase === 'done' ? placesOf(t).find((p) => p.id === playerId) : null;
+  const place = t.phase === 'done' && !isTeam(t) ? placesOf(t).find((p) => p.id === playerId) : null;
   return {
     name: t.name, date, player: me.name, players: t.players.length, format: t.format, phase: t.phase,
-    place: place?.from ? { from: place.from, to: place.to } : null, matches,
+    place: place?.from ? { from: place.from, to: place.to } : null, team: isTeam(t) ? teamPart(t, playerId) : null, matches,
+  };
+}
+
+function teamPart(t, playerId) {
+  const at = seatOf(t, playerId);
+  if (!at || t.phase === 'setup') return null;
+  const { wins, winner, drawn } = podScore(t, at.team >> 1);
+  const side = at.team % 2;
+  return {
+    name: teamName(t, at.team), against: teamName(t, at.team + (side ? -1 : 1)), score: [wins[side], wins[1 - side]],
+    result: drawn ? 'draw' : winner == null ? null : winner === at.team ? 'win' : 'loss',
   };
 }
 
@@ -57,9 +71,14 @@ export function cleanHistory(src) {
     score: Array.isArray(m.score) && m.score.length === 3 ? m.score.map((n) => int(n, 9)) : null,
     result: RESULTS.includes(m.result) ? m.result : null,
   }));
+  const team = src.team && typeof src.team === 'object' && line(src.team.name, 30) ? {
+    name: line(src.team.name, 30), against: line(src.team.against, 30) || null,
+    score: Array.isArray(src.team.score) && src.team.score.length === 2 ? src.team.score.map((n) => int(n, 9)) : null,
+    result: PLAYED.includes(src.team.result) ? src.team.result : null,
+  } : null;
   const [from, to] = [int(src.place?.from, 256), int(src.place?.to, 256)];
   return matches.length ? {
     name: line(src.name, 80), date: line(src.date, 30) || null, player: line(src.player, 40), players: int(src.players, 256),
-    format: src.format === 'single' ? 'single' : 'swiss', phase: src.phase === 'done' ? 'done' : 'playing', place: from && to ? { from, to } : null, matches,
+    format: ['single', 'team'].includes(src.format) ? src.format : 'swiss', phase: src.phase === 'done' ? 'done' : 'playing', place: from && to ? { from, to } : null, team, matches,
   } : null;
 }

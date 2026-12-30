@@ -1,6 +1,6 @@
 /**
- * The Tournament page (/tournament): Swiss rounds, a playoff after them, or single elimination, for any
- * draft, prerelease or casual night. Setup, then three tabs: this round's matches (with the bracket, once
+ * The Tournament page (/tournament): Swiss rounds, a playoff after them, single elimination or a team
+ * draft (tournamentTeams.js), for any draft, prerelease or casual night. Setup, then three tabs: this round's matches (with the bracket, once
  * there is one), standings, and who sits where. The rules are in shared/tournament.js; saving is in
  * services/tournamentStore.js. The public page that players open is
  * its own small app in client/src/live.js, and the link to it is in tournamentShare.js.
@@ -12,16 +12,19 @@ import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
 import { confirmDialog, showToast } from '../utils/ui.js';
 import {
-  MAX_ROUNDS, RESULTS, SHORT_RESULTS, TOP_CUTS, inBracket, matchName, pairsAcross, placesOf, progress, roundName, sameScore,
-  scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
+  MAX_ROUNDS, TOP_CUTS, hasClock, inBracket, pairsAcross, placesOf, progress, roundName, scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
 } from '../../../shared/tournament.js';
+import { holderOf, isDefaultName, isTeam, teamProblem } from '../../../shared/teams.js';
 import {
   WARN_MS, bracketHtml, championHtml, idleDrawing, placesHtml, redraw, seatingHtml, showClock, standingsHtml,
 } from './tournamentViews.js';
 import { closeDialogs, openLatePlayer, openPlayoff, readNames, refreshDialog } from './tournamentDialogs.js';
 import { forgetMatches, loadMatches, matchesHtml, pickDeck, searchMatches } from './tournamentMatches.js';
+import { bracketTitle, matchHtml } from './tournamentMatch.js';
 import { ROLE_NAMES, openActivity, openPeople } from './tournamentPeople.js';
 import { openShare } from './tournamentShare.js';
+import { arrange, bringBack, openLeaving, openMove, playerAction, podsHtml, teamListHtml, teamSetupHtml, toTeam } from './tournamentTeams.js';
+import { pods, teamStandingsHtml } from './teamViews.js';
 import '../styles/tournament.css';
 
 const POLL_MS = 5000;
@@ -29,18 +32,18 @@ const INVITATIONS_MS = 20000;
 const MATCHES = '/tournament/matches';
 /** [id, label, icon] */
 const tabsOf = (t) => [
-  ['round', !t.playoff ? 'Round' : t.format === 'single' ? 'Bracket' : 'Playoff', 'ph-sword'],
+  ['round', isTeam(t) ? 'Matches' : !t.playoff ? 'Round' : t.format === 'single' ? 'Bracket' : 'Playoff', 'ph-sword'],
   t.format === 'single' ? ['standings', 'Players', 'ph-users'] : ['standings', 'Standings', 'ph-ranking'],
   ['seating', 'Seating', 'ph-users-three'],
 ];
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const scoreText = (s) => (s[0] === s[1] ? `draw ${s[0]}-${s[1]}` : `${s[0]}-${s[1]}`);
 
 let root = null;
 let screen = 'open'; // 'open' | 'list' | 'matches'
 let tab = 'round';
 let shownRound = null; // null: the current one
+const podRounds = new Map(); // the same for each pod of a team draft: its index -> a round
 let past = [];
 let asked = []; // invitations waiting for an answer
 let askedAt = 0;
@@ -228,7 +231,7 @@ function listHtml() {
 
 function pastHtml() {
   const rows = past.map((t) => {
-    const state = t.winner ? `Won by ${esc(t.winner)}` : t.phase === 'done' ? 'Finished' : t.phase === 'setup' ? 'Not started' : t.stage ?? `Round ${t.round} of ${t.rounds}`;
+    const state = t.winner ? `Won by ${esc(t.winner)}` : t.phase === 'done' ? esc(t.stage ?? 'Finished') : t.phase === 'setup' ? 'Not started' : t.stage ? esc(t.stage) : `Round ${t.round} of ${t.rounds}`;
     const date = new Date(`${t.created_at.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
     const own = t.role === 'owner';
     return `<li class="tn-past">
@@ -266,6 +269,8 @@ function problemsHtml() {
 function setupHtml(t) {
   const n = t.players.length;
   const single = t.format === 'single';
+  const team = isTeam(t);
+  const problem = team && teamProblem(t);
   const auto = suggestedRounds(n);
   const seats = t.players.map((p, i) => `<li class="tn-seat" data-seat="${i}">
       <span class="tn-grip" draggable="true" title="Drag to another seat"><i class="ph ph-dots-six-vertical"></i></span>
@@ -284,21 +289,23 @@ function setupHtml(t) {
           <input type="text" name="names" placeholder="Add a player, or several with commas" autocomplete="off" enterkeyhint="done" aria-label="Players to add">
           <button type="submit" class="btn btn-secondary">Add</button>
         </form>
-        ${n ? `<ol class="tn-seats">${seats}</ol>
+        ${team && n ? teamSetupHtml(t) : n ? `<ol class="tn-seats">${seats}</ol>
           <button type="button" class="btn btn-ghost btn-sm" data-act="shuffle" ${n < 2 ? 'disabled' : ''}><i class="ph ph-shuffle"></i> Shuffle ${single ? 'order' : 'seats'}</button>
           ${single ? '<p class="an-note tn-order">The order is the seeding as well as the seats: number 1 is the top seed. Shuffle for a random bracket. Byes go to the top.</p>' : ''}`
-    : '<p class="muted">Add at least two. The order is the seating order for the draft.</p>'}
+    : `<p class="muted">${team ? 'Six for each pod: two teams of three.' : 'Add at least two. The order is the seating order for the draft.'}</p>`}
       </section>
       <section class="tn-options">
         <h3>Settings</h3>
         <label><span>Name</span><input type="text" data-field="name" value="${esc(t.name)}" maxlength="80" placeholder="Friday draft"></label>
-        <label><span>Format</span><select data-field="format"><option value="swiss">Swiss rounds</option><option value="single" ${single ? 'selected' : ''}>Single elimination</option></select></label>
-        ${single ? '' : `<label><span>Rounds</span><select data-field="rounds"><option value="">${auto} (suggested)</option>${roundOptions}</select></label>`}
+        <label><span>Format</span><select data-field="format"><option value="swiss">Swiss rounds</option><option value="single" ${single ? 'selected' : ''}>Single elimination</option><option value="team" ${team ? 'selected' : ''}>Team draft (3 against 3)</option></select></label>
+        ${team ? "<p class=\"an-note\">Two teams of three to a pod. Three rounds, and everybody plays each opponent once. First to 5 match wins.</p>" : ''}
+        ${single || team ? '' : `<label><span>Rounds</span><select data-field="rounds"><option value="">${auto} (suggested)</option>${roundOptions}</select></label>`}
         <label><span>Minutes per round</span><input type="number" data-field="timerMinutes" min="1" max="600" value="${t.timerMinutes}" inputmode="numeric"></label>
-        ${single ? `<label class="tn-check"><input type="checkbox" data-field="untimed" ${untimedOf(t) ? 'checked' : ''}><span>No time limit</span></label>` : `
+        ${single || team ? `<label class="tn-check"><input type="checkbox" data-field="untimed" ${untimedOf(t) ? 'checked' : ''}><span>No time limit${team ? '<small>Each pod moves on by itself. With a clock, everybody has the same one, and it waits for the last pod.</small>' : ''}</span></label>` : `
         <label><span>Playoff after the rounds</span><select data-field="topCut">${TOP_CUTS.map((c) => `<option value="${c}" ${t.topCut === c ? 'selected' : ''}>${c ? `Top ${c}` : 'None'}</option>`).join('')}</select></label>
         <label class="tn-check"><input type="checkbox" data-field="acrossTable" ${pairsAcross(t) ? 'checked' : ''}><span>Pair round 1 across the table<small>So nobody opens against who they passed to. Off: random.</small></span></label>`}
-        <button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button>
+        <button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 || problem ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button>
+        ${problem ? `<p class="tn-why" role="status">${esc(problem)}</p>` : ''}
       </section>
     </div>`;
 }
@@ -307,25 +314,30 @@ function setupHtml(t) {
 function waitingHtml(t) {
   const n = t.players.length;
   const single = t.format === 'single';
-  const facts = [single ? 'Single elimination' : plural(t.rounds ?? suggestedRounds(n), 'Swiss round'), !single && t.topCut ? `top ${t.topCut} playoff` : null, single && untimedOf(t) ? 'no time limit' : `${t.timerMinutes} minutes a round`];
+  const team = isTeam(t);
+  const problem = team && teamProblem(t);
+  const facts = [team ? 'Team draft, three rounds' : single ? 'Single elimination' : plural(t.rounds ?? suggestedRounds(n), 'Swiss round'), t.topCut && !single ? `top ${t.topCut} playoff` : null, (single || team) && untimedOf(t) ? 'no time limit' : `${t.timerMinutes} minutes a round`];
   return `${header(esc(t.name || 'Tournament'))}
     <p class="tn-facts">${facts.filter(Boolean).join(', ')}. The organizer can change this until play starts.</p>
     <form class="tn-add tn-waiting" data-form="add">
       <input type="text" class="tn-input" name="names" placeholder="Add a player" autocomplete="off" enterkeyhint="done" aria-label="Players to add">
       <button type="submit" class="btn btn-secondary">Add</button>
     </form>
-    ${n ? `<ol class="tn-seats">${t.players.map((p, i) => `<li class="tn-seat"><span class="tn-seat-no">${i + 1}</span><span class="tn-seated">${esc(p.name)}</span></li>`).join('')}</ol>` : '<p class="muted">No players yet.</p>'}
-    <div class="tn-actions"><button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button></div>`;
+    ${team ? teamListHtml(t) : ''}
+    ${n && !(team && t.teams.length) ? `<ol class="tn-seats">${t.players.map((p, i) => `<li class="tn-seat"><span class="tn-seat-no">${i + 1}</span><span class="tn-seated">${esc(p.name)}</span></li>`).join('')}</ol>` : n ? '' : '<p class="muted">No players yet.</p>'}
+    ${problem ? `<p class="tn-why" role="status">${esc(problem)} The organizer makes the teams.</p>` : ''}
+    <div class="tn-actions"><button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 || problem ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button></div>`;
 }
 
 function playHtml(t) {
   const p = progress(t);
   const done = t.phase === 'done';
-  const clock = !done && !(t.playoff && (untimedOf(t) || winnerOf(t) != null));
+  const clock = hasClock(t);
+  const where = isTeam(t) && pods(t) > 1 && !clock ? `${pods(t)} pods` : t.playoff ? roundName(t, p.current) : `Round ${p.current} / ${p.total}`;
   const panel = tab === 'standings' ? playersHtml(t, done) : tab === 'seating' ? seatingHtml(t) : roundHtml(t, p);
   return `${header(esc(t.name || 'Tournament'))}
     <div class="tn-bar">
-      <strong>${done ? 'Finished' : t.playoff ? roundName(t, p.current) : `Round ${p.current} / ${p.total}`}</strong>
+      <strong>${done ? 'Finished' : where}</strong>
       ${!clock ? '' : `<div class="tn-clock">
         <span class="tn-time" role="timer"></span>
         <button type="button" class="btn btn-secondary btn-sm" data-act="clock">${t.timer.endsAt != null ? 'Pause' : 'Start'}</button>
@@ -339,6 +351,7 @@ function playHtml(t) {
 }
 
 function playersHtml(t, done) {
+  if (isTeam(t)) return teamStandingsHtml(t, { action: done ? null : (r) => playerAction(t, r) });
   const single = t.format === 'single';
   // Once there's a bracket, only for those who can still win it, and anyone dropped by mistake
   const inIt = t.playoff && new Set(placesOf(t).filter((p) => p.seed && (p.from == null || p.dropped)).map((p) => p.id));
@@ -356,38 +369,17 @@ function playersHtml(t, done) {
 }
 
 function roundHtml(t, p) {
+  if (isTeam(t)) return podsHtml(t, podRounds) + teamActions(t, p);
   const bracket = !!t.playoff;
   const newest = Math.max(...t.matches.map((m) => m.round));
   const round = Math.min(shownRound ?? p.current, newest);
   const atNow = round === p.current;
-  const names = new Map(t.players.map((x) => [x.id, x.name]));
-  const records = inBracket(t, round) ? new Map(t.playoff.seeds.map((id, i) => [id, `Seed ${i + 1}`]))
+  const under = inBracket(t, round) ? new Map(t.playoff.seeds.map((id, i) => [id, `Seed ${i + 1}`]))
     : new Map(table(t).map((r) => [r.id, `${r.wins}-${r.losses}-${r.draws}`]));
-  const gone = new Set(t.players.filter((x) => x.dropped).map((x) => x.id));
   const done = t.phase === 'done';
-  const same = (m, s) => !m.other && sameScore(scoreOf(m), s);
-  const first = (id) => esc(names.get(id));
-  const from = (m, by) => (by === 'a' ? first(m.seat_a) : by === 'b' ? first(m.seat_b) : by === 'both' ? 'Both players' : 'The organizer');
-  // Two people running it gave different scores: the one that came last counts for now
-  const claimant = (m, by, latest) => (m.by === 'staff' && m.other.by === 'staff' ? `The ${latest ? 'last' : 'first'} one entered was` : `${from(m, by)}${by === 'both' ? ' say' : ' says'}`);
-  const side = (m, id, won) => `<div class="tn-side ${won ? 'won' : ''}"><strong>${esc(names.get(id))}</strong><span>${records.get(id)}</span></div>`;
   // Now, in the bracket: also matches of the next round that can start already
   const shown = t.matches.filter((m) => (bracket && atNow ? m.round >= round : m.round === round) && !(inBracket(t, m.round) && m.seat_b == null));
-  const cards = (done && shownRound == null && bracket ? [] : shown).map((m) => {
-    const scores = (list) => list.filter((s) => !inBracket(t, m.round) || s[0] !== s[1]);
-    const left = inBracket(t, m.round) && !m.reported && [m.seat_a, m.seat_b].filter((id) => gone.has(id));
-    if (m.seat_b == null) return `<li class="tn-match bye">${side(m, m.seat_a, false)}<span class="tn-bye">Bye</span></li>`;
-    const button = (s, label) => `<button type="button" class="${same(m, s) ? 'active' : ''}" data-act="result" data-round="${m.round}" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${s.join(',')}" aria-pressed="${same(m, s)}" ${done ? 'disabled' : ''}>${label}</button>`;
-    const claim = (score, by, latest) => `<button type="button" class="btn btn-secondary btn-sm" data-act="result" data-round="${m.round}" data-a="${m.seat_a}" data-b="${m.seat_b}" data-score="${score.join(',')}" ${done ? 'disabled' : ''}>${claimant(m, by, latest)} ${scoreText(score)}</button>`;
-    return `<li class="tn-match ${m.other ? 'disputed' : m.reported || left?.length === 1 ? 'in' : ''}">
-      <span class="tn-table">${inBracket(t, m.round) ? `${matchName(t, m.round)} · ` : ''}Table ${m.table}${!m.other && ['a', 'b', 'both'].includes(m.by) ? ` · ${m.by === 'both' ? 'both players agree' : `reported by ${from(m, m.by)}`}` : ''}</span>
-      <div class="tn-players">${side(m, m.seat_a, m.reported && m.wins_a > m.wins_b)}<span class="tn-vs">vs</span>${side(m, m.seat_b, m.reported && m.wins_b > m.wins_a)}</div>
-      ${m.other ? `<div class="tn-claims"><strong>The scores don't match. Which is right?</strong>${claim(scoreOf(m), m.by, true)}${claim(m.other.score, m.other.by, false)}</div>` : ''}
-      ${left?.length === 1 ? `<p class="tn-left">${first(left[0])} dropped out, so ${first(left[0] === m.seat_a ? m.seat_b : m.seat_a)} goes through.</p>` : ''}
-      <div class="tn-results" role="group" aria-label="Result, ${esc(names.get(m.seat_a))} first">${scores(RESULTS).map((s) => button(s, `${s[0]}-${s[1]}`)).join('')}</div>
-      <div class="tn-results short" role="group" aria-label="Unfinished match">${scores(SHORT_RESULTS).map((s) => button(s, s[2] ? 'Draw' : `${s[0]}-${s[1]}`)).join('')}</div>
-    </li>`;
-  }).join('');
+  const cards = (done && shownRound == null && bracket ? [] : shown).map((m) => matchHtml(t, m, { under, title: bracketTitle(t, m) })).join('');
   const look = p.unsettled.filter((r) => r !== round).map((r) => `<button type="button" class="btn btn-secondary btn-sm" data-act="round" data-round="${r}">Settle round ${r}</button>`).join('');
   const note = inBracket(t, round) ? "A corrected result puts the right player in the next match."
     : bracket ? "Corrections change the standings, not who is in the playoff." : 'Corrections change the standings, not pairings already made.';
@@ -402,20 +394,32 @@ function roundHtml(t, p) {
     ${inBracket(t, round) ? `${winnerOf(t) != null && t.format !== 'single' ? `<h3 class="tn-part">Final places</h3>${placesHtml(t)}` : ''}<h3 class="tn-part">Bracket</h3>${bracketHtml(t)}` : ''}`;
 }
 
-function roundActions(t, p) {
-  const ends = store.can('finish');
-  if (t.phase === 'done') {
-    return `<div class="tn-actions">${store.role() === 'owner' ? button('again', 'New tournament, same players', { look: 'primary' }) : ''}
-      ${ends ? button('reopen', 'Reopen to correct a result') : '<span class="muted">Only the organizer can reopen it.</span>'}</div>`;
-  }
-  const over = '<span class="muted">All results are in. The organizer finishes the tournament.</span>';
-  const waiting = `${p.open ? `<span class="muted">${plural(p.open, 'result')} to come</span>` : ''}
+const doneActions = (t) => `<div class="tn-actions">${store.role() === 'owner' ? button('again', `New tournament, same ${isTeam(t) ? 'teams' : 'players'}`, { look: 'primary' }) : ''}
+      ${store.can('finish') ? button('reopen', 'Reopen to correct a result') : '<span class="muted">Only the organizer can reopen it.</span>'}</div>`;
+const OVER = '<span class="muted">All results are in. The organizer finishes the tournament.</span>';
+const waitingFor = (p) => `${p.open ? `<span class="muted">${plural(p.open, 'result')} to come</span>` : ''}
     ${p.disputed ? `<span class="tn-warn">${plural(p.disputed, 'match', 'matches')} to settle</span>` : ''}`;
+const clockChoice = (t) => store.can('settings') && button('untimed', untimedOf(t) ? 'Use the round clock' : 'Play without the clock');
+
+/** All the matches are there from the start, so there are no rounds to start. */
+function teamActions(t, p) {
+  if (t.phase === 'done') return doneActions(t);
+  const finish = store.can('finish') ? button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish }) : p.canFinish ? OVER : '';
+  return `<div class="tn-actions">${finish}
+    ${t.matches.some((m) => m.reported) ? '' : button('undo', 'Back to setup')}
+    ${p.open ? button('leaving', 'A player is leaving') : ''}${more([p.open && clockChoice(t)])}${waitingFor(p)}</div>`;
+}
+
+function roundActions(t, p) {
+  if (t.phase === 'done') return doneActions(t);
+  const ends = store.can('finish');
+  const over = OVER;
+  const waiting = waitingFor(p);
   if (t.playoff) {
     const fresh = !t.matches.some((m) => inBracket(t, m.round) && m.seat_b != null && m.reported);
     return `<div class="tn-actions">${winnerOf(t) == null ? '' : ends ? button('finish', 'Finish tournament', { look: 'primary', off: !p.canFinish }) : p.canFinish ? over : ''}
       ${fresh ? button('undo', t.format === 'single' ? 'Back to setup' : 'Take the playoff back') : ''}
-      ${winnerOf(t) == null && store.can('settings') ? more([button('untimed', untimedOf(t) ? 'Use the round clock' : 'Play without the clock')]) : ''}${waiting}</div>`;
+      ${winnerOf(t) == null ? more([clockChoice(t)]) : ''}${waiting}</div>`;
   }
   const fresh = !t.matches.some((m) => m.round === p.current && m.seat_b != null && m.reported);
   const last = p.current >= p.total;
@@ -505,6 +509,10 @@ function onChange(e) {
   const { field, id } = e.target.dataset;
   const t = data();
   if (!field || !t) return;
+  if (field === 'rival') {
+    apply(arrange('rival', { from: Number(id), to: Number(e.target.value) }));
+    return;
+  }
   // Drawn again only when something else on the page depends on it: a redraw between leaving a
   // field and the click that left it would swallow the click
   const value = e.target.value.trim();
@@ -517,6 +525,14 @@ function onChange(e) {
       return;
     }
     store.act({ type: 'rename', player: old.id, name: value });
+  } else if (field === 'team') {
+    try {
+      store.act({ type: 'team', team: Number(id), name: value });
+    } catch (error) {
+      const { name } = t.teams.find((x) => x.id === Number(id)) ?? { name: '' };
+      e.target.value = isDefaultName(name) ? '' : name;
+      showToast(error.message, 'info');
+    }
   } else if (field === 'name') set({ name: value });
   else if (field === 'timerMinutes') {
     const minutes = Math.min(600, Math.max(1, Math.round(Number(value)) || 50));
@@ -532,6 +548,13 @@ function onChange(e) {
   else if (field === 'topCut') set({ topCut: Number(value) });
 }
 
+/** Whoever is in the teams now, for another draft. */
+function sameTeams(t) {
+  const name = (id) => t.players.find((p) => p.id === id).name;
+  const teams = t.teams.map((x) => ({ name: x.name, players: x.seats.map((s) => name(holderOf(s))) }));
+  return { teams, players: teams.flatMap((x) => x.players) };
+}
+
 async function onClick(e) {
   const btn = e.target.closest('[data-act]');
   if (!btn) return;
@@ -541,7 +564,7 @@ async function onClick(e) {
   const id = Number(btn.dataset.id);
   const { current } = t ? progress(t) : {};
   const clock = (action, ms) => { lastLeft = null; apply({ type: 'clock', round: current, action, ms }); };
-  const newRound = (op) => { lastLeft = null; apply(op); shownRound = null; render(); };
+  const newRound = (op) => { lastLeft = null; apply(op); shownRound = null; podRounds.clear(); render(); };
   try {
     switch (act) {
       case 'retry': openPage(); break;
@@ -594,19 +617,36 @@ async function onClick(e) {
         break;
       }
       case 'remove': apply({ type: 'remove', player: id }); break;
+      case 'teams-random': case 'teams-listed': case 'teams-shuffle': apply(arrange(act)); break;
+      case 'to-team': apply(toTeam(id, btn.dataset.team)); break;
+      case 'move': openMove({ player: id, apply }); break;
+      case 'leaving': openLeaving({ player: id || null, apply }); break;
+      case 'back': apply(bringBack(t, id)); break;
+      case 'pod-round': {
+        const pod = Number(btn.dataset.pod);
+        // The one that is on goes back to following the pod
+        if (btn.getAttribute('aria-pressed') === 'true') podRounds.delete(pod);
+        else podRounds.set(pod, Number(btn.dataset.round));
+        render();
+        break;
+      }
       case 'late': openLatePlayer({ apply }); break;
       case 'cut': openPlayoff({ apply: (op) => { lastLeft = null; shownRound = null; apply(op); } }); break;
       case 'untimed': lastLeft = null; apply({ type: 'settings', untimed: !untimedOf(t) }); break;
       case 'shuffle': order(shuffled(t.players)); break;
-      case 'start': case 'next': tab = 'round'; newRound({ type: 'round', round: current + 1 }); break;
+      case 'start': case 'next':
+        tab = 'round';
+        newRound({ type: 'round', round: current + 1 });
+        if (act === 'start') window.scrollTo(0, 0); // the button was at the end of a long list
+        break;
       case 'extra': newRound({ type: 'round', round: current + 1, extra: true }); break;
       case 'undo': newRound({ type: 'undo', round: current }); break;
-      case 'finish': apply({ type: 'finish', round: current }); shownRound = null; tab = t.playoff ? 'round' : 'standings'; render(); break;
+      case 'finish': apply({ type: 'finish', round: current }); shownRound = null; podRounds.clear(); tab = t.playoff || isTeam(t) ? 'round' : 'standings'; render(); break;
       case 'reopen': apply({ type: 'reopen' }); break;
       case 'share': await openShare({ onChange: () => { if (visible() && screen === 'open') whenIdle(render); } }); break;
       case 'dismiss': store.dismissProblems(); render(); break;
       case 'again': await store.start({
-        name: t.name, players: t.players.map((p) => p.name), format: t.format, topCut: t.topCut, timerMinutes: t.timerMinutes, untimed: t.untimed, create: true,
+        ...(isTeam(t) ? sameTeams(t) : { players: t.players.map((p) => p.name) }), name: t.name, format: t.format, topCut: t.topCut, timerMinutes: t.timerMinutes, untimed: t.untimed, create: true,
       }); show('open'); break;
       case 'tab': tab = btn.dataset.tab; render(); break;
       case 'round':
@@ -641,8 +681,9 @@ async function onClick(e) {
 function show(next) {
   screen = next;
   setUrl('/tournament');
-  tab = data()?.phase === 'done' && !data().playoff ? 'standings' : 'round';
+  tab = data()?.phase === 'done' && !data().playoff && !isTeam(data()) ? 'standings' : 'round';
   shownRound = null;
+  podRounds.clear();
   lastLeft = null;
   render();
 }

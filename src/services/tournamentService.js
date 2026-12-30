@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import db from '../db/connection.js';
 import { cleanTournament, inBracket, progress, roundName, sameScore, scoreOf, winnerOf } from '../../shared/tournament.js';
 import { HOST, applyOp } from '../../shared/tournamentOps.js';
+import { isTeam, teamSummary } from '../../shared/teams.js';
 import { describeChange } from '../../shared/tournamentLog.js';
 import { keepHistory } from './tournamentHistoryService.js';
 
@@ -131,6 +132,7 @@ export function listTournaments(userId) {
       ...rest, name: data.name, format: data.format, phase: data.phase, players: data.players.length, round: current, rounds: total,
       stage: inBracket(data) ? roundName(data, current) : null, // 'Semifinals'
       winner: data.players.find((p) => p.id === winner)?.name ?? null,
+      ...(isTeam(data) && teamSummary(data)), // the team that won, or the score
     };
   });
 }
@@ -171,6 +173,7 @@ export function saveTournament(userId, id, { data, rev, writer } = {}) {
   const stored = cleanTournament(JSON.parse(row.data));
   // A page from before brackets would turn its matches into Swiss rounds
   if (stored.playoff && data.playoff === undefined) throw fail(409, 'This tournament has a bracket. Reload the page to change it');
+  if (stored.teams && data.teams === undefined) throw fail(409, 'This is a team draft. Reload the page to change it');
   const next = cleanTournament(keepUnknown(data, stored));
   db.transaction(() => {
     store(row.id, next, key(writer));

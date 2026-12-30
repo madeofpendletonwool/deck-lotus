@@ -72,7 +72,7 @@ test('the page shows the tournament and nothing about accounts', async () => {
   const { token } = await shared('page', { reporting: false });
   assert.match(token, /^[\w-]{22}$/);
   const page = await call('GET', `/live/${token}`);
-  assert.deepEqual(Object.keys(page).sort(), ['format', 'matches', 'name', 'now', 'phase', 'picked', 'players', 'playoff', 'reporting', 'round', 'rounds', 'status', 'timer', 'timerMinutes', 'topCut', 'untimed', 'v', 'you']);
+  assert.deepEqual(Object.keys(page).sort(), ['format', 'matches', 'name', 'now', 'phase', 'picked', 'players', 'playoff', 'reporting', 'round', 'rounds', 'status', 'teams', 'timer', 'timerMinutes', 'topCut', 'untimed', 'v', 'you']);
   assert.deepEqual(Object.keys(page.players[0]).sort(), ['dropped', 'id', 'late', 'name']);
   assert.doesNotMatch(JSON.stringify(page), /annie|example\.com|user/i);
   const same = await call('GET', `/live/${token}?v=${page.v}`);
@@ -190,6 +190,31 @@ test('deleting a tournament deletes what hangs off it', async () => {
   svc.deleteTournament(ann.user.id, id);
   assert.equal((await call('GET', `/live/${token}`)).status, 404);
   for (const t of ['tournament_ops', 'tournament_seats']) assert.equal(getDb().prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE tournament_id = ?`).get(id).n, 0);
+});
+
+test('a team draft: the teams are on the page, and players report whichever of their matches is next', async () => {
+  const { id } = svc.createTournament(ann.user.id, { data: newTournament({ name: 'Teams', players: ['A1', 'A2', 'A3', 'B1', 'B2', 'B3'], format: 'team', teams: [{ name: '', players: ['A1', 'A2', 'A3'] }, { name: 'Reds', players: ['B1', 'B2', 'B3'] }] }), ref: 'teams' });
+  svc.changeTournament(ann.user.id, id, { ops: [{ type: 'round', round: 1 }] });
+  const { token } = await call('PUT', `/tournaments/${id}/share`, { ...signedIn(ann), body: { on: true, reporting: true } });
+  let page = await call('GET', `/live/${token}`);
+  assert.deepEqual(page.teams, [{ id: 1, name: 'Team A', seats: [[1], [2], [3]] }, { id: 2, name: 'Reds', seats: [[4], [5], [6]] }]);
+  assert.deepEqual([page.matches.length, page.round, page.rounds, page.playoff], [9, 1, 3, null]);
+  await call('PUT', `/live/${token}/me`, { ...phone(7), body: { player: 1 } });
+  const says = (opponent, round, score) => call('POST', `/live/${token}/results`, { ...phone(7), body: result(opponent, score, { round }) });
+  // Player 1 meets 5, 6 and 4, and doesn't wait for the others to finish round 1
+  assert.equal((await says(5, 1, [2, 0, 0])).status, 200);
+  page = await says(6, 2, [2, 1, 0]);
+  assert.deepEqual([page.status, page.round, page.matches.filter((m) => m.reported).length], [200, 1, 2]);
+  assert.match((await says(5, 1, [0, 2, 0])).error, /Round 1 is over/);
+  assert.match((await says(2, 3, [2, 0, 0])).error, /not in the pairings/);
+  // Substituted: the phone keeps the name, and its matches, but has none left to report
+  svc.changeTournament(ann.user.id, id, { ops: [{ type: 'sub', player: 1, by: { id: 9, name: 'Zed' } }] });
+  page = await call('GET', `/live/${token}`, phone(7));
+  assert.deepEqual([page.you, page.teams[0].seats[0], page.matches.filter((m) => m.seat_a === 1).length], [1, [1, 9], 2]);
+  assert.equal((await call('PUT', `/live/${token}/me`, { ...phone(8), body: { player: 9 } })).you, 9);
+  // Taken back: Zed was never in it, so that phone picks again
+  svc.changeTournament(ann.user.id, id, { ops: [{ type: 'sub', player: 9, by: { id: 1 } }] });
+  assert.deepEqual([(await call('GET', `/live/${token}`, phone(8))).you, (await call('GET', `/live/${token}`, phone(7))).you], [null, 1]);
 });
 
 test('a phone that sends too much waits, and so does guessing at links', async () => {

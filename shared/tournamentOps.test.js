@@ -23,7 +23,7 @@ test('players may only report, and nobody may do what does not exist', () => {
 
 test('a judge runs the rounds, a co-organizer does everything the owner does', () => {
   const judge = { role: 'judge' };
-  const yes = ['add', 'remove', 'round', 'playoff', 'undo', 'result', 'drop', 'clock'];
+  const yes = ['add', 'remove', 'round', 'playoff', 'undo', 'result', 'drop', 'clock', 'sub'];
   for (const type of Object.keys(OPS)) {
     assert.equal(mayDo(judge, type), yes.includes(type), type);
     assert.equal(mayDo({ role: 'co' }, type), mayDo(OWNER, type), type);

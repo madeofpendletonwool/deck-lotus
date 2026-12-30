@@ -17,6 +17,9 @@ import {
   pauseTimer, progress, qualifiers, resetTimer, roundsOf, sameScore, scoreOf, setResult, startPlayoff, startRound,
   startTimer, undoRound,
 } from './tournament.js';
+import {
+  TEAM_SIZE, asPlayed, canPlay, canStillReport, changeSeat, cleanTeams, holderOf, isTeam, seatOf, teamName, teamProblem, withoutTeam,
+} from './teams.js';
 
 /** Who organizes the tournament, and who may run its rounds. */
 export const HOST = ['owner', 'co'];
@@ -36,6 +39,9 @@ export function seededRandom(seed) {
 
 const nameKey = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40).toLowerCase();
 
+function inTeams(t) {
+  if (!isTeam(t)) throw new Error('Only a team draft has teams');
+}
 function inSetup(t) {
   if (t.phase !== 'setup') throw new Error('The tournament has already started');
 }
@@ -87,6 +93,22 @@ function namedSeeds(t, seeds) {
   return seeds.every((id) => t.players.some((p) => p.id === id)) ? seeds : null;
 }
 
+/** Teams the room was told, or null if they can't be used. */
+function namedTeams(t, teams) {
+  const named = Array.isArray(teams) ? cleanTeams(teams, new Set(t.players.map((p) => p.id)), false) : [];
+  return canPlay(named) ? named : null;
+}
+const nameOf = (t, id) => t.players.find((p) => p.id === id)?.name ?? 'someone';
+/** Someone who has a place in a team right now, for what can only be done while it's being played. */
+function playingFor(t, id) {
+  const player = playerOf(t, id);
+  if (t.phase === 'done') throw new Error('The tournament is finished. Reopen it first');
+  const at = seatOf(t, player.id);
+  if (!at) throw new Error(`${player.name} isn't in a team`);
+  if (!at.holds) throw new Error(`${nameOf(t, holderOf(t.teams[at.team].seats[at.seat]))} already took ${player.name}'s place`);
+  return { player, ...at };
+}
+
 /** Put a late player into the current round, against someone who had a bye in it. */
 function playTheBye(t, player, { round, player: rival }) {
   const m = t.matches.find((x) => x.round === Number(round) && x.seat_b == null && x.seat_a === Number(rival));
@@ -111,6 +133,7 @@ export const OPS = {
       const setup = t.phase === 'setup';
       if (t.phase === 'done') throw new Error('The tournament is finished. Reopen it to add someone');
       if (t.playoff) throw new Error('The bracket has started, so nobody can be added any more');
+      if (isTeam(t) && !setup) throw new Error("A team draft can't take late players. When someone leaves, put the new player in as their substitute");
       const late = setup ? null : { from: progress(t).current + (bye ? 0 : 1), losses: !!losses };
       const players = [...t.players];
       const names = new Set(players.map((p) => nameKey(p.name)));
@@ -124,14 +147,15 @@ export const OPS = {
       return bye && !setup && players.length > t.players.length ? playTheBye(next, players[t.players.length], bye) : next;
     },
   },
-  /** { player }: before play (not for a judge), or someone added late who hasn't been in a match. */
+  /** { player }: before play (not for a judge), or someone who came too late to be in a match or a team. */
   remove: {
     roles: STAFF,
     apply(t, { player }, { role }) {
       const found = t.players.find((p) => p.id === Number(player));
       if (!found) return t;
-      if (role === 'judge' && !found.late) throw new Error('Only the organizer can remove a player who was there from the start');
-      if (!found.late || t.playoff || t.matches.some((m) => [m.seat_a, m.seat_b].includes(found.id))) inSetup(t);
+      const spare = isTeam(t) && t.phase === 'playing' && withoutTeam(t).includes(found);
+      if (role === 'judge' && !found.late && !spare) throw new Error('Only the organizer can remove a player who was there from the start');
+      if (!spare && (!found.late || t.playoff || t.matches.some((m) => [m.seat_a, m.seat_b].includes(found.id)))) inSetup(t);
       return { ...t, players: t.players.filter((p) => p.id !== Number(player)) };
     },
   },
@@ -158,9 +182,82 @@ export const OPS = {
     roles: HOST,
     apply(t, op) {
       if ('rounds' in op || 'acrossTable' in op || 'format' in op) inSetup(t);
+      if ((op.format ?? t.format) === 'team') {
+        if (op.topCut) throw new Error('A team draft has no playoff');
+        if (op.rounds || op.acrossTable != null) throw new Error('A team draft always has the same three rounds');
+      }
       const next = { ...t };
       for (const field of ['name', 'timerMinutes', 'topCut', 'untimed', 'format', 'rounds', 'acrossTable']) if (field in op) next[field] = op[field];
       return next;
+    },
+  },
+
+  // ---- Teams, in a team draft (teams.js) ----
+  /** { teams: [{ id, name, seats: [[player]] }] }: all of them, in order: the first two meet. Anyone left out is in no team. */
+  teams: {
+    roles: HOST,
+    apply(t, { teams }) {
+      inTeams(t);
+      inSetup(t);
+      if (!Array.isArray(teams)) throw new Error('teams is required: a list of teams');
+      return { ...t, teams };
+    },
+  },
+  /** { player, team, swap }: into the team with this id, which is new if there is none, or out of theirs with null. `swap`: change places with that player. */
+  seat: {
+    roles: HOST,
+    apply(t, { player, team, swap }) {
+      inTeams(t);
+      inSetup(t);
+      const { id, name } = playerOf(t, player);
+      const put = (teams) => ({ ...t, teams });
+      if (swap != null) {
+        const rival = playerOf(t, swap);
+        if (!seatOf(t, rival.id)) throw new Error(`${rival.name} isn't in a team any more`);
+        const turn = (p) => (p === id ? rival.id : p === rival.id ? id : p);
+        return put(t.teams.map((x) => ({ ...x, seats: x.seats.map((s) => s.map(turn)) })));
+      }
+      const target = t.teams.find((x) => x.id === Number(team));
+      if (target?.seats.some((s) => s.includes(id))) return t;
+      if (target?.seats.length >= TEAM_SIZE) throw new Error(`${teamName(t, t.teams.indexOf(target))} is full, so ${name} wasn't moved`);
+      const without = t.teams.map((x) => ({ ...x, seats: x.seats.filter((s) => !s.includes(id)) }));
+      if (team == null) return put(without);
+      if (!target) return put([...without, { id: Number(team), name: '', seats: [[id]] }]);
+      return put(without.map((x) => (x.id === target.id ? { ...x, seats: [...x.seats, [id]] } : x)));
+    },
+  },
+  /** { team, name }: '' for a letter again. */
+  team: {
+    roles: HOST,
+    apply(t, { team, name }) {
+      inTeams(t);
+      const index = t.teams.findIndex((x) => x.id === Number(team));
+      if (index < 0) throw new Error('That team is no longer in the tournament');
+      if (nameKey(name) && t.teams.some((_, i) => i !== index && nameKey(teamName(t, i)) === nameKey(name))) throw new Error(`Another team is called ${name}`);
+      return { ...t, teams: t.teams.map((x, i) => (i === index ? { ...x, name: String(name ?? '') } : x)) };
+    },
+  },
+  /**
+   * { player, by: { id, name } }: someone else takes over their seat and the matches they haven't
+   * played. `by` can be a new name, or someone who held the seat before and is back.
+   */
+  sub: {
+    roles: STAFF,
+    apply(t, { player, by }) {
+      inTeams(t);
+      if (t.phase === 'setup') throw new Error('The tournament has not started yet');
+      const { player: out, team } = playingFor(t, player);
+      const known = nameKey(by?.name) ? t.players.find((p) => nameKey(p.name) === nameKey(by.name)) : t.players.find((p) => p.id === Number(by?.id));
+      if (!known && !nameKey(by?.name)) throw new Error('A substitute needs a name');
+      const at = known && seatOf(t, known.id);
+      if (at?.holds) throw new Error(`Already playing: ${known.name}`);
+      if (at && at.team !== team) throw new Error(`${known.name} already played for ${teamName(t, at.team)}`);
+      if (!t.matches.some((m) => !m.reported && [m.seat_a, m.seat_b].includes(out.id))) throw new Error(`${out.name} has no matches left to play`);
+      if (known) return changeSeat(t, out.id, known.id);
+      if (t.players.length >= MAX_PLAYERS) throw new Error(`${MAX_PLAYERS} players is the limit`);
+      const free = Number.isInteger(by.id) && by.id > 0 && !t.players.some((p) => p.id === by.id);
+      const id = free ? by.id : Math.max(...t.players.map((p) => p.id)) + 1;
+      return changeSeat({ ...t, players: [...t.players, { id, name: by.name, dropped: false }] }, out.id, id);
     },
   },
 
@@ -168,16 +265,25 @@ export const OPS = {
   /**
    * { round: the one to start, seed, extra: one more than planned, pairs: those already announced }.
    * Starting a round that has started does nothing but say so. For single elimination, round 1 is the
-   * whole bracket, with `seeds` instead of `pairs`: its other matches appear by themselves.
+   * whole bracket, with `seeds` instead of `pairs`: its other matches appear by themselves. For a team
+   * draft it is all three rounds, with `teams`.
    */
   round: {
     roles: STAFF,
-    apply(t, { round, seed, extra, pairs, seeds }) {
+    apply(t, { round, seed, extra, pairs, seeds, teams }) {
       const { current, total } = progress(t);
       if (t.phase === 'done') throw new Error('The tournament is finished');
       if (t.format !== 'single' && inBracket(t, Number(round))) throw new Error('The playoff has started');
+      if (isTeam(t) && Number(round) > 1) throw new Error('A team draft has all its rounds from the start');
       if (Number(round) <= current) throw new Error(`Round ${Number(round)} was already started`);
       if (Number(round) !== current + 1) throw new Error(`Round ${current + 1} comes next`);
+      if (isTeam(t)) {
+        const named = namedTeams(t, teams);
+        const problem = named ? null : teamProblem(t);
+        if (problem) throw new Error(problem);
+        // Its matches come from the teams, in cleanTournament
+        return { ...t, phase: 'playing', teams: named ?? t.teams, players: t.players.map((p) => ({ ...p, dropped: false })), matches: [], timer: null };
+      }
       if (t.format === 'single') {
         const named = namedSeeds(t, seeds) ?? [];
         return startPlayoff(t, [...named, ...t.players.filter((p) => !p.dropped && !named.includes(p.id)).map((p) => p.id)]);
@@ -194,6 +300,7 @@ export const OPS = {
   playoff: {
     roles: STAFF,
     apply(t, { round, size, untimed, seeds }) {
+      if (isTeam(t)) throw new Error('A team draft has no playoff');
       if (t.playoff && JSON.stringify(seeds) === JSON.stringify(t.playoff.seeds)) return t;
       if (t.playoff) throw new Error('The playoff was already started');
       if (t.phase === 'done') throw new Error('The tournament is finished');
@@ -208,7 +315,7 @@ export const OPS = {
       return startPlayoff({ ...t, topCut: cut, untimed: untimed == null ? t.untimed : !!untimed }, list);
     },
   },
-  /** { round: the one to take back }. The bracket's first round takes back the whole bracket. */
+  /** { round: the one to take back }. The bracket's first round takes back the whole bracket, and round 1 a team draft. */
   undo: {
     roles: STAFF,
     apply(t, { round }) {
@@ -242,8 +349,9 @@ export const OPS = {
    */
   result: {
     roles: STAFF,
-    apply(t, { round, a, b, score, was, saw }) {
-      if (t.phase !== 'playing') throw new Error('The tournament is not being played');
+    apply(before, { round, a, b, score, was, saw }) {
+      if (before.phase !== 'playing') throw new Error('The tournament is not being played');
+      const t = score == null ? before : asPlayed(before, round, a, b);
       const m = matchOf(t, round, a, b);
       if (score != null && !isScore(score)) throw new Error("That score doesn't make sense");
       needsWinner(t, m, score);
@@ -260,19 +368,22 @@ export const OPS = {
   },
   /**
    * { round, opponent, score: [my wins, theirs, draws] } from a player, about their own match in the
-   * current round, or in the bracket until the match after it has a result. The first report counts. A
-   * different one from the opponent flags the match.
+   * current round, or in the bracket until the match after it has a result. In a team draft it can be any
+   * of theirs, but a score that's there only changes until they have a later one. The first report counts.
+   * A different one from the opponent flags the match.
    */
   report: {
     roles: PLAYER,
-    apply(t, { round, opponent, score }, { player }) {
-      const { current } = progress(t);
-      if (t.phase !== 'playing') throw new Error('The tournament is not being played right now');
-      if (Number(round) !== current && !inBracket(t, Number(round))) throw new Error(`Round ${Number(round)} is over. Tell the organizer`);
+    apply(before, { round, opponent, score }, { player }) {
+      const { current } = progress(before);
+      if (before.phase !== 'playing') throw new Error('The tournament is not being played right now');
+      const t = asPlayed(before, round, player, opponent);
+      const over = isTeam(t) ? !canStillReport(t, Number(round), player) : Number(round) !== current && !inBracket(t, Number(round));
+      if (over) throw new Error(`Round ${Number(round)} is over. Tell the organizer`);
       const m = matchOf(t, round, player, opponent);
       if (![...RESULTS, ...SHORT_RESULTS].some((s) => isScore(score) && sameScore(s, score))) throw new Error("That score doesn't make sense");
       needsWinner(t, m, score);
-      if (inBracket(t, m.round) && [m.seat_a, m.seat_b].some((id) => playerOf(t, id).dropped)) throw new Error('One of you dropped out. Tell the organizer if that is wrong');
+      if ((inBracket(t, m.round) || (isTeam(t) && !m.reported)) && [m.seat_a, m.seat_b].some((id) => playerOf(t, id).dropped)) throw new Error('One of you dropped out. Tell the organizer if that is wrong');
       const side = m.seat_a === player ? 'a' : 'b';
       const mine = side === 'a' ? score : [score[1], score[0], score[2]];
       const now = scoreOf(m);
@@ -289,17 +400,20 @@ export const OPS = {
       return sameScore(now, mine) ? set(now, 'both') : set(now, m.by, { score: mine, by: side });
     },
   },
-  /** { player, dropped } */
+  /** { player, dropped }. In a team draft, the opponents win what they haven't played, unless there's a substitute (`sub`). */
   drop: {
     roles: STAFF,
-    apply: (t, { player, dropped }) => withPlayer(t, player, { dropped: !!dropped }),
+    apply(t, { player, dropped }) {
+      if (isTeam(t) && t.phase !== 'setup') playingFor(t, player);
+      return withPlayer(t, player, { dropped: !!dropped });
+    },
   },
   /** { action: 'start' | 'pause' | 'reset' | 'adjust', ms, round, at: when it was tapped, server time } */
   clock: {
     roles: STAFF,
     apply(t, op, actor, now) {
       const next = setClock(t, op, now);
-      return inBracket(t) ? { ...next, timer: { ...next.timer, round: progress(t).current } } : next;
+      return inBracket(t) || isTeam(t) ? { ...next, timer: { ...next.timer, round: progress(t).current } } : next;
     },
   },
 };
@@ -337,7 +451,7 @@ export function applyOp(t, op, actor, now = Date.now()) {
   if (!mayDo(actor, op?.type)) throw new Error(actor?.role === 'judge' ? "Judges can't do that. Ask the organizer" : "You can't do that in this tournament");
   const next = cleanTournament(OPS[op.type].apply(t, op, actor, now));
   keepLaterResults(t, next, op, actor);
-  // Each round of the bracket starts with a fresh clock
+  // Each round of the bracket or a team draft starts with a fresh clock
   if (next.timer.round != null && progress(next).current > next.timer.round) return cleanTournament(resetTimer(next));
   return next;
 }

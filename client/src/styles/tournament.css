@@ -45,7 +45,8 @@
 .tn-table, .tn-bye, .tn-vs { color: var(--text-muted); font-size: 0.75rem; }
 .tn-players { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-2); margin: 6px 0 10px; }
 .tn-side strong { display: block; font-weight: 500; overflow-wrap: anywhere; }
-.tn-side span { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.tn-side span { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tn-record { white-space: nowrap; }
 .tn-side.won strong { color: var(--primary); font-weight: 700; }
 .tn-vs + .tn-side { text-align: right; }
 .tn-results { display: flex; gap: 4px; }
@@ -371,3 +372,70 @@
 #live .lv-link p { color: var(--text-secondary); font-size: 0.875rem; }
 .lv-link .btn { min-height: 44px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .lv-link .lv-agree .btn { min-width: 0; white-space: normal; }
+
+/* Team drafts: a pod's score, on both pages */
+.tn-score { margin-bottom: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--bg-secondary); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
+.tn-score.over { border-color: var(--primary); }
+.tn-score p, #live .tn-score p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); margin: 0; color: var(--text-secondary); font-size: 0.875rem; }
+.tn-score .tn-score-pod, #live .tn-score .tn-score-pod { justify-content: space-between; margin-bottom: 4px; }
+.tn-score-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+.tn-score-side { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.tn-score-side + .tn-score-side { flex-direction: row-reverse; padding-left: var(--space-3); border-left: 1px solid var(--border-strong); text-align: right; }
+.tn-score-side span { min-width: 0; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.tn-score-side small { display: block; color: var(--text-secondary); font-size: 0.75rem; font-weight: 400; }
+.tn-score-side strong { font-size: 2.75rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tn-score-side.won span, .tn-score-side.won strong { color: var(--primary); }
+.tn-score .tn-score-text { margin-top: 4px; }
+.tn-score-text strong { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.tn-score-text i { color: var(--primary); }
+
+.tn-pod-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--space-5) var(--space-5); align-items: start; margin-bottom: var(--space-3); }
+.tn-pod { min-width: 0; }
+.tn-pod-rounds { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-bottom: var(--space-3); }
+.tn-pod-rounds .btn { justify-content: center; min-height: 40px; }
+
+/* Making the teams */
+.tn-setup .tn-sub { margin: var(--space-3) 0 4px; }
+.tn-seat .btn { flex-shrink: 0; min-height: 36px; }
+.tn-fill { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-bottom: var(--space-4); }
+.tn-fill .btn { justify-content: center; min-height: 44px; white-space: normal; }
+.tn-pod-setup { margin-bottom: var(--space-4); }
+.tn-pod-setup header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px var(--space-3); margin-bottom: var(--space-2); }
+.tn-pod-setup h4 { margin: 0; font-size: 1rem; }
+.tn-pod-setup label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-secondary); font-size: 0.875rem; }
+.tn-pod-setup label span { overflow-wrap: anywhere; }
+.tn-setup .tn-pod-setup select { width: auto; max-width: 12rem; min-height: 36px; padding: 4px 2.25rem 4px 8px; }
+.tn-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--space-3); }
+.tn-team { min-width: 0; padding: var(--space-2) var(--space-3); background: var(--bg-secondary); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.tn-team ol { margin: 0; padding: 0; list-style: none; }
+.tn-team .tn-seat:last-child { border-bottom: 0; }
+.tn-team .tn-seat-no { min-width: 1rem; }
+.tn-setup .tn-team .tn-team-name { min-height: 36px; padding: 4px 8px; background: transparent; border-color: transparent; font-weight: 600; }
+.tn-setup .tn-team .tn-team-name::placeholder { color: var(--text); opacity: 1; }
+.tn-setup .tn-team .tn-team-name:hover, .tn-setup .tn-team .tn-team-name:focus { background: var(--bg-tertiary); border-color: var(--border-strong); }
+.tn-why { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--warning); border-radius: var(--radius-md); font-size: 0.875rem; overflow-wrap: anywhere; }
+.tn-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.tn-dialog section > .btn, .tn-choices .btn { justify-content: center; min-width: 0; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+
+.tn-team-table { margin-bottom: var(--space-2); }
+.tn-standings.tn-team-table td.act::before { content: none; }
+.tn-standings.tn-team-table .num { padding-inline: 6px; }
+.tn-standings.tn-team-table .act .btn { width: 100%; justify-content: center; }
+.tn-pod .tn-players { align-items: start; }
+.tn-team-table tbody th { width: 100%; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.tn-pods .second circle { stroke: var(--text-secondary); }
+.tn-dot { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.tn-dot::before { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid var(--primary); border-radius: 50%; content: ''; }
+.tn-dot.second::before { border-color: var(--text-secondary); }
+.tn-dot + .tn-dot { margin-left: var(--space-3); }
+
+.lv-team { color: var(--text-secondary); }
+.lv-team strong { color: var(--text); }
+.lv-me.lv-last { margin-top: var(--space-3); background: none; border-color: var(--border); }
+.lv-last .lv-result, .lv-last .lv-report { margin-top: 0; padding-top: 0; border-top: 0; }
+.lv-pod + .lv-pod { margin-top: var(--space-6); }
+/* This page has no icon font */
+#live .ph { display: none; }
+#live .an-note { margin-top: var(--space-3); }
+#live .lv-pod h3 { margin-top: var(--space-3); color: var(--text-secondary); font-size: 0.875rem; font-weight: 600; }
+.lv-pairs small { display: block; color: var(--text-muted); font-weight: 400; }

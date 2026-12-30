@@ -28,6 +28,11 @@ function found() {
 }
 
 const score = (s) => (s ? ` ${s[0]}-${s[1]}` : '');
+/** 'Team A won the pod 5-4 against Team B', as far as it's known. */
+function teamText({ name, against, score: s, result }) {
+  const how = { win: 'won the pod', loss: 'lost the pod', draw: 'drew the pod' }[result];
+  return `${esc(name)} ${how ?? 'is at'}${s ? ` ${s.join('-')}` : ''}${against ? ` against ${esc(against)}` : ''}`;
+}
 const words = (m) => ({
   win: `Won${score(m.score)}`, loss: `Lost${score(m.score)}`, draw: `Draw${score(m.score)}`, bye: 'Bye', walkover: 'They had dropped out',
   left: 'You had dropped out', disputed: 'Being settled',
@@ -36,7 +41,7 @@ const words = (m) => ({
 function eventHtml(t) {
   const r = recordOf(t.matches);
   const date = t.date ? new Date(`${t.date.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  const facts = [date, `as ${esc(t.player)}`, t.place ? `${placeText(t.place)} of ${t.players}` : t.phase === 'done' ? '' : 'not finished'].filter(Boolean).join(' · ');
+  const facts = [date, `as ${esc(t.player)}`, t.place ? `${placeText(t.place)} of ${t.players}` : t.phase === 'done' ? '' : 'not finished', t.team ? teamText(t.team) : ''].filter(Boolean).join(' · ');
   return `<section class="mt-event"><header><div><h3>${esc(t.name || 'Tournament')}</h3><p>${facts}</p></div><strong>${r.win}-${r.loss}-${r.draw}</strong></header>
     ${t.matches.length ? `<ul>${t.matches.map((m) => `<li class="${m.result ?? ''}"><span class="stage">${esc(m.stage)}</span><span class="who">${m.opponent ? esc(m.opponent) : ''}</span><span class="how">${words(m)}</span></li>`).join('')}</ul>` : '<p class="muted">No matches yet.</p>'}
     ${t.deleted ? "<p class=\"muted\">The tournament was deleted. This is your own copy.</p>" : ''}

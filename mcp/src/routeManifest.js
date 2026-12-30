@@ -116,6 +116,11 @@ export const ROUTES = [
   ['PUT /api/decks/:id/games/:gameId', F, 'Change a logged game.'],
   ['DELETE /api/decks/:id/games/:gameId', F, 'Delete a logged game.'],
   ['GET /api/play/games', R, 'Every logged game.'],
+  ['GET /api/tournaments', R, 'Your standalone Swiss tournaments (cube nights are under /api/decks/:id/events).'],
+  ['GET /api/tournaments/:id', R, 'One tournament: players in seat order, matches by round, settings.'],
+  ['POST /api/tournaments', F, 'Create a tournament. { data: { name, players: [{ id, name }], rounds?, timerMinutes?, topCut? } }'],
+  ['PUT /api/tournaments/:id', F, 'Replace a tournament. { data, rev }: send the whole data and the rev you read; 409 if it changed since.'],
+  ['DELETE /api/tournaments/:id', F, 'Delete a tournament.'],
   ['GET /api/play/suggest', R, 'Which deck to play next.'],
 
   // ── Sets ──

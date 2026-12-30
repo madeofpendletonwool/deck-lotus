@@ -30,6 +30,7 @@ import { setupExchangeSettings } from './components/exchangeSettings.js';
 import { setupValuePage } from './components/valuePage.js';
 import { setupCopyDetails } from './components/copyDetails.js';
 import { setupLifeCounter } from './components/lifeCounter.js';
+import { setupTournament } from './components/tournament.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -52,6 +53,7 @@ const PAGE_TITLES = {
   'inventory-locations': 'Storage locations',
   'pull-list': 'Pull list',
   table: 'Life counter',
+  tournament: 'Tournament',
 };
 
 // Pages that live under another nav entry light up their parent's
@@ -285,6 +287,7 @@ class App {
     setupExchangeSettings();
     setupCopyDetails();
     setupLifeCounter();
+    setupTournament();
     setupPhaseSettings();
   }
 }

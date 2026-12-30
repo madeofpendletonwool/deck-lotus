@@ -13,6 +13,7 @@ import { bracketsForBackup, restoreBrackets } from './bracketService.js';
 import { snapshotFeeds, reinstateFeeds } from './phaseFeedService.js';
 import { snapshotPlayTokens, reinstatePlayTokens } from './phasePlayService.js';
 import { simsForBackup, restoreSims } from './simService.js';
+import { tournamentsForBackup, restoreTournaments } from './tournamentService.js';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
@@ -171,6 +172,8 @@ export function createBackup(userId = null) {
   Object.assign(backup.data, gamesForBackup(deckIds));
   // Finished deck simulations
   Object.assign(backup.data, simsForBackup(deckIds));
+  // Standalone tournaments
+  backup.data.tournaments = tournamentsForBackup(userIds);
   // Per-user feature switches (deck intelligence)
   Object.assign(backup.data, featuresForBackup(userIds));
   // Commander brackets picked by hand (the estimates are a cache, worked out again)
@@ -658,6 +661,8 @@ export function restoreBackup(backupData, options = {}) {
     results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
     results.deck_games = restoreGames(backupData.data, deckIdMap, versionIdMap, results.errors);
     results.deck_sims = restoreSims(backupData.data, deckIdMap, versionIdMap, results.errors);
+
+    results.tournaments = restoreTournaments(backupData.data.tournaments, { userId, restoredUserIds }, results.errors);
 
     // Feature switches, for the users this restore brought back (upserts, never deletes)
     results.user_features = restoreFeatures(backupData.data, restoredUserIds, results.errors);

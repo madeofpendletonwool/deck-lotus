@@ -60,7 +60,7 @@ const baseSelect = () => `
 // Sealed wants: name + image + cheapest normal sealed price from the catalog; owned from owned_sealed.
 // Image mirrors sealedService's imageFor (a TCGplayer CDN url from the product id), so the Want tab
 // shows the same thumbnail as the Sealed page.
-const SEALED_SELECT = `
+const sealedSelect = () => `
   SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price, w.target_currency,
          w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
          COALESCE(sp.name, '(sealed product removed)') AS name, sp.set_code, sp.category, sp.subtype, sp.release_date,
@@ -68,7 +68,7 @@ const SEALED_SELECT = `
               THEN 'https://tcgplayer-cdn.tcgplayer.com/product/' || sp.tcgplayer_product_id || '_200w.jpg'
               ELSE NULL END AS image_url,
          (SELECT MIN(p.price) FROM sealed_prices p
-            WHERE p.sealed_uuid = w.sealed_uuid AND p.price_type = 'normal' AND p.provider = 'cardkingdom') AS price,
+            WHERE p.sealed_uuid = w.sealed_uuid AND p.price_type = 'normal' AND p.provider = '${currentPriceSource().currency === 'EUR' ? 'cardmarket' : 'cardkingdom'}') AS price,
          (SELECT COALESCE(SUM(os.quantity), 0) FROM owned_sealed os
             WHERE os.user_id = w.user_id AND os.sealed_uuid = w.sealed_uuid) AS owned
   FROM want_list w
@@ -119,8 +119,8 @@ export function listWants(userId, { status } = {}) {
   const cards = cardRows.map((r) => mapCardWant(r, defaults));
 
   const sealedSql = status
-    ? `${SEALED_SELECT} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`
-    : `${SEALED_SELECT} WHERE w.user_id = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`;
+    ? `${sealedSelect()} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`
+    : `${sealedSelect()} WHERE w.user_id = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`;
   const sealed = db.all(sealedSql, status ? [userId, status] : [userId]).map(mapSealedWant);
 
   return [...cards, ...sealed].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
@@ -130,7 +130,7 @@ export function getWant(userId, id) {
   const meta = db.get(`SELECT kind FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
   if (!meta) return null;
   if (meta.kind === 'sealed') {
-    const r = db.get(`${SEALED_SELECT} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
+    const r = db.get(`${sealedSelect()} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
     return r ? mapSealedWant(r) : null;
   }
   const r = db.get(`${baseSelect()} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
@@ -172,7 +172,7 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
   }
   const qty = quantity != null ? copiesOf(quantity) : null;
   const target = targetOf(targetPrice);
-  const currency = targetCurrency(sealed);
+  const currency = currentPriceSource().currency;
   source = textOf(source, 'source');
   notes = textOf(notes, 'notes');
 
@@ -215,7 +215,7 @@ export function updateWant(userId, id, updates) {
   if (updates.quantity != null) set('quantity', copiesOf(updates.quantity));
   if (updates.targetPrice !== undefined) {
     set('target_price', targetOf(updates.targetPrice));
-    set('target_currency', targetCurrency(want.kind === 'sealed'));
+    set('target_currency', currentPriceSource().currency);
   }
   if (updates.source !== undefined) set('source', textOf(updates.source, 'source'));
   if (updates.notes !== undefined) set('notes', textOf(updates.notes, 'notes'));
@@ -402,9 +402,6 @@ function idOf(value, name) {
   if (!Number.isSafeInteger(n) || n < 1) throw badRequest(`${name} must be a number`);
   return n;
 }
-
-/** A new target is in the price source's currency; sealed prices are in dollars. */
-const targetCurrency = (sealed) => (sealed ? 'USD' : currentPriceSource().currency);
 
 function targetOf(value) {
   if (value == null || value === '') return null;

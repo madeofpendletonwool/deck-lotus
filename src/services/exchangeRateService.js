@@ -70,11 +70,13 @@ export function toCurrentCurrency() {
   return (amount, from) => convert(amount, from, currency, rates);
 }
 
-/** What the app knows about a user's amounts without a currency: { copies, sales, legacyCurrency }. */
+/** What the app knows about a user's amounts without a currency: { copies, sales, sealed, legacyCurrency }. */
 export function getLegacyAmounts(userId) {
   return {
     copies: db.get(`SELECT COALESCE(SUM(quantity), 0) AS n FROM owned_printings WHERE user_id = ? AND purchase_price IS NOT NULL AND purchase_currency IS NULL`, [userId]).n,
     sales: db.get(`SELECT COALESCE(SUM(quantity), 0) AS n FROM card_sales WHERE user_id = ? AND unit_price IS NOT NULL AND currency IS NULL`, [userId]).n,
+    sealed: db.get(`SELECT (SELECT COALESCE(SUM(quantity), 0) FROM owned_sealed WHERE user_id = ? AND currency IS NULL AND COALESCE(purchase_price, manual_value) IS NOT NULL)
+      + (SELECT COUNT(*) FROM sealed_openings WHERE user_id = ? AND currency IS NULL AND cost IS NOT NULL) AS n`, [userId, userId]).n,
     legacyCurrency: db.get('SELECT legacy_currency FROM users WHERE id = ?', [userId])?.legacy_currency ?? null,
   };
 }

@@ -74,8 +74,7 @@ export function createWatch(userId, { cardName, maxPrice, condition = 'nm', note
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(userId, cardName.trim(), rule.ruleType === 'price' ? parsedMax : null, condition, notes || null, expiresAt || null,
     cardId || null, scryfallId || null, imageUrl || null, setCode || null, setName || null,
-    rule.ruleType, rule.pctChange, rule.windowDays, sealedUuid || null,
-    sealedUuid ? 'USD' : currentPriceSource().currency); // sealed prices are Card Kingdom's
+    rule.ruleType, rule.pctChange, rule.windowDays, sealedUuid || null, currentPriceSource().currency);
 
   return db.prepare('SELECT * FROM price_watches WHERE id = ?').get(result.lastInsertRowid);
 }
@@ -146,12 +145,13 @@ async function checkWatch(watch) {
   try {
     let foundPrice;
     if (watch.sealed_uuid) {
-      // Sealed products are judged from the Card Kingdom snapshot in sealed_prices (refreshed on
-      // each MTGJSON sync), so no live store fetch and no API credentials needed.
-      const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal' AND provider = 'cardkingdom'`).get(watch.sealed_uuid);
+      // Sealed products are judged from the stored Card Kingdom or Cardmarket prices (refreshed on
+      // each MTGJSON sync, Cardmarket's daily), so no live store fetch and no API credentials needed.
+      const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal' AND provider = ?`)
+        .get(watch.sealed_uuid, watch.currency === 'EUR' ? 'cardmarket' : 'cardkingdom');
       foundPrice = row?.p ?? null;
       if (foundPrice === null) {
-        // No Card Kingdom snapshot for this product yet (not imported, or a re-import dropped it) —
+        // No price for this product yet (not imported, or a re-import dropped it) —
         // skip this check. The watch stays active so it re-arms automatically once a price returns.
         return { id: watch.id, cardName: watch.card_name, foundPrice: null, notified: false };
       }

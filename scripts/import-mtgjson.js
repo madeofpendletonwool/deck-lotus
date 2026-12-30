@@ -10,7 +10,7 @@ import { mergeCardRows } from '../src/utils/cardFaces.js';
 import { relatedRows } from '../src/utils/relatedCards.js';
 import { releaseExcessForAll } from '../src/db/ownership.js';
 import { putCardWants, takeCardWants } from '../src/db/wants.js';
-import { fetchSealedPriceList, importSealed } from './import-sealed.js';
+import { fetchCardmarketPrices, fetchSealedPriceList, importSealed } from './import-sealed.js';
 import { createHistoryRecorder, recordMtgjsonEntry } from '../src/db/priceHistory.js';
 import { dayFromDate, toCents } from '../shared/priceHistory.js';
 import { getSettings } from '../src/services/settingsService.js';
@@ -732,7 +732,7 @@ async function main() {
     }
 
     // Sealed product prices (MTGJSON has none); null when unreachable, and the sync carries on
-    const sealedPriceList = await fetchSealedPriceList();
+    const [sealedPriceList, cardmarketPrices] = await Promise.all([fetchSealedPriceList(), fetchCardmarketPrices()]);
 
     // The swap is one transaction. Readers keep seeing the old data until it commits, and if
     // anything fails or the process dies, the database is left exactly as it was.
@@ -856,7 +856,7 @@ async function main() {
     await importPricing(targetDb);
 
     report({ type: 'step', id: 'sealed' });
-    Object.assign(summary, importSealed(EXTRACTED_PATH, targetDb, sealedPriceList));
+    Object.assign(summary, importSealed(EXTRACTED_PATH, targetDb, sealedPriceList, cardmarketPrices));
 
     report({ type: 'step', id: 'restore' });
     // STEP 4: Restore user deck data if we backed it up

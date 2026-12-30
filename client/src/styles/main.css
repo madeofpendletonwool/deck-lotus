@@ -7049,7 +7049,7 @@ a.cd-fact:hover { border-color: var(--border-strong); }
 .sealed-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .sealed-form-grid label, .sealed-choice, .sealed-pulls { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; color: var(--text-secondary); }
 .sealed-form-grid .span-2 { grid-column: span 2; }
-.sealed-form-grid input, .sealed-choice select, .sealed-pulls textarea, .sealed-check input[type="text"] { padding: 6px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); font: inherit; }
+.sealed-form-grid input, .sealed-form-grid select, .sealed-choice select, .sealed-pulls textarea, .sealed-check input[type="text"] { padding: 6px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); font: inherit; }
 .sealed-pulls textarea { font-family: var(--font-mono, monospace); font-size: 0.8125rem; resize: vertical; }
 .sealed-hint { margin-top: var(--space-2); font-size: 0.8125rem; color: var(--text-secondary); }
 .sealed-warn { color: var(--warning); }

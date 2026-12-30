@@ -13,6 +13,9 @@
  *   qty_retail, price_buy: "150.00", qty_buying }] }. `id` is MTGJSON's identifiers.cardKingdomId,
  *   which matched 2,145 of the 2,653 sealed products that carry one. We fetch it once per sync.
  *   No rate limit is published; one request a day is well within reason.
+ * - Cardmarket's public price guide (27 MB JSON, no auth, rebuilt every night), for euros:
+ *   { createdAt, priceGuides: [{ idProduct, trend, avg, low, ... }] }. `idProduct` is MTGJSON's
+ *   identifiers.mcmId. We read `trend`, once a day (price-history.js).
  *
  * Prices go into `sealed_prices`, the same (uuid, provider, price_type, price) shape as `prices`,
  * so a price-history snapshot can copy it the same way it copies card prices.
@@ -20,6 +23,7 @@
 import Database from 'better-sqlite3';
 
 const CK_SEALED_URL = 'https://api.cardkingdom.com/api/sealed_pricelist';
+const CARDMARKET_URL = process.env.CARDMARKET_PRICES_URL || 'https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_1.json';
 const FETCH_TIMEOUT_MS = 60 * 1000;
 
 /** Card Kingdom's sealed prices, or null if they can't be fetched (the sync carries on without). */
@@ -39,6 +43,30 @@ export async function fetchSealedPriceList() {
   }
 }
 
+/** Cardmarket's trend price per product id, or null if the guide can't be fetched. */
+export async function fetchCardmarketPrices() {
+  try {
+    const res = await fetch(CARDMARKET_URL, { headers: { 'User-Agent': 'DeckLotus/1.0' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const guide = (await res.json())?.priceGuides;
+    if (!Array.isArray(guide)) throw new Error('unexpected response');
+    return new Map(guide.filter((p) => p.trend > 0).map((p) => [String(p.idProduct), Number(p.trend)]));
+  } catch (error) {
+    console.log(`⚠️  Couldn't fetch sealed prices from Cardmarket (${error.message}); keeping the old ones`);
+    return null;
+  }
+}
+
+/** Replace Cardmarket's sealed prices. Returns how many products have one. */
+export function importCardmarketSealed(targetDb, prices) {
+  const products = targetDb.prepare('SELECT uuid, cardmarket_id FROM sealed_products WHERE cardmarket_id IS NOT NULL').all().filter((p) => prices.has(p.cardmarket_id));
+  if (!products.length) return 0;
+  targetDb.prepare(`DELETE FROM sealed_prices WHERE provider = 'cardmarket'`).run();
+  const insert = targetDb.prepare(`INSERT OR REPLACE INTO sealed_prices (sealed_uuid, provider, price_type, price, updated_at) VALUES (?, 'cardmarket', 'normal', ?, datetime('now'))`);
+  for (const p of products) insert.run(p.uuid, prices.get(p.cardmarket_id));
+  return products.length;
+}
+
 const json = (value) => {
   if (value == null) return null;
   if (typeof value !== 'string') return value;
@@ -56,7 +84,7 @@ const hasTable = (db, name) => !!db.prepare(`SELECT 1 FROM sqlite_master WHERE t
  * and the sealed prices when `priceList` came through. Runs inside the sync's transaction.
  * Returns counts for the sync summary.
  */
-export function importSealed(sourcePath, targetDb, priceList) {
+export function importSealed(sourcePath, targetDb, priceList, cardmarketPrices = null) {
   const started = Date.now();
   const hasTables = hasTable(targetDb, 'sealed_products');
   if (!hasTables) return null; // migration 037 hasn't run on this database
@@ -70,6 +98,7 @@ export function importSealed(sourcePath, targetDb, priceList) {
     src.close();
   }
   if (priceList) counts.sealedPrices = importSealedPrices(targetDb, priceList);
+  if (cardmarketPrices) counts.sealedCardmarketPrices = importCardmarketSealed(targetDb, cardmarketPrices);
   counts.sealedSeconds = Math.round((Date.now() - started) / 100) / 10;
   console.log(`✓ Imported ${counts.sealedProducts} sealed products, ${counts.sealedDecks} precon decklists, ${counts.sealedBoosters} booster types${counts.sealedPrices != null ? `, ${counts.sealedPrices} sealed prices` : ''} in ${counts.sealedSeconds}s`);
   return counts;
@@ -84,8 +113,8 @@ function importProducts(src, targetDb) {
   targetDb.prepare('DELETE FROM sealed_products').run();
   const insert = targetDb.prepare(`
     INSERT OR REPLACE INTO sealed_products (uuid, set_code, name, category, subtype, release_date,
-      card_count, product_size, contents, tcgplayer_product_id, cardkingdom_id, purchase_urls)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      card_count, product_size, contents, tcgplayer_product_id, cardkingdom_id, cardmarket_id, purchase_urls)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   for (const r of rows) {
     const ids = json(r.identifiers) || {};
@@ -101,6 +130,7 @@ function importProducts(src, targetDb) {
       r.contents || null,
       ids.tcgplayerProductId ? String(ids.tcgplayerProductId) : null,
       ids.cardKingdomId ? String(ids.cardKingdomId) : null,
+      ids.mcmId ? String(ids.mcmId) : null,
       r.purchaseUrls || null
     );
   }

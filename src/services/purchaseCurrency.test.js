@@ -49,7 +49,7 @@ test('without a rate, a cost in another currency is left out, not mixed in', () 
 
 test('old amounts count as dollars until the user says otherwise, and never change', () => {
   saveRates({ day: '2026-12-29', rates: { USD: 1.25 } });
-  assert.deepEqual(getLegacyAmounts(userId), { copies: 2, sales: 0, legacyCurrency: null });
+  assert.deepEqual(getLegacyAmounts(userId), { copies: 2, sales: 0, sealed: 0, legacyCurrency: null });
   assert.deepEqual([euros(() => getCostReport(userId)).summary.cost, euros(() => getCostReport(userId)).exchange.converted], [8, 2]);
   setLegacyCurrency(userId, 'EUR');
   const r = euros(() => getCostReport(userId));

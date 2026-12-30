@@ -12,6 +12,8 @@
  *             one of several possible contents, such as which of two decks you got
  */
 
+import { costOf } from './copies.js';
+
 export const CATEGORY_LABELS = {
   booster_box: 'Booster box',
   booster_pack: 'Booster pack',
@@ -71,7 +73,7 @@ export function productKind(product) {
 }
 
 // Dollar providers in the order the rest of the app prefers them (see pricingService.js).
-// Cardmarket is euros, so it's left out.
+// Cardmarket is euros, so it's only read when it's the price source.
 const USD_ORDER = ['tcgplayer', 'cardkingdom', 'manapool'];
 const FINISH_ORDER = {
   nonfoil: ['normal', 'foil', 'etched'],
@@ -83,10 +85,10 @@ const FINISH_ORDER = {
  * One card's price from its price rows ({ provider, price_type, price }), for a finish.
  * The finish's own price wins; a missing one falls back like the rest of the app does.
  */
-export function pickCardPrice(rows, finish = 'nonfoil') {
+export function pickCardPrice(rows, finish = 'nonfoil', providers = USD_ORDER) {
   if (!rows?.length) return null;
   for (const type of FINISH_ORDER[finish] || FINISH_ORDER.nonfoil) {
-    for (const provider of USD_ORDER) {
+    for (const provider of providers) {
       const row = rows.find((r) => r.provider === provider && r.price_type === type && r.price > 0);
       if (row) return Number(row.price);
     }
@@ -95,9 +97,9 @@ export function pickCardPrice(rows, finish = 'nonfoil') {
 }
 
 /** A sealed product's market price from its sealed_prices rows: retail first, by provider. */
-export function pickSealedPrice(rows) {
+export function pickSealedPrice(rows, providers = USD_ORDER) {
   if (!rows?.length) return null;
-  for (const provider of USD_ORDER) {
+  for (const provider of providers) {
     const row = rows.find((r) => r.provider === provider && r.price_type === 'normal' && r.price > 0);
     if (row) return Number(row.price);
   }
@@ -288,7 +290,7 @@ export function needsPulls(opened) {
 }
 
 /**
- * Totals for owned lots: [{ quantity, purchase_price, unit_value }] where unit_value is the price
+ * Totals for owned lots: [{ quantity, purchase_price, cost_each?, unit_value }] (see costOf) where unit_value is the price
  * used (manual value or market). Lots without a cost don't count towards the gain, so a gift
  * doesn't look like pure profit; `uncosted` says how many were left out.
  */
@@ -305,9 +307,9 @@ export function sealedTotals(lots) {
     const unit = lot.unit_value == null ? null : Number(lot.unit_value);
     if (unit == null) unpriced += qty;
     else value += unit * qty;
-    if (lot.purchase_price == null) uncosted += qty;
+    if (costOf(lot) == null) uncosted += qty;
     else {
-      cost += Number(lot.purchase_price) * qty;
+      cost += Number(costOf(lot)) * qty;
       costedValue += (unit ?? 0) * qty;
     }
   }
@@ -317,9 +319,9 @@ export function sealedTotals(lots) {
 
 /** One lot's gain: { gain, pct } or null when cost or value is unknown. */
 export function lotGain(lot) {
-  if (lot.purchase_price == null || lot.unit_value == null) return null;
+  if (costOf(lot) == null || lot.unit_value == null) return null;
   const qty = Number(lot.quantity) || 0;
-  const cost = Number(lot.purchase_price) * qty;
+  const cost = Number(costOf(lot)) * qty;
   const gain = Number(lot.unit_value) * qty - cost;
   return { gain, pct: cost > 0 ? gain / cost : null };
 }

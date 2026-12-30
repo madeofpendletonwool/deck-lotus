@@ -31,8 +31,9 @@ router.get('/', authenticate, (req, res, next) => {
 });
 
 /**
- * POST /api/wants  { card_id, printing_id?, quantity?, target_price?, source?, notes? }
- * Add a card to the want list (or re-want one already there).
+ * POST /api/wants  { card_id | sealed_uuid, printing_id?, quantity?, target_price?, source?, notes?, status? }
+ * Put something on the want list, or straight in the ordered pile with status 'ordered'. If it's
+ * already there, only the fields given change.
  */
 router.post('/', authenticate, (req, res, next) => {
   try {
@@ -45,7 +46,7 @@ router.post('/', authenticate, (req, res, next) => {
       targetPrice: b.target_price ?? null,
       source: b.source ?? null,
       notes: b.notes ?? null,
-      status: b.status ?? 'wanted',
+      status: b.status ?? null,
     });
     res.status(201).json(want);
   } catch (err) {
@@ -75,9 +76,10 @@ router.patch('/:id', authenticate, (req, res, next) => {
 });
 
 /**
- * POST /api/wants/:id/transition  { status, printing_id?, quantity? }
+ * POST /api/wants/:id/transition  { status, printing_id?, finish?, quantity? }
  * Move the want along the pipeline: wanted -> ordered -> received.
- * `received` adds the copies to the collection and removes the want.
+ * `received` adds the copies to the collection and removes the want, or leaves it with what's
+ * still to come when fewer copies arrived. `failed` puts it back on the want list.
  */
 router.post('/:id/transition', authenticate, (req, res, next) => {
   try {
@@ -85,7 +87,7 @@ router.post('/:id/transition', authenticate, (req, res, next) => {
     const result = transitionWant(req.user.id, parseInt(req.params.id, 10), b.status, {
       printingId: b.printing_id ?? null,
       quantity: b.quantity ?? null,
-      finish: b.finish ?? 'nonfoil',
+      finish: b.finish ?? null,
     });
     res.json(result);
   } catch (err) {

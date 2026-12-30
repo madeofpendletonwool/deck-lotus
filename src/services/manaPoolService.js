@@ -88,6 +88,8 @@ export async function getLowestPrice(cardName, condition = 'nm', scryfallId = nu
   });
 
   if (!matches.length) {
+    // That printing isn't for sale: another printing's price would set off a false alert
+    if (scryfallId) return null;
     // Fallback: POST /card_info gives from_price_cents (cheapest overall, any condition)
     const cards = await getCardInfoBulk([cardName]);
     const matching = cards.filter(c => c.name?.toLowerCase() === cardName.toLowerCase());

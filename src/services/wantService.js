@@ -1,8 +1,8 @@
 /**
  * Want list and purchase pipeline: wanted -> ordered -> received.
  *
- * A want is a card (optionally a specific printing) Kyle is after. It may be a card he already
- * owns — wanting another copy or a better printing is normal — so nothing here filters on
+ * A want is a card (optionally a specific printing) you're after. It may be a card you already
+ * own — wanting another copy or a better printing is normal — so nothing here filters on
  * ownership. Moving a want to `received` adds the copies to the collection and drops the row;
  * the pipeline is a to-do list, not a history log.
  *
@@ -150,78 +150,48 @@ function printingBelongsToCard(printingId, cardId) {
 }
 
 /**
- * Add a card to the want list. If it's already wanted (same card + printing), bump it instead of
- * failing. Opens a linked price watch when a target price is given (T4 fleshes this out; here we
- * just create the watch so the linkage is real).
+ * Put a card or sealed product on the list. If it's already there (same card and printing, or same
+ * product) that want is updated instead, changing only what's given: tapping the heart on something
+ * already ordered must not reset its count, drop its target or take it back out of the ordered pile.
  */
-export function addWant(userId, { cardId = null, sealedUuid = null, printingId = null, quantity, targetPrice = null, source = null, notes = null, status = 'wanted' }) {
+export function addWant(userId, { cardId = null, sealedUuid = null, printingId = null, quantity, targetPrice = null, source = null, notes = null, status = null }) {
   if (cardId == null && sealedUuid == null) throw badRequest('card_id or sealed_uuid is required');
   if (cardId != null && sealedUuid != null) throw badRequest('a want is either a card or a sealed product, not both');
-  // quantity/target_price/source/notes are applied only when provided: re-adding an existing want
-  // (e.g. the heart on an ordered item) must not wipe its target (which would drop the alert) or
-  // reset its count. `qty` is the value for a brand-new row; `qtyUpdate` is null when not provided
-  // so the existing-row UPDATE can COALESCE and keep the stored quantity.
-  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : 1;
-  const qtyUpdate = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : null;
+  if (status != null && !['wanted', 'ordered'].includes(status)) throw badRequest('status must be wanted or ordered');
+  const sealed = sealedUuid != null;
+  if (sealed) {
+    if (!productExists(sealedUuid)) throw notFound('Sealed product not found');
+  } else {
+    if (!cardExists(cardId)) throw notFound('Card not found');
+    if (printingId != null && !printingBelongsToCard(printingId, cardId)) throw badRequest('That printing is not of this card');
+  }
+  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : null;
   const target = targetPrice != null && targetPrice !== '' ? parseFloat(targetPrice) : null;
   if (target != null && (!Number.isFinite(target) || target <= 0)) throw badRequest('target_price must be a positive number');
-  // Allow adding straight to the incoming pile (status 'ordered'), skipping 'wanted'.
-  const initialStatus = status === 'ordered' ? 'ordered' : 'wanted';
-  const orderedAt = initialStatus === 'ordered' ? new Date().toISOString().replace('T', ' ').slice(0, 19) : null;
 
-  // Sealed product want (keyed by uuid). Alerts read the Card Kingdom snapshot in sealed_prices.
-  if (sealedUuid != null) {
-    if (!productExists(sealedUuid)) throw notFound('Sealed product not found');
-    const existing = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
-    if (existing) {
+  return db.transaction(() => {
+    const existing = sealed
+      ? db.get(`SELECT id FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid])
+      : db.get(`SELECT id FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`, [userId, cardId, printingId ?? 0]);
+    let id = existing?.id;
+    if (id) {
       db.run(
         `UPDATE want_list SET quantity = COALESCE(?, quantity), target_price = COALESCE(?, target_price),
-                source = COALESCE(?, source), notes = COALESCE(?, notes), status = ?, ordered_at = ?,
-                updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
-        [qtyUpdate, target, source, notes, initialStatus, orderedAt, existing.id, userId],
+                source = COALESCE(?, source), notes = COALESCE(?, notes), status = COALESCE(?, status),
+                ordered_at = CASE COALESCE(?, status) WHEN 'ordered' THEN COALESCE(ordered_at, datetime('now')) END,
+                updated_at = datetime('now') WHERE id = ?`,
+        [qty, target, source, notes, status, status, id],
       );
-      syncWatchForTarget(userId, getWant(userId, existing.id));
-      return getWant(userId, existing.id);
+    } else {
+      id = Number(db.run(
+        `INSERT INTO want_list (user_id, kind, card_id, sealed_uuid, printing_id, quantity, target_price, source, notes, status, ordered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE ? WHEN 'ordered' THEN datetime('now') END)`,
+        [userId, sealed ? 'sealed' : 'card', cardId, sealedUuid, sealed ? null : printingId, qty ?? 1, target, source, notes, status || 'wanted', status],
+      ).lastInsertRowid);
     }
-    db.run(
-      `INSERT INTO want_list (user_id, kind, sealed_uuid, quantity, target_price, source, notes, status, ordered_at)
-       VALUES (?, 'sealed', ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, sealedUuid, qty, target, source, notes, initialStatus, orderedAt],
-    );
-    const row = db.get(`SELECT * FROM want_list WHERE user_id = ? AND sealed_uuid = ?`, [userId, sealedUuid]);
-    if (target != null) linkWatch(row);
-    return getWant(userId, row.id);
-  }
-
-  // Card want (optional specific printing).
-  if (!cardExists(cardId)) throw notFound('Card not found');
-  if (printingId != null && !printingBelongsToCard(printingId, cardId)) throw badRequest('That printing is not of this card');
-
-  const existing = db.get(
-    `SELECT * FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`,
-    [userId, cardId, printingId ?? 0],
-  );
-  if (existing) {
-    db.run(
-      `UPDATE want_list SET quantity = COALESCE(?, quantity), target_price = COALESCE(?, target_price),
-              source = COALESCE(?, source), notes = COALESCE(?, notes), status = ?, ordered_at = ?,
-              updated_at = datetime('now') WHERE id = ? AND user_id = ?`,
-      [qtyUpdate, target, source, notes, initialStatus, orderedAt, existing.id, userId],
-    );
-    syncWatchForTarget(userId, getWant(userId, existing.id));
-    return getWant(userId, existing.id);
-  }
-  db.run(
-    `INSERT INTO want_list (user_id, kind, card_id, printing_id, quantity, target_price, source, notes, status, ordered_at)
-     VALUES (?, 'card', ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [userId, cardId, printingId, qty, target, source, notes, initialStatus, orderedAt],
-  );
-  const row = db.get(
-    `SELECT * FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`,
-    [userId, cardId, printingId ?? 0],
-  );
-  if (target != null) linkWatch(row);
-  return getWant(userId, row.id);
+    syncWatchForTarget(userId, getWant(userId, id));
+    return getWant(userId, id);
+  });
 }
 
 export function updateWant(userId, id, updates) {
@@ -252,11 +222,11 @@ export function updateWant(userId, id, updates) {
   }
   const fresh = getWant(userId, id);
   if (updates.targetPrice !== undefined) syncWatchForTarget(userId, fresh);
-  // If the printing changed, keep the linked alert's set/image pointing at the new printing.
+  // If the printing changed, point the linked alert at the new printing.
   if (updates.printingId !== undefined && fresh.watch_id) {
-    const pr = fresh.printing_id ? db.get(`SELECT set_code, image_url FROM printings WHERE id = ?`, [fresh.printing_id]) : null;
-    db.run(`UPDATE price_watches SET set_code = ?, image_url = ? WHERE id = ? AND user_id = ?`,
-      [pr?.set_code ?? null, pr?.image_url ?? null, fresh.watch_id, userId]);
+    const pr = watchPrinting(fresh);
+    db.run(`UPDATE price_watches SET scryfall_id = ?, set_code = ?, set_name = ?, image_url = ? WHERE id = ? AND user_id = ?`,
+      [pr?.scryfall_id ?? null, pr?.set_code ?? null, pr?.set_name ?? null, pr?.image_url ?? null, fresh.watch_id, userId]);
   }
   return getWant(userId, id);
 }
@@ -265,12 +235,13 @@ export function updateWant(userId, id, updates) {
  * Move a want along the pipeline: wanted -> ordered -> received.
  *  - ordered: stamps ordered_at and mutes the price alert (you already bought it).
  *  - received: adds `quantity` copies to the collection (printing/finish/quantity adjustable by
- *    the confirm dialog), then removes the want and its watch.
+ *    the confirm dialog), then removes the want and its watch. When fewer arrive than were
+ *    ordered, the want stays with what's still to come (`remaining`).
  *  - failed: the order fell through (a fake, wrong card) — add nothing, put it back on the want
  *    list and re-arm the alert so you can try again.
  * Going back to wanted is allowed (received/failed drop the row or reset it).
  */
-export function transitionWant(userId, id, toStatus, { printingId = null, quantity = null, finish = 'nonfoil' } = {}) {
+export function transitionWant(userId, id, toStatus, { printingId = null, quantity = null, finish = null } = {}) {
   if (![...STATUSES, 'failed'].includes(toStatus)) throw badRequest('status must be wanted, ordered, received or failed');
   const want = getWant(userId, id);
   if (!want) throw notFound('Want not found');
@@ -295,26 +266,41 @@ export function transitionWant(userId, id, toStatus, { printingId = null, quanti
 
   // received: add the item to the collection and drop the row + its watch in one transaction.
   const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : want.quantity;
-  const dropWatch = `DELETE FROM price_watches WHERE id = ? AND user_id = ?`;
+  const remaining = Math.max(0, want.quantity - qty);
+  const settle = () => {
+    if (remaining) {
+      db.run(`UPDATE want_list SET quantity = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`, [remaining, id, userId]);
+      return;
+    }
+    db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
+    if (want.watch_id) db.run(`DELETE FROM price_watches WHERE id = ? AND user_id = ?`, [want.watch_id, userId]);
+  };
   if (want.kind === 'sealed') {
     db.transaction(() => {
       addOwnedSealed(userId, { uuid: want.sealed_uuid, quantity: qty });
-      db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
-      if (want.watch_id) db.run(dropWatch, [want.watch_id, userId]);
+      settle();
     });
-    return { id, status: 'received', added: qty, kind: 'sealed' };
+    return { id, status: 'received', added: qty, remaining, kind: 'sealed' };
   }
-  // card: validate the printing, add copies and drop the row + watch atomically.
+  // card: validate the printing and finish, then add the copies and settle the want together.
   if (printingId != null && !printingBelongsToCard(printingId, want.card_id)) throw badRequest('That printing is not of this card');
   const addPrintingId = printingId || want.printing_id || defaultPrintingId(want.card_id);
   if (!addPrintingId) throw notFound('No printing available to add for this card');
-  const fin = ['nonfoil', 'foil', 'etched'].includes(finish) ? finish : 'nonfoil';
+  const finishes = finishesOfPrinting(addPrintingId);
+  if (finish != null && !finishes.includes(finish)) throw badRequest(`That printing doesn't come in ${finish}`);
+  const fin = finish ?? finishes[0];
   db.transaction(() => {
     addOwnedCopies(userId, { id: addPrintingId }, fin, qty);
-    db.run(`DELETE FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
-    if (want.watch_id) db.run(dropWatch, [want.watch_id, userId]);
+    settle();
   });
-  return { id, status: 'received', added: qty, printing_id: addPrintingId, finish: fin };
+  return { id, status: 'received', added: qty, remaining, card_id: want.card_id, printing_id: addPrintingId, finish: fin };
+}
+
+// What a printing comes in, nonfoil first. Unknown means anything goes.
+function finishesOfPrinting(printingId) {
+  const listed = String(db.get(`SELECT finishes FROM printings WHERE id = ?`, [printingId])?.finishes || '').toLowerCase().split(/[\s,]+/);
+  const known = ['nonfoil', 'foil', 'etched'].filter((f) => listed.includes(f));
+  return known.length ? known : ['nonfoil', 'foil', 'etched'];
 }
 
 export function removeWant(userId, id) {
@@ -351,6 +337,14 @@ function syncWatchForTarget(userId, want) {
   }
 }
 
+// The printing a want's alert should follow, or null for any printing (and for sealed products).
+function watchPrinting(want) {
+  if (want.kind === 'sealed' || !want.printing_id) return null;
+  return db.get(
+    `SELECT p.scryfall_id, p.set_code, p.image_url, s.name AS set_name
+     FROM printings p LEFT JOIN sets s ON s.code = p.set_code WHERE p.id = ?`, [want.printing_id]);
+}
+
 // Open a linked price watch for a want with a target price and remember its id. Reuses the
 // existing watch engine (rule_type 'price', max_price = target) so alerts + history + notifications
 // all come for free.
@@ -359,16 +353,17 @@ function linkWatch(want) {
   const name = isSealed
     ? db.get(`SELECT name FROM sealed_products WHERE uuid = ?`, [want.sealed_uuid])?.name
     : db.get(`SELECT name FROM cards WHERE id = ?`, [want.card_id])?.name;
-  const printing = !isSealed && want.printing_id
-    ? db.get(`SELECT set_code, image_url FROM printings WHERE id = ?`, [want.printing_id])
-    : null;
+  const printing = watchPrinting(want);
   try {
     const watch = createWatch(want.user_id, {
       cardName: name || (isSealed ? `sealed ${want.sealed_uuid}` : `card ${want.card_id}`),
       maxPrice: want.target_price,
       cardId: isSealed ? null : want.card_id,
       sealedUuid: isSealed ? want.sealed_uuid : null,
+      // Without the Scryfall id the watch would go off on the cheapest printing instead of this one
+      scryfallId: printing?.scryfall_id || null,
       setCode: printing?.set_code || null,
+      setName: printing?.set_name || null,
       imageUrl: printing?.image_url || null,
       notes: 'Want list',
     });

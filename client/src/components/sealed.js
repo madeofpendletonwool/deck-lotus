@@ -620,6 +620,7 @@ async function onDetailClick(e) {
   }
   const p = state.product;
   if (e.target.closest('[data-act="want"]')) {
+    if (wants.isOrderedSealed(p.product.uuid)) { showToast('Already ordered: see Shopping → Ordered', 'info'); return; }
     try { await wants.toggleSealed(p.product.uuid); renderProduct(e.target.closest('.sealed-detail'), p); }
     catch (err) { showToast(err.message, 'error'); }
     return;

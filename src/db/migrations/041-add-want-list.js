@@ -1,9 +1,9 @@
 /**
  * Want list and purchase pipeline.
  *
- * Kyle's buying flow, tracked inside Deck Lotus:
- *   wanted  -> you're after the item; watched with a price alert (cards only for now; watch_id
- *              links a price_watch, created when a target price is set).
+ * The buying flow:
+ *   wanted  -> you're after the item; watch_id links a price_watch, created when a target price
+ *              is set.
  *   ordered -> you bought it; it moves to the incoming pile, alert stops, history kept.
  *   received-> it arrived; it's added to your collection and the row leaves the pipeline.
  *

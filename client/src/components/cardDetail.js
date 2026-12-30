@@ -227,13 +227,15 @@ function renderShell() {
 function renderWantButton() {
   const btn = root().querySelector('.cd-want-btn');
   if (!btn || !state) return;
-  const on = wants.isWanted(state.card.id);
+  const now = wants.cardState(state.card.id);
+  const on = now === 'wanted';
   btn.setAttribute('aria-pressed', String(on));
   btn.classList.toggle('is-wanted', on);
   const icon = btn.querySelector('i');
-  if (icon) icon.className = on ? 'ph-fill ph-heart' : 'ph ph-heart';
+  if (icon) icon.className = now === 'ordered' ? 'ph ph-truck' : on ? 'ph-fill ph-heart' : 'ph ph-heart';
+  btn.title = now === 'ordered' ? 'On its way: see Shopping → Ordered' : on ? 'Take this card off your want list' : 'Add this card to your want list';
   const label = btn.querySelector('.cd-want-label');
-  if (label) label.textContent = on ? 'Wanted' : 'Want';
+  if (label) label.textContent = now === 'ordered' ? 'Ordered' : on ? 'Wanted' : 'Want';
 }
 
 function leadTitle(skills) {
@@ -758,9 +760,12 @@ function bindEvents(el) {
       }
       case 'toggle-want': {
         const p = selectedPrinting();
-        const now = await wants.toggle(state.card.id, { printing_id: p ? p.id : null });
+        const { id, name } = state.card;
+        const was = wants.cardState(id);
+        const now = await wants.toggle(id, { printing_id: p ? p.id : null });
         renderWantButton();
-        showToast(now ? `Wanting ${state.card.name}` : `Stopped wanting ${state.card.name}`, 'success');
+        showToast(was === 'ordered' ? `${name} is already ordered: see Shopping → Ordered`
+          : now === 'wanted' ? `Wanting ${name}` : `Stopped wanting ${name}`, was === 'ordered' ? 'info' : 'success');
         break;
       }
       case 'add-printing':

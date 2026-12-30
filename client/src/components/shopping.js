@@ -147,6 +147,18 @@ export function setupShopping() {
     if (btn.dataset.tab === 'needs' && stale) load();
     else render();
   });
+  // Receiving another printing than the one ordered: offer the finishes that one comes in
+  document.getElementById('shop-list').addEventListener('change', (e) => {
+    const sel = e.target.closest('.rcv-printing');
+    if (!sel) return;
+    const row = sel.closest('.pipeline-row');
+    const printing = (cardPrintings.get(Number(row.dataset.card)) || []).find((p) => p.id === Number(sel.value));
+    const finish = row.querySelector('.rcv-finish');
+    const before = finish.value;
+    const choices = finishChoices(printing);
+    finish.innerHTML = finishOptions(choices);
+    if (choices.includes(before)) finish.value = before;
+  });
   // Editing a want's target price (blur/Enter) opens/updates/clears its linked price alert.
   document.getElementById('shop-list').addEventListener('change', (e) => {
     const inp = e.target.closest('.shop-target-input');
@@ -351,7 +363,7 @@ function pipelineRowHtml(w, status) {
   // ordered, not editing
   const qtyNote = w.quantity > 1 ? `<span class="shop-need">${w.quantity}×</span>` : '';
   const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="receive" data-id="${w.id}"><i class="ph ph-package-check"></i> Received</button>
-       <button type="button" class="btn btn-sm btn-ghost" data-action="unorder" data-id="${w.id}" aria-label="Back to want list"><i class="ph ph-arrow-u-up-left"></i></button>`;
+       <button type="button" class="btn btn-sm btn-ghost" data-action="unorder" data-id="${w.id}" title="Back to want list" aria-label="Back to want list"><i class="ph ph-arrow-u-up-left"></i></button>`;
   return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}">${nameLine}${subLine}</div>${priceCell}${qtyNote ? `<span class="shop-need">${w.quantity}×</span>` : ''}<div class="shop-row-actions">${actions}</div></div>`;
 }
 
@@ -369,12 +381,8 @@ function receiveEditorHtml(w, thumb, nameLine) {
   const printingField = isSealed ? '' : (ps.length > 1
     ? `<label class="rcv-field">Printing<select class="rcv-printing">${opts}</select></label>`
     : `<span class="rcv-static">${esc(((ps[0] && ps[0].set_code) || '').toUpperCase())}${ps[0] ? ` #${esc(ps[0].collector_number || '')}` : ''}</span>`);
-  const finish = (w.display_printing && w.display_printing.finish) || 'nonfoil';
-  const finishField = isSealed ? '' : `<label class="rcv-field">Finish<select class="rcv-finish">
-            <option value="nonfoil"${finish === 'nonfoil' ? ' selected' : ''}>Non-foil</option>
-            <option value="foil"${finish === 'foil' ? ' selected' : ''}>Foil</option>
-            <option value="etched"${finish === 'etched' ? ' selected' : ''}>Etched</option>
-          </select></label>`;
+  const finishes = finishChoices(ps.find((p) => p.id === defId));
+  const finishField = isSealed ? '' : `<label class="rcv-field">Finish<select class="rcv-finish">${finishOptions(finishes)}</select></label>`;
   return `<div class="shop-row pipeline-row is-editing" data-card="${w.card_id || ''}" data-id="${w.id}">
       ${thumb}
       <div class="shop-row-main">
@@ -392,6 +400,15 @@ function receiveEditorHtml(w, thumb, nameLine) {
       </div>
     </div>`;
 }
+
+const FINISH_LABELS = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched' };
+// What a printing comes in, nonfoil first; everything when the data doesn't say
+function finishChoices(printing) {
+  const listed = String(printing?.finishes || '').toLowerCase().split(/[\s,]+/);
+  const known = Object.keys(FINISH_LABELS).filter((f) => listed.includes(f));
+  return known.length ? known : Object.keys(FINISH_LABELS);
+}
+const finishOptions = (list) => list.map((f) => `<option value="${f}">${FINISH_LABELS[f]}</option>`).join('');
 
 async function bumpQty(id, delta) {
   const w = wants.getWants().find((x) => x.id === id);
@@ -437,10 +454,10 @@ async function onPipelineClick(target, action) {
       const finish = row.querySelector('.rcv-finish')?.value || 'nonfoil';
       const qtyEl = row.querySelector('.rcv-qty');
       const quantity = qtyEl ? (Number(qtyEl.value) || 1) : null;
-      const r = await wants.transition(id, 'received', { printing_id: sel ? Number(sel.value) : null, finish, quantity });
+      const r = await wants.transition(id, 'received', { printing_id: sel ? Number(sel.value) : null, finish: row.querySelector('.rcv-finish') ? finish : null, quantity });
       receivingId = null;
       stale = true; // owned count changed; the deck-needs list should refetch next time it shows
-      showToast(`Added ${r.added} to your collection`, 'success');
+      showToast(`Added ${r.added} to your collection${r.remaining ? `, ${r.remaining} still on the way` : ''}`, 'success');
       return;
     }
   } catch (error) {
@@ -617,6 +634,7 @@ function rowHtml(item, deckNames, binder = null) {
           ${otherBinders(item, binder)}
           ${signalBadge(item)}
           ${wants.isWanted(item.card_id) ? '<span class="shop-want-tag" title="On your want list"><i class="ph-fill ph-heart"></i></span>' : ''}
+          ${wants.isOrdered(item.card_id) ? '<span class="shop-source" title="On its way: see the Ordered tab"><i class="ph ph-truck"></i> ordered</span>' : ''}
           ${ownedNote ? `<span class="shop-owned">${ownedNote}</span>` : ''}
           <span class="shop-decks" title="${esc(decks)}">${esc(decks)}</span>
         </div>

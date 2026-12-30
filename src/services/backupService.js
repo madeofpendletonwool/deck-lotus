@@ -8,6 +8,7 @@ import { vendorSettingsForBackup, restoreVendorSettings } from './cartSplitServi
 import { watchForBackup, restoreWatch } from './newCardService.js';
 import { sealedForBackup, restoreSealed } from './sealedService.js';
 import { exchangeForBackup, restoreExchange } from './exchangeBackup.js';
+import { wantsForBackup, restoreWants } from './wantBackup.js';
 import { copiesForBackup, restoreLocations, linkRestoredLocations, restoreStack } from './copiesService.js';
 import { bracketsForBackup, restoreBrackets } from './bracketService.js';
 import { snapshotFeeds, reinstateFeeds } from './phaseFeedService.js';
@@ -111,10 +112,12 @@ export function createBackup(userId = null) {
   backup.data.price_watches = db.prepare(`
     SELECT id, user_id, card_name, max_price, condition, notes, is_active, expires_at,
            last_checked, last_price, last_notified, created_at,
-           scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days
+           scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days, sealed_uuid
     FROM price_watches
     WHERE user_id IN (${userIdsStr})
   `).all();
+
+  backup.data.want_list = wantsForBackup(userIds);
 
   // Backup decks
   backup.data.decks = db.prepare(`
@@ -219,6 +222,7 @@ export function restoreBackup(backupData, options = {}) {
     owned_printings: 0,
     storage_locations: 0,
     price_watches: 0,
+    want_list: 0,
     decks: 0,
     deck_cards: 0,
     deck_shares: 0,
@@ -255,6 +259,8 @@ export function restoreBackup(backupData, options = {}) {
       db.prepare('DELETE FROM owned_cards WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM owned_printings WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM storage_locations WHERE user_id = ?').run(userId);
+      // Backups from before the want list have none to put back, so leave it alone
+      if (backupData.data.want_list) db.prepare('DELETE FROM want_list WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM price_watches WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM deck_cards WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
       db.prepare('DELETE FROM deck_shares WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)').run(userId);
@@ -430,10 +436,10 @@ export function restoreBackup(backupData, options = {}) {
     const getCardIdByName = db.prepare(`SELECT id FROM cards WHERE name = ? LIMIT 1`);
     const watchColumns = `user_id, card_name, max_price, condition, notes, is_active, expires_at,
       last_checked, last_price, last_notified, created_at, card_id, scryfall_id, image_url, set_code, set_name,
-      rule_type, pct_change, window_days`;
+      rule_type, pct_change, window_days, sealed_uuid`;
     const insertWatch = db.prepare(`
       INSERT INTO price_watches (id, ${watchColumns})
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         user_id = excluded.user_id, card_name = excluded.card_name, max_price = excluded.max_price,
         condition = excluded.condition, notes = excluded.notes, is_active = excluded.is_active,
@@ -441,12 +447,15 @@ export function restoreBackup(backupData, options = {}) {
         last_price = excluded.last_price, last_notified = excluded.last_notified,
         created_at = excluded.created_at, card_id = excluded.card_id, scryfall_id = excluded.scryfall_id,
         image_url = excluded.image_url, set_code = excluded.set_code, set_name = excluded.set_name,
-        rule_type = excluded.rule_type, pct_change = excluded.pct_change, window_days = excluded.window_days
+        rule_type = excluded.rule_type, pct_change = excluded.pct_change, window_days = excluded.window_days,
+        sealed_uuid = excluded.sealed_uuid
     `);
     const insertScopedWatch = db.prepare(`
       INSERT INTO price_watches (${watchColumns})
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
+    // Backup watch id -> watch id here, so restored wants find their alerts
+    const watchIdMap = new Map();
 
     for (const watch of priceWatches) {
       try {
@@ -469,15 +478,22 @@ export function restoreBackup(backupData, options = {}) {
           watch.set_name ?? null,
           ['price', 'pct', 'new_low'].includes(watch.rule_type) ? watch.rule_type : 'price',
           watch.pct_change ?? null,
-          watch.window_days ?? null
+          watch.window_days ?? null,
+          watch.sealed_uuid ?? null
         ];
-        if (userId) insertScopedWatch.run(...values);
-        else insertWatch.run(watch.id, ...values);
+        if (userId) {
+          watchIdMap.set(watch.id, Number(insertScopedWatch.run(...values).lastInsertRowid));
+        } else {
+          insertWatch.run(watch.id, ...values);
+          watchIdMap.set(watch.id, watch.id);
+        }
         results.price_watches++;
       } catch (e) {
         results.errors.push(`Price watch ${watch.card_name}: ${e.message}`);
       }
     }
+
+    results.want_list = restoreWants(backupData.data, { userId, restoredUserIds, watchIdMap }, results.errors);
 
     // Restore decks
     const decks = (backupData.data.decks || []).filter(d =>

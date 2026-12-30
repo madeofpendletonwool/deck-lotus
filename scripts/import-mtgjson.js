@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { mergeCardRows } from '../src/utils/cardFaces.js';
 import { relatedRows } from '../src/utils/relatedCards.js';
 import { releaseExcessForAll } from '../src/db/ownership.js';
+import { putCardWants, takeCardWants } from '../src/db/wants.js';
 import { fetchSealedPriceList, importSealed } from './import-sealed.js';
 import { createHistoryRecorder, recordMtgjsonEntry } from '../src/db/priceHistory.js';
 import { dayFromDate, toCents } from '../shared/priceHistory.js';
@@ -778,6 +779,9 @@ async function main() {
         JOIN printings p ON op.printing_id = p.id
       `).all();
 
+      // Wants leave the table here and go back in after the import (see src/db/wants.js)
+      const wantsBackup = takeCardWants(targetDb);
+
       // Create backup directory if it doesn't exist
       const BACKUP_DIR = path.join(DATA_DIR, 'backups');
       if (!fs.existsSync(BACKUP_DIR)) {
@@ -795,7 +799,8 @@ async function main() {
         data: {
           deck_cards: deckCardsBackup,
           owned_cards: ownedCardsBackup,
-          owned_printings: ownedPrintingsBackup
+          owned_printings: ownedPrintingsBackup,
+          want_list: wantsBackup
         }
       };
 
@@ -837,6 +842,7 @@ async function main() {
       targetDb._ownedCardsBackup = ownedCardsBackup;
       targetDb._ownedPrintingsBackup = ownedPrintingsBackup;
       targetDb._safetyBackupPath = safetyBackupPath;
+      targetDb._wantsBackup = wantsBackup;
     }
 
     report({ type: 'step', id: 'cards' });
@@ -1010,6 +1016,14 @@ async function main() {
       if (ownedPrintingsResult.notFound > 0) {
         console.log(`  ⚠️  ${ownedPrintingsResult.notFound} printings not found in new import (may have been removed from MTGJSON)`);
       }
+    }
+
+    if (targetDb._wantsBackup?.length) {
+      const wants = putCardWants(targetDb, targetDb._wantsBackup);
+      console.log(`✓ Restored ${wants.restored} want list entries`);
+      if (wants.lost) console.log(`  ⚠️  ${wants.lost} wanted cards not found in new import`);
+      summary.wantsRestored = wants.restored;
+      summary.wantsLost = wants.lost;
     }
 
     // Printings that didn't come back took their owned copies with them; decks give those back

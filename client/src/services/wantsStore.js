@@ -15,6 +15,9 @@ let pending = null;  // in-flight refresh promise
 export function getWants() { return wants || []; }
 export function wantsByStatus(status) { return (wants || []).filter((w) => w.status === status); }
 export function isWanted(cardId) { return (wants || []).some((w) => w.card_id === cardId && w.status === 'wanted'); }
+export function isOrdered(cardId) { return (wants || []).some((w) => w.card_id === cardId && w.status === 'ordered'); }
+/** 'wanted', 'ordered' or null. Wanting more of a card that's on the way shows as wanted. */
+export function cardState(cardId) { return isWanted(cardId) ? 'wanted' : isOrdered(cardId) ? 'ordered' : null; }
 export function isLoaded() { return wants !== null; }
 
 export function refresh() {
@@ -45,16 +48,25 @@ export async function add(cardId, opts = {}) {
 // Remove the WANTED rows for a card (the toggle is card-level but must not touch an ordered row).
 export async function removeByCard(cardId) {
   const rows = (wants || []).filter((w) => w.card_id === cardId && w.status === 'wanted');
-  await Promise.allSettled(rows.map((r) => api.removeWant(r.id)));
-  await refresh();
-  emit(cardId);
+  try {
+    await Promise.all(rows.map((r) => api.removeWant(r.id)));
+  } finally {
+    await refresh();
+    emit(cardId);
+  }
   return rows.length;
 }
 
+/**
+ * The heart: want it, or stop wanting it. Returns the card's state afterwards. A card that's only
+ * on order is left alone, since the order is managed in Shopping → Ordered.
+ */
 export async function toggle(cardId, opts = {}) {
-  if (isWanted(cardId)) { await removeByCard(cardId); return false; }
-  await add(cardId, opts);
-  return true;
+  const now = cardState(cardId);
+  if (now === 'ordered') return now;
+  if (now === 'wanted') await removeByCard(cardId);
+  else await add(cardId, opts);
+  return cardState(cardId);
 }
 
 // Sealed-product wants (keyed by uuid).
@@ -63,7 +75,7 @@ export function isOrderedSealed(uuid) { return (wants || []).some((w) => w.seale
 export async function toggleSealed(uuid, opts = {}) {
   const existing = (wants || []).filter((w) => w.sealed_uuid === uuid && w.status === 'wanted');
   if (existing.length) {
-    await Promise.allSettled(existing.map((r) => api.removeWant(r.id)));
+    await Promise.all(existing.map((r) => api.removeWant(r.id)));
     await refresh();
     emit(null);
     return false;
@@ -77,7 +89,7 @@ export async function toggleSealed(uuid, opts = {}) {
 export async function toggleSealedOrdered(uuid, opts = {}) {
   const existing = (wants || []).filter((w) => w.sealed_uuid === uuid && w.status === 'ordered');
   if (existing.length) {
-    await Promise.allSettled(existing.map((r) => api.removeWant(r.id)));
+    await Promise.all(existing.map((r) => api.removeWant(r.id)));
     await refresh();
     emit(null);
     return false;

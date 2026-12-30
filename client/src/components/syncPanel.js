@@ -119,6 +119,7 @@ function renderStats(summary) {
     ['Prices', summary.prices],
     ['Sealed products', summary.sealedProducts],
     ['Deck cards kept', summary.deckCardsRestored],
+    ['Wants kept', summary.wantsRestored],
   ].filter(([, value]) => value != null);
 
   if (stats.length === 0) return '';

@@ -428,8 +428,11 @@ async function loadCards() {
     // Remove undefined values
     Object.keys(filters).forEach(key => filters[key] === undefined && delete filters[key]);
 
-    const result = await api.browseCards(filters, { signal: controller.signal });
-    await wants.ensureLoaded().catch(() => {});
+    const [result] = await Promise.all([
+      api.browseCards(filters, { signal: controller.signal }),
+      wants.ensureLoaded().catch(() => {}),
+    ]);
+    if (controller.signal.aborted) return;
     renderCards(result.cards || []);
     updatePagination(result.page, result.totalPages, result.total);
     grid.classList.remove('is-loading');
@@ -511,7 +514,11 @@ function renderCards(cards) {
       e.stopPropagation();
       const cardId = Number(btn.dataset.cardId);
       try {
-        const now = await wants.toggle(cardId);
+        if (wants.cardState(cardId) === 'ordered') {
+          showToast('Already ordered: see Shopping → Ordered', 'info', 2500);
+          return;
+        }
+        const now = (await wants.toggle(cardId)) === 'wanted';
         btn.classList.toggle('wanted', now);
         btn.setAttribute('aria-pressed', String(now));
         btn.innerHTML = `<i class="${now ? 'ph-fill ph-heart' : 'ph ph-heart'}"></i>`;

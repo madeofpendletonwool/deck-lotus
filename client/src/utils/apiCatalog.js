@@ -62,6 +62,10 @@ export const API_GROUPS = [
       { method: 'GET', path: '/api/shopping', query: 'deckIds=12,15', summary: 'Cards your decks need that you don’t own, with prices. Leave deckIds out for every deck.' },
       { method: 'GET', path: '/api/price-monitoring', summary: 'Your price watches with their latest prices.' },
       { method: 'POST', path: '/api/price-monitoring', summary: 'Watch a card. Leave max_price out to be told about every new low.', body: { card_name: 'Ragavan, Nimble Pilferer', max_price: 45, condition: 'nm' } },
+      { method: 'GET', path: '/api/wants', query: 'status=wanted', summary: 'Your want list, cards and sealed products. status is wanted or ordered; leave it out for both.' },
+      { method: 'POST', path: '/api/wants', summary: 'Want a card (card_id) or a sealed product (sealed_uuid). A target_price opens a price alert; status ordered puts it straight in the ordered pile.', body: { card_id: 1024, quantity: 1, target_price: 12.5 } },
+      { method: 'POST', path: '/api/wants/:id/transition', example: { id: 7 }, summary: 'Move a want along: ordered, received (adds it to your collection), failed or wanted.', body: { status: 'received', quantity: 1 } },
+      { method: 'DELETE', path: '/api/wants/:id', example: { id: 7 }, summary: 'Take something off the want list.' },
     ],
   },
   {

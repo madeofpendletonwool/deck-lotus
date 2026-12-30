@@ -375,7 +375,7 @@ Phase's published web client can't open a deck from an address or report results
 2. **Use it** by setting these in `.env`, then `docker compose --profile phase up -d`:
    ```bash
    PHASE_WEB_IMAGE=deck-lotus-phase-web:latest
-   PHASE_SERVER_IMAGE=ghcr.io/phase-rs/phase-server:v0.149.0
+   PHASE_SERVER_IMAGE=ghcr.io/phase-rs/phase-server:v0.152.0
    PHASE_URL=https://phase.example.com
    PHASE_MULTIPLAYER_SERVER_URL=wss://phase.example.com/ws
    ```
@@ -386,6 +386,13 @@ Phase treats each address of Deck Lotus as its own site: it asks again and keeps
 Anyone who has a results address can log games on your decks and nothing else. **Settings → Phase → Disconnect opened decks** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
 
 To move to a newer Phase, see `phase-web/build.sh --help`.
+
+phase-server only downloads card data it doesn't have, so a newer one keeps using the old cards. When you upgrade it, delete them and it fetches the matching ones as it starts (saved games stay):
+```bash
+docker compose --profile phase pull phase-server
+docker compose --profile phase run --rm --entrypoint sh phase-server -c 'cd /var/lib/phase-server && rm -f card-data.json draft-pools.json'
+docker compose --profile phase up -d phase-server
+```
 
 ### Simulation runner
 

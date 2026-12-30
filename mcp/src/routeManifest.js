@@ -116,6 +116,11 @@ export const ROUTES = [
   ['PUT /api/decks/:id/games/:gameId', F, 'Change a logged game.'],
   ['DELETE /api/decks/:id/games/:gameId', F, 'Delete a logged game.'],
   ['GET /api/play/games', R, 'Every logged game.'],
+  ['GET /api/tournaments', R, 'Your standalone Swiss tournaments (cube nights are under /api/decks/:id/events).'],
+  ['GET /api/tournaments/:id', R, 'One tournament: players in seat order, matches by round, settings.'],
+  ['POST /api/tournaments', F, 'Create a tournament. { data: { name, players: [{ id, name }], rounds?, timerMinutes?, topCut? } }'],
+  ['PUT /api/tournaments/:id', F, 'Replace a tournament. { data, rev }: send the whole data and the rev you read; 409 if it changed since.'],
+  ['DELETE /api/tournaments/:id', F, 'Delete a tournament.'],
   ['GET /api/play/suggest', R, 'Which deck to play next.'],
 
   // ── Sets ──
@@ -160,7 +165,7 @@ export const ROUTES = [
   ['PUT /api/price-monitoring/:id', F, 'Change a watch.'],
   ['DELETE /api/price-monitoring/:id', F, 'Delete a watch.'],
   ['GET /api/price-monitoring/:id/history', R, 'Price checks recorded for a watch.'],
-  ['POST /api/price-monitoring/check-now', X('Runs price checks for every user on the server.')],
+  ['POST /api/price-monitoring/check-now', X('Runs price checks for your own watches.')],
   ['GET /api/price-monitoring/schedule', R, 'The server\'s price check schedule.'],
   ['POST /api/price-monitoring/schedule', X('Changes the schedule for the whole server.')],
   ['GET /api/price-history/card/:cardId', R, 'Price history of a card.'],

@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.collinpendleton.decklotus.data.Account
 import com.collinpendleton.decklotus.data.ApiException
+import com.collinpendleton.decklotus.data.CertificateChangedException
 import com.collinpendleton.decklotus.data.Change
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +63,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     },
                 )
             } catch (e: SSLHandshakeException) {
+                if (generateSequence<Throwable>(e) { it.cause }.any { it is CertificateChangedException }) {
+                    _login.value = LoginState(error = "This server's certificate isn't the one it had before. If you replaced it, untick and tick \"Trust this server's certificate\", then sign in again. If you didn't, someone may be in between.")
+                    return@launch
+                }
                 _login.value = LoginState(error = "The server's certificate isn't trusted (self-signed?). Turn on \"Trust this server's certificate\" and try again.")
             } catch (e: IOException) {
                 // Include the reason (no route, refused, TLS, timeout): it's what tells you which.
@@ -72,6 +77,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** The box was unticked: the certificate remembered so far no longer counts. */
+    fun forgetCertificate() { deps.auth.pin = null }
 
     fun signOut() {
         deps.api.logout()

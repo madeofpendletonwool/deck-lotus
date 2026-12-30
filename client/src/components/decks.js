@@ -1,3 +1,4 @@
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { formatLabel, isCubeFormat, CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } from '../../../shared/formats.js';
@@ -190,11 +191,6 @@ function readyBadge(deck) {
   return `<span class="deck-ready-badge" data-ready="${deck.ready || 'missing'}" title="${title}. Basic lands aren't counted."><i class="${icon}"></i>${label}</span>`;
 }
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML;
-}
 
 /** Only the formats your decks use, with All first. Hidden when every deck has the same one. */
 function renderFormatFilter() {
@@ -245,7 +241,7 @@ function renderDecks() {
     const sideboard = !cube && deck.sideboard_count ? ` + ${deck.sideboard_count} side` : '';
     let target = null;
     try {
-      target = cube ? JSON.parse(deck.settings || '{}').targetSize : null;
+      target = cube ? Number(JSON.parse(deck.settings || '{}').targetSize) || null : null;
     } catch {
       target = null;
     }
@@ -254,7 +250,7 @@ function renderDecks() {
       <article class="deck-card" data-deck-id="${deck.id}">
         <a class="deck-card-link" href="/decks/${deck.id}">
           <div class="deck-card-art">
-            ${art ? `<img src="${art}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : '<i class="ph ph-cards"></i>'}
+            ${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy" decoding="async" data-on-error="remove">` : '<i class="ph ph-cards"></i>'}
           </div>
           <div class="deck-card-body">
             <h3>${escapeHtml(deck.name)}</h3>

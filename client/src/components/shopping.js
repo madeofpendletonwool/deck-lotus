@@ -4,6 +4,7 @@
  * and checking cards off never waits on the server. Checked cards are remembered in this
  * browser, so a refresh in the middle of a shop keeps your place.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import * as wants from '../services/wantsStore.js';
 import { optimizedListUrl } from '../utils/manaPool.js';
@@ -42,7 +43,6 @@ let current = { items: [], filtered: [], shown: [], groups: [] };
 let receivingId = null; // ordered want currently expanded into the inline receive editor
 const cardPrintings = new Map(); // cardId -> printings, cached for the receive picker
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `$${n.toFixed(2)}`;
 const plural = (n, word, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 const small = (url) => (url ? url.replace('/normal/', '/small/') : '');
@@ -336,8 +336,8 @@ function pipelineRowHtml(w, status) {
   const set = w.kind === 'sealed'
     ? (w.category || (dp.set_code ? dp.set_code.toUpperCase() : ''))
     : (dp.set_code ? `${dp.set_code.toUpperCase()}${dp.collector_number ? ` #${dp.collector_number}` : ''}` : '');
-  const ownedNote = w.owned ? `<span class="shop-owned">have ${w.owned}</span>` : '';
-  const thumb = `<button type="button" class="shop-thumb" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}" aria-label="Show ${esc(w.name)}">${dp.image_url ? `<img src="${esc(small(dp.image_url))}" alt="" loading="lazy">` : ''}</button>`;
+  const ownedNote = w.owned ? `<span class="shop-owned">have ${Number(w.owned)}</span>` : '';
+  const thumb = `<button type="button" class="shop-thumb" data-action="detail" data-card="${w.card_id}" data-sealed="${esc(w.sealed_uuid || '')}" aria-label="Show ${esc(w.name)}">${dp.image_url ? `<img src="${esc(small(dp.image_url))}" alt="" loading="lazy">` : ''}</button>`;
   const nameLine = `<div class="shop-row-name"><span class="shop-name">${esc(w.name)}</span>${w.mana_cost ? `<span class="shop-cost">${formatMana(w.mana_cost)}</span>` : ''}</div>`;
   const priceCell = `<div class="shop-row-price">${dp.price != null ? `<strong>${money(dp.price)}</strong>` : '<span class="muted">—</span>'}${status === 'wanted' ? '' : (w.target_price != null ? `<small>target ${money(w.target_price)}</small>` : '')}</div>`;
 
@@ -351,20 +351,20 @@ function pipelineRowHtml(w, status) {
   if (status === 'wanted') {
     const stepper = `<div class="shop-qty-stepper" role="group" aria-label="Copies wanted">
         <button type="button" class="qty-btn" data-action="want-qty-dec" data-id="${w.id}" aria-label="Fewer"><i class="ph ph-minus"></i></button>
-        <span class="shop-qty" title="Copies wanted">${w.quantity}</span>
+        <span class="shop-qty" title="Copies wanted">${Number(w.quantity)}</span>
         <button type="button" class="qty-btn" data-action="want-qty-inc" data-id="${w.id}" aria-label="More"><i class="ph ph-plus"></i></button>
       </div>`;
-    const target = `<input type="number" class="shop-target-input" data-id="${w.id}" min="0" step="0.01" value="${w.target_price != null ? w.target_price : ''}" placeholder="target $" aria-label="Target price for ${esc(w.name)}">`;
+    const target = `<input type="number" class="shop-target-input" data-id="${w.id}" min="0" step="0.01" value="${w.target_price != null ? Number(w.target_price) : ''}" placeholder="target $" aria-label="Target price for ${esc(w.name)}">`;
     const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="order" data-id="${w.id}"><i class="ph ph-truck"></i> Order</button>
        <button type="button" class="btn btn-sm btn-ghost" data-action="unwant" data-id="${w.id}" aria-label="Remove from want list"><i class="ph ph-x"></i></button>`;
-    return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}">${nameLine}${subLine}</div>${stepper}<div class="shop-row-price">${priceCell.replace(/^<div class="shop-row-price">|<\/div>$/g, '')}${target}</div><div class="shop-row-actions">${actions}</div></div>`;
+    return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${esc(w.sealed_uuid || '')}">${nameLine}${subLine}</div>${stepper}<div class="shop-row-price">${priceCell.replace(/^<div class="shop-row-price">|<\/div>$/g, '')}${target}</div><div class="shop-row-actions">${actions}</div></div>`;
   }
 
   // ordered, not editing
-  const qtyNote = w.quantity > 1 ? `<span class="shop-need">${w.quantity}×</span>` : '';
+  const qtyNote = w.quantity > 1 ? `<span class="shop-need">${Number(w.quantity)}×</span>` : '';
   const actions = `<button type="button" class="btn btn-sm btn-primary" data-action="receive" data-id="${w.id}"><i class="ph ph-package-check"></i> Received</button>
        <button type="button" class="btn btn-sm btn-ghost" data-action="unorder" data-id="${w.id}" title="Back to want list" aria-label="Back to want list"><i class="ph ph-arrow-u-up-left"></i></button>`;
-  return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${w.sealed_uuid || ''}">${nameLine}${subLine}</div>${priceCell}${qtyNote ? `<span class="shop-need">${w.quantity}×</span>` : ''}<div class="shop-row-actions">${actions}</div></div>`;
+  return `<div class="shop-row pipeline-row" data-card="${w.card_id}" data-id="${w.id}">${thumb}<div class="shop-row-main" data-action="detail" data-card="${w.card_id}" data-sealed="${esc(w.sealed_uuid || '')}">${nameLine}${subLine}</div>${priceCell}${qtyNote ? `<span class="shop-need">${Number(w.quantity)}×</span>` : ''}<div class="shop-row-actions">${actions}</div></div>`;
 }
 
 // Inline editor for confirming receipt: adjust the printing / finish / quantity that actually
@@ -390,7 +390,7 @@ function receiveEditorHtml(w, thumb, nameLine) {
         <div class="cd-receive-fields">
           ${printingField}
           ${finishField}
-          <label class="rcv-field">Qty<input type="number" class="rcv-qty" min="1" value="${w.quantity}"></label>
+          <label class="rcv-field">Qty<input type="number" class="rcv-qty" min="1" max="9999" value="${Number(w.quantity)}"></label>
         </div>
       </div>
       <div class="shop-row-actions">

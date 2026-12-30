@@ -7,11 +7,11 @@
  * - Best single sets: the sets holding the most of the deck, one at a time.
  * - Pick a set: any set you name.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
 
 const PREFS_KEY = 'optimizer:prefs';
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 let ctx = null; // { deckId, hasCards, reload }

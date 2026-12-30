@@ -213,14 +213,13 @@ function cardInfo(ids) {
 
 /**
  * "Who has my wants" and "who wants my spares", over users who turned on sharing. Nothing but the
- * overlap is returned: never anyone's whole collection or deck list. Usernames are only shown to
- * users who share too; everyone else sees how many people could help.
+ * overlap is returned: never anyone's whole collection or deck list. It goes both ways: until you
+ * share too, you only see how many people do.
  */
 export function getMatches(userId) {
   const me = getExchangeSettings(userId);
   const others = sharingUsers(userId);
-  const named = me.shareSpares;
-  const label = (u) => (named ? u.username : null);
+  if (!me.shareSpares) return { sharing: false, sharingUsers: others.length, theyHave: [], theyWant: [] };
 
   // Their spare copies of the cards I want
   const wants = wantedCards(userId);
@@ -228,7 +227,7 @@ export function getMatches(userId) {
   if (wants.size) {
     for (const u of others) {
       for (const c of getSpares(u.id, { cardIds: [...wants.keys()] }).cards) {
-        offers.push({ user: label(u), card_id: c.card_id, spare: c.spare });
+        offers.push({ user: u.username, card_id: c.card_id, spare: Math.min(c.spare, wants.get(c.card_id)) }); // no more than asked about
       }
     }
   }
@@ -240,7 +239,7 @@ export function getMatches(userId) {
   if (mine.size) {
     for (const u of others) {
       for (const [cardId, need] of wantedCards(u.id)) {
-        if (mine.has(cardId)) theirWants.push({ user: label(u), card_id: cardId, spare: need });
+        if (mine.has(cardId)) theirWants.push({ user: u.username, card_id: cardId, spare: need });
       }
     }
   }

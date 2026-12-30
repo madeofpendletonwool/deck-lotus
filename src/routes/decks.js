@@ -53,6 +53,7 @@ import {
 } from '../services/printingOptimizerService.js';
 import { getDeckCollection, getSharedDeckCollection, getBinderFits, getDeckSummaries } from '../services/collectionService.js';
 import { getDeckCardOwnership, setDeckCardOwned, claimFreeForDeck, setDeckCardProxies, setDeckProxies, setDeckOwnership } from '../services/ownershipService.js';
+import db from '../db/connection.js';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
 import { attachBrackets } from '../services/bracketService.js';
 
@@ -183,6 +184,9 @@ router.get('/:id/stats', authenticate, (req, res, next) => {
 router.get('/:id/price', authenticate, (req, res, next) => {
   try {
     const deckId = parseInt(req.params.id);
+    if (!db.get('SELECT 1 FROM decks WHERE id = ? AND user_id = ?', [deckId, req.user.id])) {
+      return res.status(404).json({ error: 'Deck not found' });
+    }
     const price = getDeckPrice(deckId);
     res.json(price);
   } catch (error) {
@@ -272,7 +276,7 @@ router.post('/import', authenticate, (req, res, next) => {
   try {
     const { name, format, deckList, ownershipMode, exactPrintings } = req.body;
 
-    if (!name || !deckList) {
+    if (typeof name !== 'string' || typeof deckList !== 'string' || !name || !deckList) {
       return res.status(400).json({ error: 'Name and deck list are required' });
     }
 
@@ -507,7 +511,7 @@ router.get('/:id/events/:eventId/photos/:photoId', authenticate, (req, res, next
   try {
     const { deckId, userId, eventId } = ids(req);
     const { file, mime } = getPhotoFile(deckId, userId, eventId, parseInt(req.params.photoId));
-    res.type(mime).set('Cache-Control', 'private, max-age=86400').sendFile(file);
+    res.type(mime).set('Cache-Control', 'private, no-cache').sendFile(file);
   } catch (error) {
     next(error);
   }

@@ -32,6 +32,7 @@
  *     bars: [{ label, value, color?: token, note?: string }], formatValue, summary, max (default
  *     the largest value).
  */
+import { esc } from './escape.js';
 import {
   linearScale, niceTicks, extent, timeTicks, linePath, areaPath, downsample, nearestIndex, RANGES,
   clipToRange, formatMoney, formatDay,
@@ -43,7 +44,6 @@ const PAD = { top: 12, right: 12, bottom: 26, left: 56 };
 const MAX_POINTS = 400; // per series, after downsampling
 let uid = 0;
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cssVar = (token) => (token?.startsWith('--') ? `var(${token})` : token || 'var(--primary)');
 
 // ---------------------------------------------------------------------------------------------

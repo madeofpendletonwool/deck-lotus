@@ -2,17 +2,13 @@
  * Settings → API: the in-app API reference (from utils/apiCatalog.js), plus the API key list
  * and "new key" dialog the Settings page uses.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, openModal, closeModal, copyText } from '../utils/ui.js';
 import { API_GROUPS, curlFor, examplePath, WEBHOOK_HEADERS, VERIFY_NODE, VERIFY_PYTHON } from '../utils/apiCatalog.js';
 import { phaseEnabled, phaseSimEnabled } from '../utils/phase.js';
 import { EVENT_TYPES } from '../../../shared/notificationEvents.js';
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML;
-}
 
 /** "3 minutes ago", "2 days ago", or a date for anything older than a month. */
 export function timeAgo(value) {
@@ -134,7 +130,7 @@ export function setupApiDocs() {
 
 // ── API keys (used by the Settings page) ─────────────────────────────────────
 
-export function renderApiKeyList(container, apiKeys, reload) {
+export function renderApiKeyList(container, apiKeys, reload, revoke) {
   if (!container) return;
   if (!apiKeys.length) {
     container.innerHTML = '<p class="apidoc-muted">No API keys yet</p>';
@@ -152,9 +148,10 @@ export function renderApiKeyList(container, apiKeys, reload) {
       </div>
       <div class="btn-row">
         <button class="btn btn-ghost btn-sm" data-rename-key="${key.id}" data-name="${escapeHtml(key.name)}">Rename</button>
-        <button class="btn btn-danger btn-sm" onclick="revokeApiKey(${key.id})">Revoke</button>
+        <button class="btn btn-danger btn-sm" data-revoke-key="${key.id}">Revoke</button>
       </div>
     </div>`).join('');
+  container.querySelectorAll('[data-revoke-key]').forEach((btn) => btn.addEventListener('click', () => revoke(btn.dataset.revokeKey)));
   container.querySelectorAll('[data-rename-key]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const name = prompt('New name for this key:', btn.dataset.name);

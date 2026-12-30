@@ -45,6 +45,7 @@ import {
 import {
   createPlayLink, getPlaySettings, setPlaySettings, resetPlayToken, readLinkedDeck, phaseResultUser, logPhaseResult,
 } from '../services/phasePlayService.js';
+import { clientKey } from '../utils/clientKey.js';
 import { slidingLimit } from '../utils/slidingLimit.js';
 import { coverageStatus, refreshCoverage, coverageForDecks, coverageForDeck } from '../services/phaseCoverageService.js';
 import { publicPhaseStatus } from '../utils/phaseConfig.js';
@@ -104,9 +105,9 @@ const tooMany = () => Object.assign(new Error('Too many results at once, try aga
 router.post('/results/:token/:deckId', noStore, handle((req) => {
   let userId;
   try {
-    userId = phaseResultUser(req.params.token);
+    userId = phaseResultUser(req.params.token, req.params.deckId);
   } catch (error) {
-    if (!badTokenLimit(req.ip)) throw tooMany();
+    if (!badTokenLimit(clientKey(req))) throw tooMany();
     throw error;
   }
   if (!resultLimit(userId)) throw tooMany();

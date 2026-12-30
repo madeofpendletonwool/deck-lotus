@@ -6,11 +6,11 @@
  * newest deck gives its copy up, unless you pick the deck. That deck shows the card as missing,
  * tagged with who has it, and gets it back when the loan is returned.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import exchangeApi from '../services/exchangeApi.js';
 import { showToast } from '../utils/ui.js';
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const finishLabel = (f) => (f === 'foil' ? 'Foil' : f === 'etched' ? 'Etched' : 'Nonfoil');
 
@@ -232,3 +232,5 @@ export function setupLending() {
   window.addEventListener('popstate', () => setTimeout(refreshDeckButton, 0));
   window.addEventListener('loans-changed', refreshDeckButton);
 }
+
+export { esc };

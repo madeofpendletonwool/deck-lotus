@@ -55,12 +55,16 @@ function isPrivateV6(ip) {
   if (allZeroUntil(8)) return true; // ::
   if (allZeroUntil(7) && g[7] === 1) return true; // ::1
   // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible: judge the IPv4 part
+  if (allZeroUntil(4) && g[4] === 0xffff && g[5] === 0) return true; // IPv4-translated
   if (allZeroUntil(5) && (g[5] === 0xffff || g[5] === 0)) {
     const v4 = `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`;
     return isPrivateV4(v4);
   }
   if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
   if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local, long retired
+  if (g[0] === 0x2002) return true; // 6to4 and Teredo wrap an IPv4 address
+  if (g[0] === 0x2001 && g[1] === 0) return true;
   if ((g[0] & 0xff00) === 0xff00) return true; // multicast
   if (g[0] === 0x64 && g[1] === 0xff9b) return true; // NAT64 can reach private v4
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation

@@ -25,6 +25,8 @@ data class PendingBatch(
     val target: DeckTarget? = null,
     /** The storage location the collection's copies go in; null for none. */
     val locationId: Int? = null,
+    /** Whose scans these are ([AuthStore.owner]). Batches saved before this existed have none and go to whoever is signed in. */
+    val owner: String? = null,
 )
 
 /** Copies that went into one deck's board during a flush. */
@@ -47,11 +49,18 @@ sealed interface UploadOutcome {
  * retry after a lost response can't add them twice (the server remembers
  * batch ids).
  */
-class UploadQueue(private val file: File, private val api: Api) {
+class UploadQueue(
+    private val file: File,
+    private val owner: () -> String?,
+    private val send: suspend (ScanBatchRequest) -> ScanBatchResult,
+) {
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
 
-    fun pending(): List<PendingBatch> = try {
+    /** What waits for the signed-in account. Another account's scans stay until it's back. */
+    fun pending(): List<PendingBatch> = owner().let { me -> read().filter { it.owner == null || it.owner == me } }
+
+    private fun read(): List<PendingBatch> = try {
         if (file.exists()) json.decodeFromString<List<PendingBatch>>(file.readText()) else emptyList()
     } catch (_: Exception) {
         emptyList()
@@ -64,10 +73,14 @@ class UploadQueue(private val file: File, private val api: Api) {
     }
 
     suspend fun enqueue(cards: List<ScannedCard>, target: DeckTarget? = null, locationId: Int? = null) = lock.withLock {
-        write(pending() + PendingBatch(UUID.randomUUID().toString(), cards, System.currentTimeMillis(), target, locationId))
+        // The server takes a limited number of different cards at once
+        write(read() + cards.chunked(MAX_CARDS).map { PendingBatch(UUID.randomUUID().toString(), it, System.currentTimeMillis(), target, locationId, owner()) })
     }
 
-    /** Sends every waiting batch, oldest first. Stops at the first network failure. */
+    /**
+     * Sends every waiting batch, oldest first. Stops at the first network failure. Cards in a batch
+     * the server refuses for good come back, so it doesn't hold up the ones after it.
+     */
     suspend fun flush(): UploadOutcome = lock.withLock {
         var added = 0
         val decks = mutableListOf<DeckDelivery>()
@@ -78,12 +91,18 @@ class UploadQueue(private val file: File, private val api: Api) {
                 .map { (k, v) -> ScanItem(k.first, k.second, v.size) }
             val result = try {
                 val t = b.target
-                api.uploadScans(
+                send(
                     if (t == null) ScanBatchRequest(b.batchId, items, locationId = b.locationId)
                     else ScanBatchRequest(b.batchId, items, deckId = t.deckId, board = t.board, collection = t.collection, locationId = b.locationId),
                 )
             } catch (e: ApiException) {
-                if (e.code == 401) return UploadOutcome.SignedOut
+                if (e.code == 401 && owner() == null) return UploadOutcome.SignedOut
+                if (e.code in REFUSED) {
+                    returned += b.cards
+                    reasons += e.message ?: "The server refused them"
+                    write(read().filterNot { it.batchId == b.batchId })
+                    continue
+                }
                 // 503 while the server refreshes card data, 5xx, etc.: try later.
                 return UploadOutcome.Offline(e.message ?: "Server error")
             } catch (e: IOException) {
@@ -96,9 +115,14 @@ class UploadQueue(private val file: File, private val api: Api) {
             val failedIds = result.failed.mapNotNull { it.scryfallId }.toSet()
             returned += b.cards.filter { it.scryfallId in failedIds }
             reasons += result.failed.map { it.error }.distinct()
-            write(pending().filterNot { it.batchId == b.batchId })
+            write(read().filterNot { it.batchId == b.batchId })
         }
         UploadOutcome.Done(added, decks, returned, reasons.distinct())
+    }
+
+    private companion object {
+        const val MAX_CARDS = 500
+        val REFUSED = setOf(400, 413, 422)
     }
 
     private fun finishOf(c: ScannedCard) = if (c.foil) "foil" else "nonfoil"

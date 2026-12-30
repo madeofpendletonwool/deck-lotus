@@ -3,6 +3,7 @@
  * from an official Commander precon. The list part also adds cards in bulk to a deck that's
  * already open (openAddList).
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
 import { formatOptionsHtml } from '../utils/formatUi.js';
@@ -19,11 +20,6 @@ const OWNERSHIP = [
 ];
 const LIST_HINT = 'A list from Moxfield, Arena, MTGO, plain text or a CSV (CubeCobra too), or a link to a public deck on Archidekt, Moxfield, MTGGoldfish or TappedOut.';
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML.replace(/"/g, '&quot;');
-}
 
 const cards = (n) => `${n} ${n === 1 ? 'card' : 'cards'}`;
 

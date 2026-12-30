@@ -1,4 +1,5 @@
 import api from '../services/api.js';
+import { esc } from '../utils/escape.js';
 import { showLoading, hideLoading, showModal, showToast, confirmDialog } from '../utils/ui.js';
 import { setupSyncPanel, loadSyncStatus } from './syncPanel.js';
 import { setupPriceHistoryAdmin, loadPriceHistoryAdmin } from './priceHistoryAdmin.js';
@@ -7,9 +8,62 @@ import { setupThemePicker } from './themePicker.js';
 import { openApiKeyDialog, renderApiKeyList } from './apiDocs.js';
 import { setupMcpSettings } from './mcpSettings.js';
 
+/** What a restore did, as HTML for showModal. */
+function restoreSummary(results, from) {
+  const n = (value) => Number(value) || 0;
+  const errors = results.errors || [];
+  return `
+    <p>Restored ${from ? `from ${esc(from)}` : 'the backup'}.</p>
+    <ul style="text-align: left; margin: 1rem 0;">
+      <li>Users: ${n(results.users)}</li>
+      <li>Owned Cards: ${n(results.owned_cards)}</li>
+      <li>Owned Printings: ${n(results.owned_printings)}</li>
+      <li>Price Watches: ${n(results.price_watches)}</li>
+      <li>Decks: ${n(results.decks)}</li>
+      <li>Deck Cards: ${n(results.deck_cards)}</li>
+      <li>API Keys: ${n(results.api_keys)}</li>
+      <li>Deck Shares: ${n(results.deck_shares)}</li>
+    </ul>
+    ${errors.length ? `
+      <p style="color: var(--danger); margin-top: 1rem;">Errors: ${errors.length}</p>
+      <details style="margin-top: 0.5rem;">
+        <summary>Show errors</summary>
+        <pre style="font-size: 0.75rem; max-height: 200px; overflow-y: auto;">${esc(errors.join('\n'))}</pre>
+      </details>` : ''}
+    <p style="margin-top: 1rem;">Refreshing page...</p>`;
+}
+
+function setupPasswordForm() {
+  const form = document.getElementById('password-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { current, next, again, revoke } = Object.fromEntries(new FormData(form));
+    if (next !== again) {
+      showToast("The new passwords don't match", 'error');
+      return;
+    }
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      await api.changePassword(current, next, revoke === 'on');
+      if (revoke) loadApiKeys();
+      form.reset();
+      showToast('Password changed. Other devices are signed out.', 'success');
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 export function setupSettings() {
   setupThemePicker();
   setupMcpSettings();
+  setupPasswordForm();
+  api.getAuthConfig()
+    .then(({ version }) => { document.getElementById('app-version').textContent = version ? `Deck Lotus ${version}` : ''; })
+    .catch(() => {});
 
   const generateApiKeyBtn = document.getElementById('generate-api-key-btn');
   const refreshDbBtn = document.getElementById('refresh-db-btn');
@@ -77,27 +131,7 @@ export function setupSettings() {
           const result = await api.restoreBackup(backup, overwrite);
           hideLoading();
 
-          showModal('Backup Restored', `
-            <p>Successfully restored backup!</p>
-            <ul style="text-align: left; margin: 1rem 0;">
-              <li>Users: ${result.results.users}</li>
-              <li>Owned Cards: ${result.results.owned_cards || 0}</li>
-              <li>Owned Printings: ${result.results.owned_printings || 0}</li>
-              <li>Price Watches: ${result.results.price_watches || 0}</li>
-              <li>Decks: ${result.results.decks}</li>
-              <li>Deck Cards: ${result.results.deck_cards}</li>
-              <li>API Keys: ${result.results.api_keys}</li>
-              <li>Deck Shares: ${result.results.deck_shares}</li>
-            </ul>
-            ${result.results.errors.length > 0 ? `
-              <p style="color: var(--danger); margin-top: 1rem;">Errors: ${result.results.errors.length}</p>
-              <details style="margin-top: 0.5rem;">
-                <summary>Show errors</summary>
-                <pre style="font-size: 0.75rem; max-height: 200px; overflow-y: auto;">${result.results.errors.join('\n')}</pre>
-              </details>
-            ` : ''}
-            <p style="margin-top: 1rem;">Refreshing page...</p>
-          `);
+          showModal('Backup Restored', restoreSummary(result.results));
 
           // Refresh the page after 2 seconds
           setTimeout(() => {
@@ -232,6 +266,7 @@ async function checkAdminAndLoadUsers() {
     // Backup section is available to all users (they can backup their own data)
     if (backupSection) backupSection.style.display = 'block';
 
+    document.getElementById('price-schedule-section').classList.toggle('hidden', !profile.user.is_admin);
     if (profile.user.is_admin) {
       // User is an admin, show admin-only sections
       if (userManagementSection) userManagementSection.style.display = 'block';
@@ -341,27 +376,36 @@ function renderUsers(users) {
     <div class="user-item" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: var(--bg-tertiary); border-radius: 8px; margin-bottom: 0.5rem;">
       <div style="flex: 1;">
         <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <strong>${user.username}</strong>
+          <strong>${esc(user.username)}</strong>
           ${user.is_admin ? '<span class="badge" style="background: var(--primary); color: var(--on-primary); padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem;">Admin</span>' : ''}
         </div>
         <div style="font-size: 0.875rem; color: var(--text-secondary); margin-top: 0.25rem;">
-          ${user.email}<br>
+          ${esc(user.email)}<br>
           Created: ${new Date(user.created_at).toLocaleDateString()}
         </div>
       </div>
       <div style="display: flex; gap: 0.5rem;">
         ${user.is_admin ?
-          `<button class="btn btn-secondary btn-sm" onclick="toggleAdminStatus(${user.id}, false)">Remove Admin</button>` :
-          `<button class="btn btn-secondary btn-sm" onclick="toggleAdminStatus(${user.id}, true)">Make Admin</button>`
+          `<button class="btn btn-secondary btn-sm" data-user-act="demote" data-id="${Number(user.id)}">Remove Admin</button>` :
+          `<button class="btn btn-secondary btn-sm" data-user-act="promote" data-id="${Number(user.id)}">Make Admin</button>`
         }
-        <button class="btn btn-secondary btn-sm" onclick="resetUserPassword(${user.id}, '${user.username}')">Reset Password</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteUserConfirm(${user.id}, '${user.username}')">Delete</button>
+        <button class="btn btn-secondary btn-sm" data-user-act="password" data-id="${Number(user.id)}">Reset Password</button>
+        <button class="btn btn-danger btn-sm" data-user-act="delete" data-id="${Number(user.id)}">Delete</button>
       </div>
     </div>
   `).join('');
+
+  usersList.querySelectorAll('[data-user-act]').forEach((btn) => {
+    btn.addEventListener('click', () => userAction(btn.dataset.userAct, users.find((u) => u.id === Number(btn.dataset.id))));
+  });
 }
 
-window.toggleAdminStatus = async function(userId, makeAdmin) {
+function userAction(act, user) {
+  if (act === 'promote' || act === 'demote') return toggleAdminStatus(user.id, act === 'promote');
+  return act === 'password' ? resetUserPassword(user.id, user.username) : deleteUserConfirm(user.id, user.username);
+}
+
+async function toggleAdminStatus(userId, makeAdmin) {
   const action = makeAdmin ? 'promote to admin' : 'remove admin status from';
   const ok = await confirmDialog({
     title: makeAdmin ? 'Promote to admin?' : 'Remove admin status?',
@@ -381,9 +425,9 @@ window.toggleAdminStatus = async function(userId, makeAdmin) {
     hideLoading();
     showToast('Failed to update user: ' + error.message, 'error');
   }
-};
+}
 
-window.deleteUserConfirm = async function(userId, username) {
+async function deleteUserConfirm(userId, username) {
   const ok = await confirmDialog({
     title: 'Delete user?',
     message: `Delete user "${username}"? This cannot be undone and removes all their decks and data.`,
@@ -402,9 +446,9 @@ window.deleteUserConfirm = async function(userId, username) {
     hideLoading();
     showToast('Failed to delete user: ' + error.message, 'error');
   }
-};
+}
 
-window.resetUserPassword = async function(userId, username) {
+async function resetUserPassword(userId, username) {
   const newPassword = prompt(`Enter new password for user "${username}" (minimum 8 characters):`);
   if (!newPassword) {
     return;
@@ -424,7 +468,7 @@ window.resetUserPassword = async function(userId, username) {
     hideLoading();
     showToast('Failed to reset password: ' + error.message, 'error');
   }
-};
+}
 
 async function loadApiKeys() {
   try {
@@ -439,11 +483,10 @@ async function loadApiKeys() {
 }
 
 function renderApiKeys(apiKeys) {
-  renderApiKeyList(document.getElementById('api-keys-list'), apiKeys, loadApiKeys);
+  renderApiKeyList(document.getElementById('api-keys-list'), apiKeys, loadApiKeys, revokeApiKey);
 }
 
-// Make this global so the onclick handler can access it
-window.revokeApiKey = async function(keyId) {
+async function revokeApiKey(keyId) {
   const ok = await confirmDialog({
     title: 'Revoke API key?',
     message: 'This cannot be undone. Any integration using this key will stop working.',
@@ -462,7 +505,7 @@ window.revokeApiKey = async function(keyId) {
     hideLoading();
     showToast('Failed to revoke API key: ' + error.message, 'error');
   }
-};
+}
 
 async function loadBackupConfig() {
   try {
@@ -479,6 +522,7 @@ async function loadBackupConfig() {
     } else {
       lastRunEl.textContent = 'Last backup: Never';
     }
+    if (config.lastError) lastRunEl.textContent += ` · The last try failed (${config.lastError})`;
   } catch (error) {
     console.error('Failed to load backup config:', error);
   }
@@ -517,7 +561,7 @@ function renderBackups(backups) {
       <div class="backup-item" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: var(--bg-tertiary); border-radius: 8px;">
         <div style="flex: 1;">
           <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">
-            <strong>${backup.filename}</strong>
+            <strong>${esc(backup.filename)}</strong>
             <span style="background: ${typeBadgeColor}; color: white; padding: 0.125rem 0.5rem; border-radius: 4px; font-size: 0.75rem;">${typeBadge}</span>
           </div>
           <div style="font-size: 0.875rem; color: var(--text-secondary);">
@@ -525,22 +569,27 @@ function renderBackups(backups) {
           </div>
         </div>
         <div style="display: flex; gap: 0.5rem;">
-          <button class="btn btn-secondary btn-sm" onclick="downloadBackup('${backup.filename}')">
+          <button class="btn btn-secondary btn-sm" data-backup-act="download" data-file="${esc(backup.filename)}">
             <i class="ph ph-download-simple"></i> Download
           </button>
-          <button class="btn btn-primary btn-sm" onclick="restoreFromBackup('${backup.filename}')">
+          <button class="btn btn-primary btn-sm" data-backup-act="restore" data-file="${esc(backup.filename)}">
             <i class="ph ph-arrow-counter-clockwise"></i> Restore
           </button>
-          <button class="btn btn-danger btn-sm" onclick="deleteBackup('${backup.filename}')">
+          <button class="btn btn-danger btn-sm" data-backup-act="delete" data-file="${esc(backup.filename)}">
             <i class="ph ph-trash"></i>
           </button>
         </div>
       </div>
     `;
   }).join('');
+
+  const actions = { download: downloadBackup, restore: restoreFromBackup, delete: deleteBackup };
+  backupsList.querySelectorAll('[data-backup-act]').forEach((btn) => {
+    btn.addEventListener('click', () => actions[btn.dataset.backupAct](btn.dataset.file));
+  });
 }
 
-window.downloadBackup = async function(filename) {
+async function downloadBackup(filename) {
   try {
     showLoading();
     const backup = await api.downloadBackupFile(filename);
@@ -563,9 +612,9 @@ window.downloadBackup = async function(filename) {
     hideLoading();
     showToast('Failed to download backup: ' + error.message, 'error');
   }
-};
+}
 
-window.restoreFromBackup = async function(filename) {
+async function restoreFromBackup(filename) {
   const overwrite = await confirmDialog({
     title: `Restore from "${filename}"?`,
     message: 'Overwrite replaces all current data with the backup. Merge keeps your existing data and adds the backup (may create duplicates).',
@@ -579,27 +628,7 @@ window.restoreFromBackup = async function(filename) {
     const result = await api.restoreFromBackupFile(filename, overwrite);
     hideLoading();
 
-    showModal('Backup Restored', `
-      <p>Successfully restored from ${filename}!</p>
-      <ul style="text-align: left; margin: 1rem 0;">
-        <li>Users: ${result.results.users}</li>
-        <li>Owned Cards: ${result.results.owned_cards || 0}</li>
-        <li>Owned Printings: ${result.results.owned_printings || 0}</li>
-        <li>Price Watches: ${result.results.price_watches || 0}</li>
-        <li>Decks: ${result.results.decks}</li>
-        <li>Deck Cards: ${result.results.deck_cards}</li>
-        <li>API Keys: ${result.results.api_keys}</li>
-        <li>Deck Shares: ${result.results.deck_shares}</li>
-      </ul>
-      ${result.results.errors.length > 0 ? `
-        <p style="color: var(--danger); margin-top: 1rem;">Errors: ${result.results.errors.length}</p>
-        <details style="margin-top: 0.5rem;">
-          <summary>Show errors</summary>
-          <pre style="font-size: 0.75rem; max-height: 200px; overflow-y: auto;">${result.results.errors.join('\n')}</pre>
-        </details>
-      ` : ''}
-      <p style="margin-top: 1rem;">Refreshing page...</p>
-    `);
+    showModal('Backup Restored', restoreSummary(result.results, filename));
 
     // Refresh the page after 2 seconds
     setTimeout(() => {
@@ -609,9 +638,9 @@ window.restoreFromBackup = async function(filename) {
     hideLoading();
     showToast('Failed to restore backup: ' + error.message, 'error');
   }
-};
+}
 
-window.deleteBackup = async function(filename) {
+async function deleteBackup(filename) {
   const ok = await confirmDialog({
     title: 'Delete backup?',
     message: `Delete "${filename}"? This cannot be undone.`,
@@ -630,4 +659,4 @@ window.deleteBackup = async function(filename) {
     hideLoading();
     showToast('Failed to delete backup: ' + error.message, 'error');
   }
-};
+}

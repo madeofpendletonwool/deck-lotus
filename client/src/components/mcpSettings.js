@@ -6,6 +6,7 @@
  * accepts it from the very next request, while the old one stops working. The config snippets
  * below carry the saved token.
  */
+import { esc as escapeHtml, esc as escapeAttr } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, copyText, confirmDialog } from '../utils/ui.js';
 import { mcpUrl, mcpSnippets } from '../utils/mcpConfig.js';
@@ -14,14 +15,7 @@ import { timeAgo } from './apiDocs.js';
 let state = null; // the last GET /api/mcp/settings
 let revealed = false; // the eye: show the token instead of dots
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML;
-}
 
-/** Safe inside a quoted attribute too (innerHTML leaves quotes alone, which cut data-copy short). */
-const escapeAttr = (text) => escapeHtml(text).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 function statusLine(sidecar) {
   if (sidecar?.online) {

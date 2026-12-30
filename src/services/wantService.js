@@ -16,22 +16,23 @@ import { addOwnedCopies } from './exchangeCommon.js';
 import { addOwned as addOwnedSealed } from './sealedService.js';
 import { createWatch, updateWatch, deleteWatch } from './priceMonitoringService.js';
 
+import { copiesOf, MAX_WANTS } from '../utils/limits.js';
+
 const STATUSES = ['wanted', 'ordered', 'received'];
 
 // Printings for these cards, best-first; the first row per card is its default printing, chosen
 // exactly like the shopping list does so "any printing" wants show the copy you'd actually buy.
 function defaultPrintingsByCard(cardIds) {
   if (!cardIds.length) return new Map();
-  const placeholders = cardIds.map(() => '?').join(',');
   const rows = db.all(
     `SELECT p.id, p.card_id, p.set_code, p.collector_number, p.rarity, p.image_url,
             s.name AS set_name, s.release_date,
             ${PRINTING_PRICE_SQL} AS price
      FROM printings p
      LEFT JOIN sets s ON s.code = p.set_code
-     WHERE p.card_id IN (${placeholders})
+     WHERE p.card_id IN (SELECT value FROM json_each(?))
      ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}`,
-    cardIds,
+    [JSON.stringify(cardIds)],
   );
   const byCard = new Map();
   for (const r of rows) if (!byCard.has(r.card_id)) byCard.set(r.card_id, r);
@@ -159,15 +160,19 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
   if (cardId != null && sealedUuid != null) throw badRequest('a want is either a card or a sealed product, not both');
   if (status != null && !['wanted', 'ordered'].includes(status)) throw badRequest('status must be wanted or ordered');
   const sealed = sealedUuid != null;
+  cardId = idOf(cardId, 'card_id');
+  printingId = idOf(printingId, 'printing_id');
   if (sealed) {
+    if (typeof sealedUuid !== 'string') throw badRequest('sealed_uuid must be text');
     if (!productExists(sealedUuid)) throw notFound('Sealed product not found');
   } else {
     if (!cardExists(cardId)) throw notFound('Card not found');
     if (printingId != null && !printingBelongsToCard(printingId, cardId)) throw badRequest('That printing is not of this card');
   }
-  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : null;
-  const target = targetPrice != null && targetPrice !== '' ? parseFloat(targetPrice) : null;
-  if (target != null && (!Number.isFinite(target) || target <= 0)) throw badRequest('target_price must be a positive number');
+  const qty = quantity != null ? copiesOf(quantity) : null;
+  const target = targetOf(targetPrice);
+  source = textOf(source, 'source');
+  notes = textOf(notes, 'notes');
 
   return db.transaction(() => {
     const existing = sealed
@@ -183,6 +188,8 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
         [qty, target, source, notes, status, status, id],
       );
     } else {
+      const { n } = db.get(`SELECT COUNT(*) AS n FROM want_list WHERE user_id = ?`, [userId]);
+      if (n >= MAX_WANTS) throw badRequest(`Your want list can hold at most ${MAX_WANTS} entries. Remove some first.`);
       id = Number(db.run(
         `INSERT INTO want_list (user_id, kind, card_id, sealed_uuid, printing_id, quantity, target_price, source, notes, status, ordered_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE ? WHEN 'ordered' THEN datetime('now') END)`,
@@ -202,16 +209,14 @@ export function updateWant(userId, id, updates) {
   const params = [];
   const set = (col, val) => { fields.push(`${col} = ?`); params.push(val); };
 
-  if (updates.quantity != null) set('quantity', Math.max(1, parseInt(updates.quantity, 10) || 1));
+  if (updates.quantity != null) set('quantity', copiesOf(updates.quantity));
   if (updates.targetPrice !== undefined) {
-    const t = updates.targetPrice === null || updates.targetPrice === '' ? null : parseFloat(updates.targetPrice);
-    if (t != null && (!Number.isFinite(t) || t <= 0)) throw badRequest('target_price must be a positive number');
-    set('target_price', t);
+    set('target_price', targetOf(updates.targetPrice));
   }
-  if (updates.source !== undefined) set('source', updates.source);
-  if (updates.notes !== undefined) set('notes', updates.notes);
+  if (updates.source !== undefined) set('source', textOf(updates.source, 'source'));
+  if (updates.notes !== undefined) set('notes', textOf(updates.notes, 'notes'));
   if (updates.printingId !== undefined) {
-    const pid = updates.printingId || null;
+    const pid = idOf(updates.printingId || null, 'printing_id');
     if (pid != null && !printingBelongsToCard(pid, want.card_id)) throw badRequest('That printing is not of this card');
     set('printing_id', pid);
   }
@@ -265,7 +270,8 @@ export function transitionWant(userId, id, toStatus, { printingId = null, quanti
   }
 
   // received: add the item to the collection and drop the row + its watch in one transaction.
-  const qty = quantity != null ? Math.max(1, parseInt(quantity, 10) || 1) : want.quantity;
+  const qty = quantity != null ? copiesOf(quantity) : want.quantity;
+  printingId = idOf(printingId, 'printing_id');
   const remaining = Math.max(0, want.quantity - qty);
   const settle = () => {
     if (remaining) {
@@ -374,6 +380,27 @@ function linkWatch(want) {
     // A watch is a bonus, not a requirement: the want still exists without it.
     console.warn(`Want ${want.id}: could not open price watch — ${e.message}`);
   }
+}
+
+/** A row id from a request ("5" is fine), null, or a 400. */
+function idOf(value, name) {
+  if (value == null) return null;
+  const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+  if (!Number.isSafeInteger(n) || n < 1) throw badRequest(`${name} must be a number`);
+  return n;
+}
+
+function targetOf(value) {
+  if (value == null || value === '') return null;
+  const n = typeof value === 'string' ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) throw badRequest('target_price must be a positive number');
+  return n;
+}
+
+function textOf(value, name) {
+  if (value == null) return null;
+  if (typeof value !== 'string' || value.length > 1000) throw badRequest(`${name} must be text of at most 1000 characters`);
+  return value;
 }
 
 function badRequest(message) { const e = new Error(message); e.statusCode = 400; return e; }

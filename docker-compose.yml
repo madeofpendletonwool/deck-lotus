@@ -20,7 +20,16 @@ services:
       - JWT_EXPIRES_IN=7d
       - JWT_REFRESH_EXPIRES_IN=30d
 
+      # Who can sign up, and how the server is reached (see "Putting it on the internet" in the README)
+      # Empty REGISTRATION_ENABLED and NOTIFY_ALLOW_PRIVATE_TARGETS: set in the app, Settings.
+      - REGISTRATION_ENABLED=${REGISTRATION_ENABLED:-}
+      - TRUST_PROXY=${TRUST_PROXY:-}
+      - PUBLIC_URL=${PUBLIC_URL:-}
+      - NOTIFY_ALLOW_PRIVATE_TARGETS=${NOTIFY_ALLOW_PRIVATE_TARGETS:-}
+      - EVENT_PHOTO_QUOTA_MB=${EVENT_PHOTO_QUOTA_MB:-}
+
       # ── Admin user (created on first startup if no admin exists) ───────────
+      # Leave ADMIN_PASSWORD empty and one is made up and printed in the log once.
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
@@ -28,8 +37,8 @@ services:
       # ── Mana Pool API (required for price monitoring & cart optimizer) ─────
       # Generate your token at: https://manapool.com/seller/settings/integrations
       # Both your account email and API token are required.
-      - MANAPOOL_USER_EMAIL=
-      - MANAPOOL_API_TOKEN=
+      - MANAPOOL_USER_EMAIL=${MANAPOOL_USER_EMAIL:-}
+      - MANAPOOL_API_TOKEN=${MANAPOOL_API_TOKEN:-}
 
       # ── TCGPlayer API (optional fallback — keys no longer publicly issued) ──
       - TCGPLAYER_CLIENT_ID=${TCGPLAYER_CLIENT_ID:-}
@@ -57,12 +66,15 @@ services:
       - FORCE_REIMPORT=${FORCE_REIMPORT:-false}
 
       # ── MCP sidecar (optional) ─────────────────────────────────────────────
-      # The API and the deck-lotus-mcp container share a secret, written to the data volume on
-      # first start. Set MCP_INTERNAL_SECRET in .env only if you'd rather manage it yourself.
+      # The API and the deck-lotus-mcp container share a secret, written to a small volume of its
+      # own on first start. Set MCP_INTERNAL_SECRET in .env only if you'd rather manage it yourself.
       - MCP_INTERNAL_SECRET=${MCP_INTERNAL_SECRET:-}
+      - MCP_SECRET_FILE=/app/mcp-secret/mcp-internal.secret
 
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - deck-lotus-data:/app/data
+      - mcp-secret:/app/mcp-secret
 
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
@@ -144,11 +156,17 @@ services:
       # https://mtg.example.com/mcp behind your reverse proxy). Defaults to this host, port 3001.
       - MCP_PUBLIC_URL=${MCP_PUBLIC_URL:-}
       - MCP_INTERNAL_SECRET=${MCP_INTERNAL_SECRET:-}
+    # It needs nothing but the network and that secret: no root, no database, no writes
+    user: node
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     volumes:
-      # Read-only, just to read the internal secret the API writes there
-      - deck-lotus-data:/data:ro
+      - mcp-secret:/data:ro
 
 volumes:
+  mcp-secret:
+    driver: local
   phase-server-data:
     driver: local
   deck-lotus-data:

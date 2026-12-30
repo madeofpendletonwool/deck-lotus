@@ -15,7 +15,7 @@ data class Account(
     val username: String,
     val accessToken: String,
     val refreshToken: String,
-    /** Self-hosted servers often use a self-signed certificate; then TLS checks are relaxed. */
+    /** Self-hosted servers often use a self-signed certificate; then the first one seen is remembered. */
     val allowSelfSigned: Boolean = false,
 )
 
@@ -37,18 +37,27 @@ class AuthStore(context: Context) {
     val lastAllowSelfSigned: Boolean get() = prefs.getBoolean(KEY_ALLOW_SELF_SIGNED, false)
 
     /**
-     * Whether the connection trusts any certificate, which is how a server with
-     * a self-signed certificate becomes reachable. Applies to requests started
+     * Whether a certificate the phone doesn't know is accepted ([pin]). Applies to requests started
      * after it changes, and is kept so a restart remembers the choice.
      */
-    @Volatile private var trustAny: Boolean = lastAllowSelfSigned
+    @Volatile var allowSelfSigned: Boolean = lastAllowSelfSigned
+        private set
 
-    var allowSelfSigned: Boolean
-        get() = trustAny
+    /** SHA-256 of the one certificate accepted for [KEY_PIN_SERVER], once it has been seen. */
+    @Volatile private var pinned: String? = prefs.getString(KEY_PIN, null)
+    var pin: String?
+        get() = pinned
         set(value) {
-            trustAny = value
-            prefs.edit().putBoolean(KEY_ALLOW_SELF_SIGNED, value).apply()
+            pinned = value
+            prefs.edit().putString(KEY_PIN, value).apply()
         }
+
+    /** Whether to accept [server]'s own certificate. Another server, or turning it off, forgets the last one. */
+    fun trustFor(server: String, allow: Boolean) {
+        if (!allow || prefs.getString(KEY_PIN_SERVER, null) != server) pin = null
+        prefs.edit().putString(KEY_PIN_SERVER, server).putBoolean(KEY_ALLOW_SELF_SIGNED, allow).apply()
+        allowSelfSigned = allow
+    }
 
     fun save(a: Account) {
         prefs.edit()
@@ -57,9 +66,6 @@ class AuthStore(context: Context) {
             .putString(KEY_ACCESS, encrypt(a.accessToken))
             .putString(KEY_REFRESH, encrypt(a.refreshToken))
             .apply()
-        // The setter stores the flag itself, so the choice stays saved even if
-        // the sign-in that follows it fails.
-        allowSelfSigned = a.allowSelfSigned
         cached = a
     }
 
@@ -67,6 +73,9 @@ class AuthStore(context: Context) {
         val a = cached ?: return
         save(a.copy(accessToken = access, refreshToken = refresh))
     }
+
+    /** A folder name for the signed-in account, for what belongs to it alone. */
+    val owner: String? get() = cached?.let { cacheDirName(it.serverUrl, it.username) }
 
     fun clear() {
         prefs.edit().remove(KEY_ACCESS).remove(KEY_REFRESH).apply()
@@ -114,12 +123,14 @@ class AuthStore(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_SERVER = "https://mtg.collinpendleton.com"
+        const val DEFAULT_SERVER = ""
         private const val KEY_ALIAS = "deck-lotus-auth"
         private const val KEY_SERVER = "server"
         private const val KEY_USER = "username"
         private const val KEY_ACCESS = "access"
         private const val KEY_REFRESH = "refresh"
         private const val KEY_ALLOW_SELF_SIGNED = "allowSelfSigned"
+        private const val KEY_PIN = "pin"
+        private const val KEY_PIN_SERVER = "pinServer"
     }
 }

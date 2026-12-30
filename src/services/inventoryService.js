@@ -356,6 +356,7 @@ export function getInventoryStats(userId) {
  * Returns cards with their ownership status
  */
 export function searchCardsForInventoryAdd(userId, query, limit = 10) {
+  limit = Math.min(Math.max(Number.isInteger(limit) ? limit : 10, 1), 100);
   if (!query || query.length < 2) {
     return [];
   }

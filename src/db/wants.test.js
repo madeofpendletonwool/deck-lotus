@@ -131,3 +131,33 @@ test('backups carry wants and their alerts, and restoring twice adds nothing', (
   restoreBackup(backup, { userId: 1, overwrite: true });
   check();
 });
+
+test('bad counts, prices, ids and text are refused', () => {
+  importCards();
+  const uid = Number(run(`INSERT INTO users (username, email, password_hash) VALUES ('strict', 'strict@example.com', 'x')`).lastInsertRowid);
+  const cardId = get(`SELECT id FROM cards WHERE name = 'Opt'`).id;
+  const is400 = (e) => e.statusCode === 400;
+  for (const quantity of [0, -1, 1.5, 10000, 'x', {}, '<b>']) assert.throws(() => addWant(uid, { cardId, quantity }), is400);
+  for (const targetPrice of [-1, 'abc', {}, Infinity]) assert.throws(() => addWant(uid, { cardId, targetPrice }), is400);
+  assert.throws(() => addWant(uid, { cardId: {} }), is400);
+  assert.throws(() => addWant(uid, { sealedUuid: {} }), is400);
+  assert.throws(() => addWant(uid, { cardId, notes: 'x'.repeat(1001) }), is400);
+  assert.throws(() => addWant(uid, { cardId, source: { a: 1 } }), is400);
+  assert.equal(listWants(uid).length, 0);
+  const want = addWant(uid, { cardId: String(cardId), quantity: '2' });
+  assert.equal(want.quantity, 2);
+  assert.throws(() => updateWant(uid, want.id, { quantity: 10000 }), is400);
+  assert.throws(() => transitionWant(uid, want.id, 'received', { quantity: 0 }), is400);
+  assert.throws(() => updateWant(uid + 1, want.id, { quantity: 3 }), (e) => e.statusCode === 404);
+});
+
+test('a restore clamps counts and skips junk', () => {
+  importCards();
+  const uid = Number(run(`INSERT INTO users (username, email, password_hash) VALUES ('clamp', 'clamp@example.com', 'x')`).lastInsertRowid);
+  addWant(uid, { cardId: get(`SELECT id FROM cards WHERE name = 'Opt'`).id });
+  const backup = JSON.parse(JSON.stringify(createBackup(uid)));
+  Object.assign(backup.data.want_list[0], { quantity: 1e12, ordered_at: { a: 1 }, created_at: 5 });
+  backup.data.want_list.push(null, 'x');
+  restoreBackup(backup, { overwrite: true, userId: uid });
+  assert.deepEqual(listWants(uid).map((w) => w.quantity), [9999]);
+});

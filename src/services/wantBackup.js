@@ -4,6 +4,7 @@
  * list takes the backup's details.
  */
 import { getDb } from '../db/index.js';
+import { MAX_COPIES, MAX_WANTS } from '../utils/limits.js';
 
 export function wantsForBackup(userIds) {
   if (!userIds.length) return [];
@@ -13,9 +14,9 @@ export function wantsForBackup(userIds) {
     FROM want_list w
     LEFT JOIN cards c ON c.id = w.card_id
     LEFT JOIN printings p ON p.id = w.printing_id
-    WHERE w.user_id IN (${userIds.map(() => '?').join(',')})
+    WHERE w.user_id IN (SELECT value FROM json_each(?))
     ORDER BY w.id
-  `).all(...userIds);
+  `).all(JSON.stringify(userIds));
 }
 
 const text = (v) => (v == null || v === '' ? null : String(v).slice(0, 1000));
@@ -34,8 +35,10 @@ export function restoreWants(data, { userId = null, restoredUserIds = [], watchI
   `);
   const dropWatch = db.prepare(`DELETE FROM price_watches WHERE id = ?`);
 
+  const count = db.prepare(`SELECT COUNT(*) AS n FROM want_list WHERE user_id = ?`);
   let restored = 0;
-  for (const w of data?.want_list || []) {
+  for (const w of Array.isArray(data?.want_list) ? data.want_list : []) {
+    if (!w || typeof w !== 'object') continue;
     if (!restoredUserIds.includes(w.user_id)) continue;
     try {
       const uid = userId || w.user_id;
@@ -43,19 +46,20 @@ export function restoreWants(data, { userId = null, restoredUserIds = [], watchI
       const p = !sealed && w.printing_uuid ? printing.get(String(w.printing_uuid)) : null;
       const cardId = sealed ? null : p?.card_id ?? card.get(String(w.card_name ?? ''))?.id;
       if (!sealed && cardId == null) throw new Error('card not found in database');
-      const target = Number(w.target_price) > 0 ? Number(w.target_price) : null;
+      const target = Number(w.target_price) > 0 && Number.isFinite(Number(w.target_price)) ? Number(w.target_price) : null;
       const status = w.status === 'ordered' ? 'ordered' : 'wanted';
-      const details = [status, Math.max(1, parseInt(w.quantity, 10) || 1), target, text(w.source), text(w.notes),
-        status === 'ordered' ? w.ordered_at ?? null : null];
+      const details = [status, Math.min(MAX_COPIES, Math.max(1, parseInt(w.quantity, 10) || 1)), target, text(w.source), text(w.notes),
+        status === 'ordered' ? text(w.ordered_at) : null];
       const watchId = watchIdMap.get(w.watch_id) ?? null;
-      const existing = sealed ? findSealed.get(uid, String(w.sealed_uuid)) : findCard.get(uid, cardId, p?.id ?? 0);
+      const existing = sealed ? findSealed.get(uid, String(w.sealed_uuid).slice(0, 100)) : findCard.get(uid, cardId, p?.id ?? 0);
       if (existing) {
         update.run(...details, watchId ?? existing.watch_id, existing.id);
         // One alert per want: the restored one takes over from the one it had
         if (watchId && existing.watch_id && existing.watch_id !== watchId) dropWatch.run(existing.watch_id);
       } else {
-        insert.run(uid, sealed ? 'sealed' : 'card', cardId, sealed ? String(w.sealed_uuid) : null, p?.id ?? null,
-          ...details, watchId, w.created_at ?? null, w.updated_at ?? null);
+        if (count.get(uid).n >= MAX_WANTS) throw new Error('the want list is full');
+        insert.run(uid, sealed ? 'sealed' : 'card', cardId, sealed ? String(w.sealed_uuid).slice(0, 100) : null, p?.id ?? null,
+          ...details, watchId, text(w.created_at), text(w.updated_at));
       }
       restored++;
     } catch (e) {

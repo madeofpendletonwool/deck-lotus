@@ -10,10 +10,10 @@
  * Proxies (proxy_quantity) are stand-ins that aren't yours. They fill a row so it isn't missing,
  * but they never count as owned, and real copies replace them as they arrive.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
 
 const proxiesOf = (n) => `${n} ${n === 1 ? 'proxy' : 'proxies'}`;

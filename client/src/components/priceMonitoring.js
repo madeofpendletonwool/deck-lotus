@@ -1,3 +1,6 @@
+import { esc } from '../utils/escape.js';
+import { lineChart } from '../utils/charts.js';
+import { formatMoney } from '../utils/chartMath.js';
 import api from '../services/api.js';
 import { manaPoolUrl } from '../utils/manaPool.js';
 import { themeColor } from '../utils/theme.js';
@@ -43,15 +46,15 @@ function renderWatches(watches) {
     const hitTarget = w.max_price != null && price != null && price <= w.max_price;
     const priceColor = hitTarget ? '#16a34a' : 'var(--text-primary)';
     const targetLabel = w.rule_type === 'pct'
-      ? `Alert: <strong style="color: var(--text-primary);">${w.pct_change < 0 ? 'drops' : 'rises'} ${Math.abs(w.pct_change)}% within ${w.window_days} days</strong>`
+      ? `Alert: <strong style="color: var(--text-primary);">${w.pct_change < 0 ? 'drops' : 'rises'} ${Math.abs(w.pct_change)}% within ${Number(w.window_days)} days</strong>`
       : w.rule_type === 'new_low'
-        ? `Alert: <strong style="color: var(--text-primary);">lowest in ${w.window_days} days</strong>`
+        ? `Alert: <strong style="color: var(--text-primary);">lowest in ${Number(w.window_days)} days</strong>`
         : w.max_price != null
           ? `Target: <strong style="color: var(--text-primary);">${formatPrice(w.max_price)}</strong>`
           : `Mode: <strong style="color: var(--text-primary);">New Low Alert</strong>`;
-    const printingLabel = w.set_code ? `${w.set_code.toUpperCase()}${w.set_name ? ` — ${w.set_name}` : ''}` : 'Any printing';
+    const printingLabel = w.set_code ? `${esc(w.set_code.toUpperCase())}${w.set_name ? ` — ${esc(w.set_name)}` : ''}` : 'Any printing';
     const thumbnail = w.image_url
-      ? `<img src="${w.image_url}" alt="${w.card_name}" style="width:44px;height:62px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="this.style.display='none'">`
+      ? `<img src="${esc(w.image_url)}" alt="${esc(w.card_name)}" style="width:44px;height:62px;border-radius:4px;object-fit:cover;flex-shrink:0;" data-on-error="hide">`
       : `<div style="width:44px;height:62px;border-radius:4px;background:var(--bg-tertiary);flex-shrink:0;display:flex;align-items:center;justify-content:center;"><i class="ph ph-cards" style="font-size:1.25rem;color:var(--text-secondary);"></i></div>`;
     return `
       <div class="settings-section" style="padding: 1rem; display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
@@ -59,7 +62,7 @@ function renderWatches(watches) {
           ${thumbnail}
           <div style="flex:1;">
             <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; flex-wrap:wrap;">
-              <strong style="font-size: 1rem;">${w.card_name}</strong>
+              <strong style="font-size: 1rem;">${esc(w.card_name)}</strong>
               <a href="${manaPoolUrl(w.card_name)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" title="View on Mana Pool" style="padding:0.15rem 0.4rem;"><i class="ph ph-arrow-square-out"></i></a>
               ${statusBadge(w)}
             </div>
@@ -68,16 +71,16 @@ function renderWatches(watches) {
             </div>
             <div style="font-size: 0.875rem; color: var(--text-secondary); display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.25rem;">
               <span>${targetLabel}</span>
-              <span>Cond: <strong style="color: var(--text-primary);">${CONDITIONS[w.condition] || w.condition}</strong></span>
+              <span>Cond: <strong style="color: var(--text-primary);">${esc(CONDITIONS[w.condition] || w.condition)}</strong></span>
               <span>Current: <strong style="color: ${priceColor};">${formatPrice(price)}</strong></span>
-              ${w.expires_at ? `<span>Expires: <strong style="color:var(--text-primary);">${w.expires_at.slice(0,10)}</strong></span>` : ''}
+              ${w.expires_at ? `<span>Expires: <strong style="color:var(--text-primary);">${esc(w.expires_at.slice(0,10))}</strong></span>` : ''}
             </div>
-            ${w.notes ? `<div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem; font-style: italic;">${w.notes}</div>` : ''}
+            ${w.notes ? `<div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem; font-style: italic;">${esc(w.notes)}</div>` : ''}
             <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.25rem;">Last checked: ${w.last_checked ? formatDate(w.last_checked) : 'Never'}</div>
           </div>
         </div>
         <div style="display: flex; gap: 0.5rem; flex-shrink: 0;">
-          <button class="btn btn-secondary btn-sm pm-history-btn" data-id="${w.id}" data-name="${w.card_name}" title="View history">
+          <button class="btn btn-secondary btn-sm pm-history-btn" data-id="${w.id}" data-name="${esc(w.card_name)}" title="View history">
             <i class="ph ph-chart-line"></i>
           </button>
           <button class="btn btn-secondary btn-sm pm-edit-btn" data-id="${w.id}" title="Edit">
@@ -86,7 +89,7 @@ function renderWatches(watches) {
           <button class="btn ${w.is_active ? 'btn-secondary' : 'btn-primary'} btn-sm pm-toggle-btn" data-id="${w.id}" data-active="${w.is_active}" title="${w.is_active ? 'Pause' : 'Resume'}">
             <i class="ph ph-${w.is_active ? 'pause' : 'play'}"></i>
           </button>
-          <button class="btn btn-danger btn-sm pm-delete-btn" data-id="${w.id}" data-name="${w.card_name}" title="Delete">
+          <button class="btn btn-danger btn-sm pm-delete-btn" data-id="${w.id}" data-name="${esc(w.card_name)}" title="Delete">
             <i class="ph ph-trash"></i>
           </button>
         </div>
@@ -105,7 +108,7 @@ function setPrintingFields({ cardId = '', scryfallId = '', imageUrl = '', setCod
   document.getElementById('pm-printing-label').textContent = label;
   if (imageUrl) {
     document.getElementById('pm-printing-label').innerHTML =
-      `<img src="${imageUrl}" style="width:24px;height:34px;border-radius:3px;object-fit:cover;vertical-align:middle;margin-right:6px;" onerror="this.remove()"> ${label}`;
+      `<img src="${esc(imageUrl)}" style="width:24px;height:34px;border-radius:3px;object-fit:cover;vertical-align:middle;margin-right:6px;" data-on-error="remove"> ${esc(label)}`;
   }
 }
 
@@ -183,11 +186,11 @@ function renderPrintingGrid(grid, printings, cardId) {
       Any printing
     </div>
     ${printings.map(p => `
-      <div class="pm-printing-opt" data-card-id="${cardId}" data-scryfall-id="${p.scryfall_id ?? ''}" data-image-url="${p.image_url ?? ''}" data-set-code="${p.set_code ?? ''}" data-set-name="${p.set_name ?? ''}"
+      <div class="pm-printing-opt" data-card-id="${cardId}" data-scryfall-id="${p.scryfall_id ?? ''}" data-image-url="${esc(p.image_url)}" data-set-code="${esc(p.set_code)}" data-set-name="${esc(p.set_name)}"
            style="cursor:pointer;padding:0.4rem;background:var(--bg-tertiary);border-radius:6px;border:2px solid transparent;text-align:center;font-size:0.75rem;">
-        <img src="${p.image_url ?? ''}" alt="${p.set_code ?? ''}" style="width:100%;border-radius:4px;margin-bottom:0.25rem;" onerror="this.style.display='none'">
-        <div style="font-weight:600;">${(p.set_code ?? '').toUpperCase()}</div>
-        <div style="color:var(--text-secondary);font-size:0.7rem;">${p.set_name ?? ''}</div>
+        <img src="${esc(p.image_url)}" alt="${esc(p.set_code)}" style="width:100%;border-radius:4px;margin-bottom:0.25rem;" data-on-error="hide">
+        <div style="font-weight:600;">${esc((p.set_code ?? '').toUpperCase())}</div>
+        <div style="color:var(--text-secondary);font-size:0.7rem;">${esc(p.set_name)}</div>
       </div>
     `).join('')}
   `;
@@ -233,100 +236,32 @@ async function showStatus() {
 }
 
 let priceHistoryChart = null;
-let chartLibrary = null;
 
-// Chart.js is about 200 KB and only this one panel needs it, so fetch it the first time it's used.
-function loadChartLibrary() {
-  if (!chartLibrary) {
-    chartLibrary = new Promise((resolve) => {
-      const script = document.createElement('script');
-      script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
-      script.onload = () => resolve(true);
-      script.onerror = () => {
-        chartLibrary = null;
-        resolve(false);
-      };
-      document.head.appendChild(script);
-    });
-  }
-  return chartLibrary;
-}
-
-async function renderHistoryChart(history, cardName, maxPrice) {
+/** What each check found, one point a day (the lowest), and the target. */
+function renderHistoryChart(history, cardName, maxPrice) {
   const wrap = document.getElementById('pm-history-chart-wrap');
-  const canvas = document.getElementById('pm-history-chart');
-
-  if (!history.length || !(await loadChartLibrary())) {
-    wrap.classList.add('hidden');
-    return;
+  priceHistoryChart?.destroy();
+  priceHistoryChart = null;
+  const days = new Map();
+  for (const row of history) {
+    if (row.found_price == null) continue;
+    const at = Date.parse(`${String(row.checked_at).replace(' ', 'T').replace(/Z$/, '')}Z`);
+    const day = Math.floor(at / 86_400_000);
+    const cents = Math.round(row.found_price * 100);
+    if (Number.isFinite(day)) days.set(day, Math.min(cents, days.get(day) ?? cents));
   }
-
-  wrap.classList.remove('hidden');
-
-  // Destroy previous chart instance
-  if (priceHistoryChart) {
-    priceHistoryChart.destroy();
-    priceHistoryChart = null;
-  }
-
-  const sorted = [...history].reverse(); // oldest first
-  const labels = sorted.map(r => {
-    const d = new Date(r.checked_at);
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  });
-  const prices = sorted.map(r => r.found_price);
-  const pointColors = sorted.map(r =>
-    r.notified ? themeColor('--success') : themeColor('--primary')
-  );
-
-  const datasets = [{
-    label: 'Found Price',
-    data: prices,
-    borderColor: themeColor('--primary'),
-    backgroundColor: themeColor('--primary', 0.08),
-    pointBackgroundColor: pointColors,
-    pointRadius: 5,
-    pointHoverRadius: 7,
-    tension: 0.3,
-    fill: true,
-    spanGaps: true,
-  }];
-
-  if (maxPrice != null) {
-    datasets.push({
-      label: 'Target Price',
-      data: sorted.map(() => maxPrice),
-      borderColor: themeColor('--warning'),
-      borderDash: [6, 4],
-      borderWidth: 2,
-      pointRadius: 0,
-      fill: false,
-    });
-  }
-
-  priceHistoryChart = new window.Chart(canvas, {
-    type: 'line',
-    data: { labels, datasets },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: { labels: { color: themeColor('--text-secondary'), boxWidth: 14, font: { size: 11 } } },
-        tooltip: {
-          callbacks: {
-            label: ctx => ctx.dataset.label + ': $' + (ctx.parsed.y != null ? ctx.parsed.y.toFixed(2) : '—'),
-          },
-        },
-      },
-      scales: {
-        x: { ticks: { color: themeColor('--text-muted'), font: { size: 10 } }, grid: { color: themeColor('--border') } },
-        y: {
-          ticks: { color: themeColor('--text-muted'), font: { size: 10 }, callback: v => '$' + v.toFixed(2) },
-          grid: { color: themeColor('--border') },
-        },
-      },
-    },
+  wrap.classList.toggle('hidden', !days.size);
+  if (!days.size) return;
+  const points = [...days].sort((a, b) => a[0] - b[0]);
+  const target = maxPrice == null ? null : Math.round(maxPrice * 100);
+  priceHistoryChart = lineChart(document.getElementById('pm-history-chart'), {
+    series: [
+      { name: 'Price found', points, color: '--primary', area: true },
+      ...(target == null ? [] : [{ name: 'Target', points: points.map(([day]) => [day, target]), color: '--warning', dashed: true }]),
+    ],
+    range: 'All',
+    height: 200,
+    summary: () => `${cardName}: ${formatMoney(points[points.length - 1][1])} at the last check${target == null ? '' : `, target ${formatMoney(target)}`}.`,
   });
 }
 
@@ -353,11 +288,11 @@ export function setupPriceMonitoring() {
       const result = await api.searchCards(query, 10, typeFilter);
       if (!result.cards.length) { hidePmCardResults(); return; }
       cardSearchResults.innerHTML = result.cards.map(card => `
-        <div class="pm-card-result" data-name="${card.name}" data-card-id="${card.id ?? ''}" data-image-url="${card.image_url ?? ''}" style="padding: 0.5rem 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 0.75rem; border-bottom: 1px solid var(--border-color);">
-          ${card.image_url ? `<img src="${card.image_url}" style="width: 30px; height: 42px; border-radius: 3px; object-fit: cover;" alt="">` : ''}
+        <div class="pm-card-result" data-name="${esc(card.name)}" data-card-id="${card.id ?? ''}" data-image-url="${esc(card.image_url)}" style="padding: 0.5rem 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 0.75rem; border-bottom: 1px solid var(--border-color);">
+          ${card.image_url ? `<img src="${esc(card.image_url)}" style="width: 30px; height: 42px; border-radius: 3px; object-fit: cover;" alt="">` : ''}
           <div>
-            <div style="font-size: 0.9rem;">${card.name}</div>
-            <div style="font-size: 0.75rem; color: var(--text-secondary);">${card.type_line || ''}</div>
+            <div style="font-size: 0.9rem;">${esc(card.name)}</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary);">${esc(card.type_line)}</div>
           </div>
         </div>
       `).join('');

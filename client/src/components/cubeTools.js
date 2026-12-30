@@ -5,6 +5,7 @@
  *
  * The deck builder owns the deck; this module reads it and hands updates back through `host`.
  */
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, formatMana, popover, confirmDialog } from '../utils/ui.js';
 import { CUBE_CARD_POOLS, DEFAULT_CUBE_SETTINGS } from '../../../shared/formats.js';
@@ -65,9 +66,6 @@ function writePref(key, value) {
   }
 }
 
-function escapeHtml(text) {
-  return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 const smallImage = (url) => (url ? url.replace('/normal/', '/small/') : '');
 const boardOf = (card) => card.board_type || (card.is_sideboard ? 'sideboard' : 'mainboard');
@@ -318,7 +316,7 @@ function cardButton(card) {
   const overridden = card.color_category && card.color_category !== defaultColorCategory(card);
   return `<button type="button" class="cube-card${selected ? ' selected' : ''}" data-deck-card-id="${card.deck_card_id}" data-cat="${colorCategoryOf(card)}"
       data-image="${escapeHtml(card.image_url || '')}" aria-pressed="${selected}" title="${escapeHtml([card.type_line, tags.length ? `Tags: ${tags.join(', ')}` : '', card.notes].filter(Boolean).join('\n'))}">
-    ${(card.quantity ?? 1) > 1 ? `<span class="cube-card-qty">${card.quantity}×</span>` : ''}
+    ${(card.quantity ?? 1) > 1 ? `<span class="cube-card-qty">${Number(card.quantity)}×</span>` : ''}
     <span class="cube-card-name">${escapeHtml(card.name)}</span>
     ${overridden ? '<i class="ph ph-push-pin cube-card-flag" title="Color category set by hand"></i>' : ''}
     ${tags.length ? `<span class="cube-card-tags" aria-label="${tags.length} tags">${tags.length}</span>` : ''}
@@ -389,7 +387,7 @@ function renderVisual(cards, board) {
         const selected = selection.has(String(card.deck_card_id));
         return `<button type="button" class="cube-visual-card${selected ? ' selected' : ''}" data-deck-card-id="${card.deck_card_id}" aria-pressed="${selected}" title="${escapeHtml(card.name)}">
           <img src="${escapeHtml(card.image_url || '')}" alt="${escapeHtml(card.name)}" loading="lazy" decoding="async">
-          ${(card.quantity ?? 1) > 1 ? `<span class="cube-visual-qty">${card.quantity}×</span>` : ''}
+          ${(card.quantity ?? 1) > 1 ? `<span class="cube-visual-qty">${Number(card.quantity)}×</span>` : ''}
           ${sortBadge(card, 'cube-visual-price')}
           ${tagsOf(card).length ? `<span class="cube-visual-tags">${tagsOf(card).slice(0, 3).map(escapeHtml).join(' · ')}</span>` : ''}
         </button>`;

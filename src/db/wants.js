@@ -36,7 +36,7 @@ export function putCardWants(conn, rows) {
   const card = conn.prepare(`SELECT id FROM cards WHERE name = ? LIMIT 1`);
   const printing = conn.prepare(`SELECT id, card_id FROM printings WHERE uuid = ? LIMIT 1`);
   const same = conn.prepare(`SELECT id FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`);
-  const join = conn.prepare(`UPDATE want_list SET quantity = quantity + ? WHERE id = ?`);
+  const join = conn.prepare(`UPDATE want_list SET quantity = MIN(9999, quantity + ?) WHERE id = ?`);
   const dropWatch = conn.prepare(`DELETE FROM price_watches WHERE id = ? AND user_id = ?`);
   const insert = conn.prepare(`
     INSERT INTO want_list (id, user_id, kind, card_id, printing_id, status, quantity, target_price, source, notes,

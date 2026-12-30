@@ -4,13 +4,13 @@
  * (src/services/phaseCoverageService.js); everything here stays hidden without Phase, for cubes,
  * and until the server has the support data.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { phaseEnabled } from '../utils/phase.js';
 import { debounce } from '../utils/ui.js';
 import { GAP_LABELS } from '../../../shared/phaseCoverage.js';
 import '../styles/phase.css';
 
-const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cards = (n) => `${n} card${n === 1 ? '' : 's'}`;
 
 /** Where the support data comes from, and whether it's about the same version as your Phase. */

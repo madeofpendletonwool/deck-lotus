@@ -1,3 +1,4 @@
+import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { formatDuration, stepDetail, formatTimeLeft, formatTimeAgo, lostCopies } from '../utils/syncFormat.js';
@@ -32,11 +33,6 @@ function setButtonRunning(running) {
   refreshButton.querySelector('span').textContent = running ? 'Refreshing…' : 'Refresh now';
 }
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text ?? '';
-  return div.innerHTML;
-}
 
 function formatDateTime(timestamp) {
   return new Date(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });

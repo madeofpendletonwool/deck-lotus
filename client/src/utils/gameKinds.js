@@ -3,12 +3,12 @@
  * mark a digital game carries. Digital games come from Phase, so with Phase not configured there is
  * no switch and only paper games show.
  */
+import { esc as escapeHtml } from './escape.js';
 import { digitalOpponent, gamesOfKind, isDigital } from '../../../shared/playStats.js';
 import { phaseEnabled } from './phase.js';
 
 const LABELS = { paper: 'Paper', digital: 'Digital', all: 'All' };
 
-const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Shared by the Games tab and the Play page, and paper again after a reload
 let kind = 'paper';

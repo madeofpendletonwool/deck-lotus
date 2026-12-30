@@ -263,7 +263,7 @@ router.put('/users/:id', authenticate, requireAdmin, (req, res, next) => {
     const updates = req.body;
 
     // Prevent admin from removing their own admin status
-    if (userId === req.user.id && updates.is_admin === 0) {
+    if (userId === req.user.id && updates?.is_admin !== undefined && !updates.is_admin) {
       return res.status(400).json({ error: 'Cannot remove your own admin status' });
     }
 
@@ -326,9 +326,6 @@ router.post('/users/:id/reset-password', authenticate, requireAdmin, async (req,
 
     res.json({ message: 'Password reset successfully' });
   } catch (error) {
-    if (error.message.includes('Password must be')) {
-      return res.status(400).json({ error: error.message });
-    }
     next(error);
   }
 });

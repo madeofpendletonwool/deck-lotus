@@ -3,6 +3,7 @@
  * backfill (offered until it has run once), a manual capture of today's prices, and the scope,
  * retention and daily-capture settings.
  */
+import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
@@ -14,7 +15,6 @@ const RETENTION = [[365, '1 year'], [730, '2 years'], [1825, '5 years'], [0, 'Fo
 let pollTimer = null;
 let wasRunning = false;
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mb = (bytes) => (bytes == null ? 'unknown' : `${(bytes / 1048576).toFixed(0)} MB`);
 const el = () => document.getElementById('price-history-admin');
 

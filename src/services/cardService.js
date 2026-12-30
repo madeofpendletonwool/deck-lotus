@@ -3,6 +3,7 @@ import { releaseExcessCopies } from './ownershipService.js';
 import { setPrintingTotal } from '../db/stacks.js';
 import { NORMAL_PRICE_SQL, FOIL_PRICE_SQL, ETCHED_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
 import { isUuid } from '../utils/relatedCards.js';
+import { copiesOf } from '../utils/limits.js';
 
 /**
  * Generate Scryfall CDN image URLs (no rate limits on *.scryfall.io domains)
@@ -530,6 +531,7 @@ export function browseCards(filters = {}) {
  * Get random cards
  */
 export function getRandomCards(count = 10) {
+  count = Math.min(Math.max(Number.isInteger(count) ? count : 10, 1), 100);
   return db.all(
     `SELECT c.*,
       (SELECT uuid FROM printings WHERE card_id = c.id LIMIT 1) as sample_uuid
@@ -712,6 +714,7 @@ export function setOwnedPrintingQuantity(userId, printingId, quantity, finish = 
   }
 
   const cardId = printing.card_id;
+  quantity = Number(quantity) <= 0 ? 0 : copiesOf(quantity);
 
   if (quantity <= 0) {
     // Remove if quantity is 0 or less

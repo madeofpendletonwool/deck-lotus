@@ -1,5 +1,6 @@
 package com.collinpendleton.decklotus
 
+import com.collinpendleton.decklotus.data.Change
 import com.collinpendleton.decklotus.data.userMessage
 import android.app.Application
 import android.content.ContentValues
@@ -66,7 +67,10 @@ data class DebugInfo(
 )
 
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = SessionStore(File(app.filesDir, "session.json"))
+    private val store = SessionStore(app.filesDir)
+    private val auth = (app as DeckLotusApp).auth
+    /** Whose scans are on the list. */
+    private var owner = auth.owner
 
     private val _index = MutableStateFlow<IndexStatus>(IndexStatus.NotLoaded)
     val indexStatus: StateFlow<IndexStatus> = _index.asStateFlow()
@@ -75,7 +79,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val _frame = MutableStateFlow(FrameState(Phase.NO_INDEX))
     val frame: StateFlow<FrameState> = _frame.asStateFlow()
 
-    private val _session = MutableStateFlow(store.load())
+    private val _session = MutableStateFlow(store.load(owner))
     val session: StateFlow<List<ScannedCard>> = _session.asStateFlow()
 
     private val _foilMode = MutableStateFlow(false)
@@ -150,6 +154,17 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Anything left from last time (offline, app killed mid-send) goes now.
         if (uploads.pending().isNotEmpty()) retryUploads()
+        // Someone else signed in: their scans, not the last person's
+        viewModelScope.launch {
+            (app as DeckLotusApp).changes.events.collect {
+                if (it != Change.Session || auth.owner == owner) return@collect
+                owner = auth.owner
+                _session.value = store.load(owner)
+                _pending.value = uploads.pending().sumOf { b -> b.cards.size }
+                _decks.value = null
+                setScanLocation(null)
+            }
+        }
     }
 
     /**
@@ -446,7 +461,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private fun mutate(f: (List<ScannedCard>) -> List<ScannedCard>) {
         _session.update(f)
         val snapshot = _session.value
-        viewModelScope.launch(Dispatchers.IO) { store.save(snapshot) }
+        val whose = owner
+        viewModelScope.launch(Dispatchers.IO) { store.save(whose, snapshot) }
     }
 
     override fun onCleared() {

@@ -368,8 +368,8 @@ export function simsForBackup(deckIds) {
   return {
     deck_sims: db.all(
       `SELECT deck_id, state, format, difficulty, pod, rounds, seed, arms, opponents, results, coverage, error, phase_version, created_at, started_at, finished_at
-       FROM deck_sims WHERE NOT (${ACTIVE}) AND deck_id IN (${deckIds.map(() => '?').join(',')}) ORDER BY id`,
-      deckIds
+       FROM deck_sims WHERE NOT (${ACTIVE}) AND deck_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+      [JSON.stringify(deckIds)]
     ),
   };
 }

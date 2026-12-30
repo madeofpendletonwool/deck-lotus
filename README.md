@@ -122,6 +122,7 @@ The shopping list combines every missing card from the decks you pick, grouped b
 
 - 🔔 **Price watches**: set a target price and condition. Deck Lotus checks on a schedule and pushes an alert to your phone through [ntfy](https://ntfy.sh), with a price history chart for each watch.
 - 🖨️ **Print proxies**: a print-ready PDF of a deck, a pasted list, tokens, emblems or a whole set, with true double-sided printing that puts each back behind its front.
+- 🏆 **Tournaments**: run a Swiss night for any draft or prerelease, with pairings, a round clock, standings with tiebreakers, and a seating chart.
 - 🔁 **Import and export**: Moxfield, MTG Arena, MTGO, plain text, CSV and CubeCobra.
 - 🔗 **Share links**: a read-only deck page anyone can open. Signed-in viewers see how much of it they already own and can save a copy.
 - 🎨 **Themes**: nine per-user color themes.
@@ -134,7 +135,10 @@ The shopping list combines every missing card from the decks you pick, grouped b
 One container, SQLite, no external database. On first boot it downloads card data from MTGJSON, which takes about two minutes.
 
 ```bash
-mkdir -p deck-lotus-data
+mkdir -p deck-lotus && cd deck-lotus
+
+# Signs everyone's sessions: made up once, kept secret, and kept the same
+(umask 077 && echo "JWT_SECRET=$(openssl rand -hex 32)" > .env)
 
 cat > docker-compose.yml << 'EOF'
 services:
@@ -144,10 +148,11 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=production
-      - JWT_SECRET=replace-with-a-long-random-secret
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
       - ADMIN_USERNAME=admin
       - ADMIN_EMAIL=admin@example.com
-      - ADMIN_PASSWORD=changeme123
+      # Empty: a password is made up and printed in the log once
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       # Optional but recommended: enables price monitoring and the cart optimizer
       - MANAPOOL_USER_EMAIL=
       - MANAPOOL_API_TOKEN=
@@ -159,13 +164,10 @@ services:
 EOF
 
 docker compose up -d
+sleep 10 && docker compose logs deck-lotus | grep Password   # the admin password, printed on the first start
 ```
 
-Open **http://localhost:3000** and sign in. To generate a proper JWT secret:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
-```
+Open **http://localhost:3000** and sign in as `admin`. Then change the password in Settings, and turn sign-ups off there if the server is only for you. Before opening it to the internet, read [Putting it on the internet](#putting-it-on-the-internet).
 
 <details>
 <summary><strong>Build from source instead</strong></summary>
@@ -175,7 +177,7 @@ git clone https://github.com/madeofpendletonwool/deck-lotus.git
 cd deck-lotus
 
 cp .env.example .env
-# Edit .env and set JWT_SECRET at minimum
+# Edit .env and set JWT_SECRET at minimum (openssl rand -hex 32)
 
 docker compose up -d --build
 ```
@@ -322,7 +324,7 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 - **Backup & Restore** — export and restore all user data as JSON
 - **Database Sync** — manually trigger MTGJSON card data and pricing refresh
 - **Auto-Sync** — card data updated daily at 3 AM automatically
-- **Safe Reimport** — `FORCE_REIMPORT` clears card data but preserves all user decks via UUIDs
+- **Safe Reimport** — `FORCE_REIMPORT` updates card data on the next start and preserves all user decks via UUIDs
 
 </details>
 
@@ -334,7 +336,12 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `JWT_SECRET` | — | **Yes** | Secret for signing JWT tokens. Use a long random string. |
+| `JWT_SECRET` | — | **Yes** | Secret for signing sessions: `openssl rand -hex 32`. The server doesn't start without one, or with one from an example. |
+| `REGISTRATION_ENABLED` | (Settings) | No | `false`: nobody can sign up, and an admin adds people. Unset, the switch in Settings decides. |
+| `TRUST_PROXY` | — | No | Behind a reverse proxy: how many proxies are in front, usually `1`. Sign-in limits then count each visitor. |
+| `PUBLIC_URL` | — | No | The address people open, such as `https://decks.example.com`, for links in notifications |
+| `NOTIFY_ALLOW_PRIVATE_TARGETS` | (Settings) | No | `true` lets users send notifications to addresses on your own network. Unset, the switch in Settings decides. |
+| `EVENT_PHOTO_QUOTA_MB` | `2048` | No | How much space each user's event photos can take |
 | `PORT` | `3000` | No | Port the server listens on |
 | `NODE_ENV` | `development` | No | `production` or `development` |
 | `DATABASE_PATH` | `./data/deck-lotus.db` | No | Path to the SQLite database |
@@ -343,11 +350,11 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 | `TCGPLAYER_CLIENT_ID` | — | No | TCGPlayer API fallback (keys no longer publicly issued) |
 | `TCGPLAYER_CLIENT_SECRET` | — | No | TCGPlayer API fallback |
 | `NTFY_URL` | `https://ntfy.sh` | No | ntfy server URL for push notifications |
-| `NTFY_TOPIC` | — | No | ntfy topic name for price alert push notifications |
+| `NTFY_TOPIC` | — | No | ntfy topic for the admins' own alerts, when they have no notification channel. Everyone else sets up a channel in Settings. On the public server anyone who knows a topic can read it, so pick one nobody could guess. |
 | `PRICE_CHECK_SCHEDULE` | `0 */6 * * *` | No | Cron expression for price check frequency |
 | `ADMIN_USERNAME` | — | No | Username for initial admin account |
 | `ADMIN_EMAIL` | — | No | Email for initial admin account |
-| `ADMIN_PASSWORD` | — | No | Password for initial admin account |
+| `ADMIN_PASSWORD` | (made up) | No | Password for initial admin account. Left out, one is made up and printed in the log once. |
 | `JWT_EXPIRES_IN` | `7d` | No | Access token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | No | Refresh token lifetime |
 | `MTGJSON_URL` | (auto) | No | Custom MTGJSON download URL |
@@ -356,12 +363,27 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 | `PHASE_SIM_URL` | — | No | Address Deck Lotus uses to reach the simulation runner. Turns on deck simulations. |
 | `PHASE_SIM_TOKEN` | — | No | Shared secret for the simulation runner |
 | `PHASE_COVERAGE_URL` | (Phase's published data) | No | Phase's card support report, `coverage-data.json`. Set it only to use the report of a Phase you built yourself. |
-| `FORCE_REIMPORT` | `false` | No | Set `true` to clear and reimport all card data on next startup. User decks are preserved. |
+| `FORCE_REIMPORT` | `false` | No | Set `true` to import all card data again on startup. Decks and collections are kept. Unset it afterwards, or it runs on every start. |
 | `MCP_PUBLIC_URL` | `http://<host>:3001/mcp` | No | (`deck-lotus-mcp` container) The URL assistants connect to, shown in Settings → MCP server. Set it when the MCP server is behind a reverse proxy. |
 | `MCP_PORT` | `3001` | No | (compose) Host port for the MCP server |
 | `IMAGE_PREFIX` | *(empty: build locally)* | No | (compose) Pull published images instead of building, e.g. `ghcr.io/<owner>/` (with the trailing `/`). Applies to `deck-lotus` and `deck-lotus-mcp`. |
-| `IMAGE_TAG` | `latest` | No | (compose) Image tag to run. Every build on `main` is also tagged `sha-<commit>`. |
-| `MCP_INTERNAL_SECRET` | (generated) | No | Secret the API and the MCP container share. Generated into the data volume on first start; set it on both only to manage it yourself. |
+| `IMAGE_TAG` | `latest` | No | (compose) Image tag to run. `latest` is the newest release, `main` the newest build of the main branch, and every build is also tagged `sha-<commit>`. |
+| `MCP_INTERNAL_SECRET` | (generated) | No | Secret the API and the MCP container share. Generated on first start into a file both can read; set it on both only to manage it yourself. |
+| `MCP_SECRET_FILE` | beside the database | No | Where that file is. In compose it has a small volume of its own, so the MCP container can't read the database. |
+
+### Putting it on the internet
+
+On a home network Deck Lotus is fine as it comes. Before anyone can reach it from outside:
+
+1. **Put a reverse proxy with HTTPS in front** (Caddy, Traefik, nginx) and don't forward port 3000 itself. Without HTTPS, passwords cross the network readable. Publish the port as `127.0.0.1:3000:3000` if the proxy runs on the same machine.
+2. **Set `TRUST_PROXY=1`** (the number of proxies in front) so limits on sign-in attempts count each visitor. Leave it unset without a proxy.
+3. **Turn sign-ups off** with `REGISTRATION_ENABLED=false` or in Settings, unless strangers may have accounts. An admin can still add people.
+4. **Keep `.env`, the data volume and backups private.** Backups hold password hashes and notification secrets.
+5. **Update when a release comes out.** `latest` is always a release.
+
+Leave `NOTIFY_ALLOW_PRIVATE_TARGETS` off if you don't trust everyone with an account: it lets users make the server send requests inside your network.
+
+**What leaves your server.** It downloads card data from MTGJSON and Scryfall. Browsers load card images from Scryfall and profile pictures from Gravatar, which gets a hash of the email address. Features you use send what they need: the cards in a deck to Mana Pool, EDHREC, Commander Spellbook or MPC Autofill, a deck's address to the site you import it from, and notifications to the channels people set up. Nothing is sent to the makers of Deck Lotus.
 
 ### One-click play and automatic logs
 
@@ -384,7 +406,7 @@ Phase's published web client can't open a deck from an address or report results
 
 Phase treats each address of Deck Lotus as its own site: it asks again and keeps a second copy of the deck. Use the same address each time. If Phase is on https, open Deck Lotus on https too, or the browser won't let Phase read the deck. Results are sent from the browser you play in, so it needs to reach Deck Lotus; a result that can't be sent waits in that browser for up to 30 days. A game you leave without finishing or conceding isn't logged, and neither are drafts.
 
-Anyone who has a results address can log games on your decks and nothing else. **Settings → Phase → Disconnect opened decks** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
+Each opened deck gets its own results address. Anyone who has it can log games on that deck and nothing else. **Settings → Phase → Disconnect opened decks** replaces it. Phase keeps the address with the deck, so it is also in Phase's own backups.
 
 To move to a newer Phase, see `phase-web/build.sh --help`.
 
@@ -468,7 +490,7 @@ Auto-generated credentials look like this:
 ╚════════════════════════════════════════════════════════════╝
 ```
 
-**Change the password immediately after first login.**
+**Change the password in Settings after your first login.**
 
 <br>
 
@@ -599,6 +621,7 @@ All endpoints require authentication via `Authorization: Bearer <token>` or `X-A
 |---|---|---|
 | `POST` | `/api/auth/register` | Register a new account |
 | `POST` | `/api/auth/login` | Login, returns JWT |
+| `PUT` | `/api/auth/me/password` | Change your password; signs out every other session |
 | `GET` | `/api/auth/me` | Current user profile |
 | `GET` | `/api/auth/stats` | User statistics |
 | `GET` | `/api/auth/api-keys` | List API keys |
@@ -790,7 +813,7 @@ deck-lotus/
 
 Admins can export and restore all user data from Settings → Backup & Restore.
 
-Backups include: users, decks, deck cards, API keys, and share tokens. Card database data is excluded — it auto-imports from MTGJSON.
+Backups include users, decks, collections, price watches, notification channels, API keys and share links. A full backup holds password hashes and channel secrets, and your own export holds your channels' addresses and secrets, so keep the files private. Card data is left out; it comes from MTGJSON again.
 
 Restores can **merge** (keeps existing data, adds backup data) or **overwrite** (replaces everything). Deck integrity is maintained via stable UUIDs.
 
@@ -840,7 +863,7 @@ Deck Lotus is unofficial Fan Content permitted under the Wizards of the Coast Fa
 
 ## 📄 License
 
-MIT
+[MIT](LICENSE)
 
 <br>
 

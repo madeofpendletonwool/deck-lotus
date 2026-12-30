@@ -1,3 +1,6 @@
+import '@phosphor-icons/web/regular';
+import '@phosphor-icons/web/fill';
+import { claimBrowser } from './utils/session.js';
 import api from './services/api.js';
 import { setupAuth } from './components/auth.js';
 import { setupDecks } from './components/decks.js';
@@ -30,6 +33,7 @@ import { setupExchangeSettings } from './components/exchangeSettings.js';
 import { setupValuePage } from './components/valuePage.js';
 import { setupCopyDetails } from './components/copyDetails.js';
 import { setupLifeCounter } from './components/lifeCounter.js';
+import { setupTournament } from './components/tournament.js';
 import { showLoading, hideLoading, showToast } from './utils/ui.js';
 
 const PAGE_TITLES = {
@@ -52,6 +56,7 @@ const PAGE_TITLES = {
   'inventory-locations': 'Storage locations',
   'pull-list': 'Pull list',
   table: 'Life counter',
+  tournament: 'Tournament',
 };
 
 // Pages that live under another nav entry light up their parent's
@@ -98,8 +103,8 @@ class App {
     if (api.token) {
       try {
         showLoading();
-        await api.getProfile();
-        await this.showApp();
+        const { user } = await api.getProfile();
+        await this.showApp(user);
       } catch (error) {
         // No connection at the table: a stored session still opens the life counter (the page
         // is cached by public/table-sw.js); games it logs wait until the connection is back
@@ -122,7 +127,7 @@ class App {
     this.showPage('table');
     const retry = () => {
       window.removeEventListener('online', retry);
-      api.getProfile().then(() => this.showApp()).catch(() => window.addEventListener('online', retry));
+      api.getProfile().then(({ user }) => this.showApp(user)).catch(() => window.addEventListener('online', retry));
     };
     window.addEventListener('online', retry);
   }
@@ -134,7 +139,10 @@ class App {
     document.title = 'Deck Lotus';
   }
 
-  async showApp() {
+  async showApp(user) {
+    // Someone else was here before: their data is cleared, and the reload drops what pages hold in memory
+    if (claimBrowser(user.id)) return window.location.reload();
+
     // "Login to Import" on a shared deck sends people here; take them back to that deck.
     const pendingShare = localStorage.getItem('pendingShareImport');
     if (pendingShare) {
@@ -258,7 +266,7 @@ class App {
 
   setupComponents() {
     setupAuth(async (user) => {
-      await this.showApp();
+      await this.showApp(user);
     });
     setupDecks();
     setupDeckBuilder();
@@ -285,6 +293,7 @@ class App {
     setupExchangeSettings();
     setupCopyDetails();
     setupLifeCounter();
+    setupTournament();
     setupPhaseSettings();
   }
 }

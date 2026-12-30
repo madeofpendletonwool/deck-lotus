@@ -26,6 +26,9 @@ import { authenticate } from '../middleware/auth.js';
 
 const router = express.Router();
 
+/** "a,b" as a list, without blanks and repeats. Each entry costs a condition in the search. */
+const listOf = (value) => [...new Set(value ? value.split(',').filter(Boolean) : [])].slice(0, 100);
+
 /**
  * GET /api/cards/browse
  * Browse cards with filters, sorting, and pagination
@@ -38,13 +41,13 @@ router.get('/browse', authenticate, (req, res, next) => {
 
     const result = browseCards({
       name,
-      colors: colors ? colors.split(',') : [],
+      colors: listOf(colors).slice(0, 10),
       type,
-      rarities: rarities ? rarities.split(',') : [],
+      rarities: listOf(rarities),
       sort: sort || 'random',
       seed: seed ? parseInt(seed) : null,
-      sets: sets ? sets.split(',') : [],
-      subtypes: subtypes ? subtypes.split(',') : [],
+      sets: listOf(sets),
+      subtypes: listOf(subtypes),
       cmcMin: cmcMin ? parseInt(cmcMin) : null,
       cmcMax: cmcMax ? parseInt(cmcMax) : null,
       onlyOwned: onlyOwned === 'true',

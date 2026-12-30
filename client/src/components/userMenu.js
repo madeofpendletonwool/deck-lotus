@@ -1,3 +1,4 @@
+import { forgetPersonalData } from '../utils/session.js';
 import api from '../services/api.js';
 import { applyTheme } from '../utils/theme.js';
 import { getGravatarUrl, getUserInitials, getUserColor } from '../utils/gravatar.js';
@@ -28,9 +29,10 @@ export async function setupUserMenu() {
   });
 
   // Logout handler
-  logoutBtn.addEventListener('click', () => {
-    api.logout();
-    window.location.reload();
+  logoutBtn.addEventListener('click', async () => {
+    await api.signOut();
+    forgetPersonalData();
+    window.location.assign('/');
   });
 
   // Update on page changes

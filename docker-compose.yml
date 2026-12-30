@@ -26,6 +26,7 @@ services:
       - TRUST_PROXY=${TRUST_PROXY:-}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - NOTIFY_ALLOW_PRIVATE_TARGETS=${NOTIFY_ALLOW_PRIVATE_TARGETS:-}
+      - EVENT_PHOTO_QUOTA_MB=${EVENT_PHOTO_QUOTA_MB:-}
 
       # ── Admin user (created on first startup if no admin exists) ───────────
       # Leave ADMIN_PASSWORD empty and one is made up and printed in the log once.

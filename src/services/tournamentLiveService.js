@@ -6,7 +6,7 @@
 import crypto from 'crypto';
 import db from '../db/connection.js';
 import { cleanTournament, progress } from '../../shared/tournament.js';
-import { accessTo, applyOps } from './tournamentService.js';
+import { HOST, accessTo, applyOps, note } from './tournamentService.js';
 
 const fail = (statusCode, message, extra) => Object.assign(new Error(message), { statusCode, ...extra });
 const hash = (secret) => crypto.createHash('sha256').update(secret).digest('hex');
@@ -17,7 +17,7 @@ const isSecret = (v) => typeof v === 'string' && /^[\w-]{22,64}$/.test(v);
 
 /** { token: null while the link is off, reporting, picked: [ids of players whose name a phone holds] } */
 export function getShare(userId, id) {
-  const { row } = accessTo(userId, id);
+  const { row } = accessTo(userId, id, HOST);
   return {
     token: row.share_token,
     reporting: !!row.reporting,
@@ -27,22 +27,27 @@ export function getShare(userId, id) {
 
 /** Any of { on, replace: true, reporting }. A replaced or turned off link stops working at once. */
 export function setShare(userId, id, { on, replace, reporting } = {}) {
-  const { row } = accessTo(userId, id);
+  const { row, actor } = accessTo(userId, id, HOST);
   let token = row.share_token;
   if (on === false) token = null;
   else if ((on && !token) || (replace && token)) token = crypto.randomBytes(16).toString('base64url');
   db.transaction(() => {
     db.run(`UPDATE tournaments SET share_token = ?, reporting = ?, live_rev = live_rev + 1 WHERE id = ?`,
       [token, (typeof reporting === 'boolean' ? reporting : row.reporting) ? 1 : 0, row.id]);
-    if (token !== row.share_token) db.run(`DELETE FROM tournament_seats WHERE tournament_id = ?`, [row.id]);
+    if (token !== row.share_token) {
+      db.run(`DELETE FROM tournament_seats WHERE tournament_id = ?`, [row.id]);
+      note(row.id, actor, !token ? 'Turned off the public link' : row.share_token ? 'Replaced the public link' : 'Turned on the public link');
+    }
+    if (typeof reporting === 'boolean' && reporting !== !!row.reporting) note(row.id, actor, reporting ? 'Let players report results' : 'Stopped players reporting results');
   });
   return getShare(userId, id);
 }
 
 /** Let another phone pick this name. The one that had it can't report any more. */
 export function freeName(userId, id, playerId) {
-  const { row } = accessTo(userId, id);
-  dropSeats(row.id, `player_id = ?`, playerId);
+  const { row, actor } = accessTo(userId, id, HOST);
+  const name = JSON.parse(row.data).players.find((p) => p.id === playerId)?.name;
+  if (dropSeats(row.id, `player_id = ?`, playerId)) note(row.id, actor, `Freed the name ${name}, so another phone can pick it`);
   return getShare(userId, id);
 }
 
@@ -51,9 +56,10 @@ export function freeName(userId, id, playerId) {
 function dropSeats(tournamentId, where, value) {
   const { changes } = db.run(`DELETE FROM tournament_seats WHERE tournament_id = ? AND ${where}`, [tournamentId, value]);
   if (changes) db.run(`UPDATE tournaments SET live_rev = live_rev + 1 WHERE id = ?`, [tournamentId]);
+  return changes > 0;
 }
 
-function sharedRow(token) {
+export function sharedRow(token) {
   const row = isSecret(token) && db.get(`SELECT * FROM tournaments WHERE share_token = ?`, [token]);
   if (!row) throw fail(404, 'This link is no longer active', { gone: true });
   return row;
@@ -61,6 +67,12 @@ function sharedRow(token) {
 const seatOf = (row, secret) => (isSecret(secret)
   ? db.get(`SELECT player_id FROM tournament_seats WHERE tournament_id = ? AND device = ?`, [row.id, hash(secret)])?.player_id ?? null
   : null);
+
+/** Does another phone than this one hold the player's name? */
+export const heldByAnother = (row, player, secret) => {
+  const device = db.get(`SELECT device FROM tournament_seats WHERE tournament_id = ? AND player_id = ?`, [row.id, player])?.device;
+  return !!device && !(isSecret(secret) && device === hash(secret));
+};
 
 const pages = new Map(); // token -> { v, page }: sixty phones ask for the same thing
 const versionOf = (row) => `${row.id}.${row.rev}.${row.live_rev}`;
@@ -104,9 +116,8 @@ export function pickName(token, { secret, player } = {}) {
   if (!isSecret(secret)) throw fail(400, 'secret is required');
   const id = Number(player);
   if (!JSON.parse(row.data).players.some((p) => p.id === id)) throw fail(400, 'That player is no longer in the tournament');
-  const holder = db.get(`SELECT device FROM tournament_seats WHERE tournament_id = ? AND player_id = ?`, [row.id, id])?.device;
-  if (holder && holder !== hash(secret)) throw fail(409, 'Another phone already picked that name');
-  if (!holder) {
+  if (heldByAnother(row, id, secret)) throw fail(409, 'Another phone already picked that name');
+  if (seatOf(row, secret) !== id) {
     db.transaction(() => {
       dropSeats(row.id, `device = ?`, hash(secret));
       db.run(`INSERT INTO tournament_seats (tournament_id, player_id, device) VALUES (?, ?, ?)`, [row.id, id, hash(secret)]);

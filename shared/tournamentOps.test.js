@@ -16,9 +16,22 @@ const match = (t, a) => t.matches.find((m) => m.round === progress(t).current &&
 test('players may only report, and nobody may do what does not exist', () => {
   for (const type of Object.keys(OPS)) assert.equal(mayDo(as(1), type), type === 'report', type);
   for (const [actor, op] of [[as(1), result(1, 3, [2, 0, 0])], [as(1), { type: 'drop', player: 3, dropped: true }], [as(1), { type: 'clock', action: 'start' }],
-    [OWNER, report(3, [2, 0, 0])], [{ role: 'judge' }, result(1, 3, [2, 0, 0])], [null, { type: 'finish' }], [OWNER, { type: 'constructor' }], [OWNER, null]]) {
+    [OWNER, report(3, [2, 0, 0])], [{ role: 'judge' }, { type: 'finish', round: 1 }], [{ role: 'helper' }, result(1, 3, [2, 0, 0])], [null, { type: 'finish' }], [OWNER, { type: 'constructor' }], [OWNER, null]]) {
     assert.throws(() => applyOp(started(), op, actor), /can't do that/);
   }
+});
+
+test('a judge runs the rounds, a co-organizer does everything the owner does', () => {
+  const judge = { role: 'judge' };
+  const yes = ['add', 'remove', 'round', 'playoff', 'undo', 'result', 'drop', 'clock'];
+  for (const type of Object.keys(OPS)) {
+    assert.equal(mayDo(judge, type), yes.includes(type), type);
+    assert.equal(mayDo({ role: 'co' }, type), mayDo(OWNER, type), type);
+  }
+  // Only a late player who hasn't played, not one who was there from the start
+  const late = applyOp(started(), { type: 'add', players: [{ id: 9, name: 'Zed' }] }, judge);
+  assert.equal(applyOp(late, { type: 'remove', player: 9 }, judge).players.length, 4);
+  assert.throws(() => applyOp(newTournament({ players: names(4) }), { type: 'remove', player: 1 }, judge), /Only the organizer/);
 });
 
 test('setting up: adding, seating, renaming and removing', () => {

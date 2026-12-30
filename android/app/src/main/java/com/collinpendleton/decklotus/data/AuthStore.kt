@@ -17,6 +17,8 @@ data class Account(
     val refreshToken: String,
     /** Self-hosted servers often use a self-signed certificate; then the first one seen is remembered. */
     val allowSelfSigned: Boolean = false,
+    /** Where this account's prices come from ([PriceSource.id]). */
+    val priceSource: String = PriceSource.MARKET.id,
 )
 
 /**
@@ -28,6 +30,14 @@ class AuthStore(context: Context) {
     private val prefs = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
 
     @Volatile private var cached: Account? = load()
+        set(value) {
+            field = value
+            PriceSource.current = PriceSource.of(value?.priceSource)
+        }
+
+    init {
+        PriceSource.current = PriceSource.of(cached?.priceSource)
+    }
 
     val account: Account? get() = cached
 
@@ -65,6 +75,7 @@ class AuthStore(context: Context) {
             .putString(KEY_USER, a.username)
             .putString(KEY_ACCESS, encrypt(a.accessToken))
             .putString(KEY_REFRESH, encrypt(a.refreshToken))
+            .putString(KEY_PRICE_SOURCE, a.priceSource)
             .apply()
         cached = a
     }
@@ -72,6 +83,12 @@ class AuthStore(context: Context) {
     fun updateTokens(access: String, refresh: String) {
         val a = cached ?: return
         save(a.copy(accessToken = access, refreshToken = refresh))
+    }
+
+    fun updatePriceSource(id: String) {
+        val a = cached ?: return
+        prefs.edit().putString(KEY_PRICE_SOURCE, id).apply()
+        cached = a.copy(priceSource = id)
     }
 
     /** A folder name for the signed-in account, for what belongs to it alone. */
@@ -88,7 +105,7 @@ class AuthStore(context: Context) {
         val access = prefs.getString(KEY_ACCESS, null)?.let(::decrypt)
         val refresh = prefs.getString(KEY_REFRESH, null)?.let(::decrypt)
         if (server != null && user != null && access != null && refresh != null)
-            Account(server, user, access, refresh, prefs.getBoolean(KEY_ALLOW_SELF_SIGNED, false))
+            Account(server, user, access, refresh, prefs.getBoolean(KEY_ALLOW_SELF_SIGNED, false), PriceSource.of(prefs.getString(KEY_PRICE_SOURCE, null)).id)
         else null
     } catch (_: Exception) {
         // Key lost (e.g. restored onto a new phone): sign in again.
@@ -130,6 +147,7 @@ class AuthStore(context: Context) {
         private const val KEY_ACCESS = "access"
         private const val KEY_REFRESH = "refresh"
         private const val KEY_ALLOW_SELF_SIGNED = "allowSelfSigned"
+        private const val KEY_PRICE_SOURCE = "priceSource"
         private const val KEY_PIN = "pin"
         private const val KEY_PIN_SERVER = "pinServer"
     }

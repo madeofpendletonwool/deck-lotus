@@ -51,6 +51,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
@@ -86,7 +88,8 @@ fun AppRoot(app: AppViewModel = viewModel()) {
     if (signedIn == null) {
         LoginScreen(login, app.lastServer, app.lastUsername, app.lastAllowSelfSigned, app::signIn, app::forgetCertificate)
     } else {
-        MainShell(signedIn, onSignOut = app::signOut)
+        LifecycleEventEffect(Lifecycle.Event.ON_START) { app.checkPriceSource() }
+        key(signedIn.priceSource) { MainShell(signedIn, onSignOut = app::signOut) }
     }
 }
 

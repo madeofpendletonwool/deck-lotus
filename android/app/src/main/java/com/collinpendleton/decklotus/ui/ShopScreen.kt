@@ -81,10 +81,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.collinpendleton.decklotus.data.DeckOwnership
+import com.collinpendleton.decklotus.data.PriceSource
 import com.collinpendleton.decklotus.data.ShopDeck
 import com.collinpendleton.decklotus.data.ShopGroup
 import com.collinpendleton.decklotus.data.ShopItem
 import com.collinpendleton.decklotus.data.ShopSort
+import com.collinpendleton.decklotus.data.currencySymbol
 import com.collinpendleton.decklotus.data.buildShopList
 import com.collinpendleton.decklotus.data.foundOf
 import com.collinpendleton.decklotus.data.groupShopList
@@ -479,7 +481,7 @@ private fun PriceCapDialog(current: Double?, onDismiss: () -> Unit, onPick: (Dou
                 }
                 OutlinedTextField(
                     value = text, onValueChange = { v -> text = v.filter { it.isDigit() || it == '.' } }, singleLine = true,
-                    label = { Text("Or any amount") }, prefix = { Text("$") },
+                    label = { Text("Or any amount") }, prefix = { Text(currencySymbol(PriceSource.current.currency)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )

@@ -78,6 +78,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Follow a price source changed on the website. Everything loaded so far is in the old one, saved
+     * copies included, so it's dropped and the screens start over.
+     */
+    fun checkPriceSource() {
+        val before = deps.auth.account ?: return
+        viewModelScope.launch {
+            val source = try {
+                deps.api.priceSource()
+            } catch (_: IOException) {
+                return@launch // Offline: keep the last known one
+            }
+            val now = deps.auth.account ?: return@launch
+            if (now.username != before.username || now.serverUrl != before.serverUrl || now.priceSource == source.id) return@launch
+            deps.auth.updatePriceSource(source.id)
+            deps.cache.clear()
+            deps.changes.emit(Change.Session)
+            _account.value = deps.auth.account
+        }
+    }
+
     /** The box was unticked: the certificate remembered so far no longer counts. */
     fun forgetCertificate() { deps.auth.pin = null }
 

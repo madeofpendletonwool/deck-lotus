@@ -304,11 +304,11 @@ export async function runWatch({ notify = true } = {}) {
 // ---- Backup ------------------------------------------------------------------------------------
 
 export function watchForBackup(userIds, deckIds) {
-  const ph = (list) => list.map(() => '?').join(',');
+  const inJson = 'IN (SELECT value FROM json_each(?))';
   return {
-    new_card_watch: userIds.length ? db.all(`SELECT user_id, enabled, notify, last_viewed_at FROM new_card_watch WHERE user_id IN (${ph(userIds)})`, userIds) : [],
-    new_card_dismissals: userIds.length ? db.all(`SELECT user_id, card_name, created_at FROM new_card_dismissals WHERE user_id IN (${ph(userIds)})`, userIds) : [],
-    new_card_deck_mutes: deckIds.length ? db.all(`SELECT deck_id, created_at FROM new_card_deck_mutes WHERE deck_id IN (${ph(deckIds)})`, deckIds) : [],
+    new_card_watch: userIds.length ? db.all(`SELECT user_id, enabled, notify, last_viewed_at FROM new_card_watch WHERE user_id ${inJson}`, [JSON.stringify(userIds)]) : [],
+    new_card_dismissals: userIds.length ? db.all(`SELECT user_id, card_name, created_at FROM new_card_dismissals WHERE user_id ${inJson}`, [JSON.stringify(userIds)]) : [],
+    new_card_deck_mutes: deckIds.length ? db.all(`SELECT deck_id, created_at FROM new_card_deck_mutes WHERE deck_id ${inJson}`, [JSON.stringify(deckIds)]) : [],
   };
 }
 

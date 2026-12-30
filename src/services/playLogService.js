@@ -369,7 +369,7 @@ export function opponentSuggestions(userId, query = '', kind = 'deck') {
 
 export function gamesForBackup(deckIds) {
   if (!deckIds.length) return { deck_games: [] };
-  return { deck_games: db.all(`SELECT * FROM deck_games WHERE deck_id IN (${deckIds.map(() => '?').join(',')}) ORDER BY id`, deckIds) };
+  return { deck_games: db.all(`SELECT * FROM deck_games WHERE deck_id IN (SELECT value FROM json_each(?)) ORDER BY id`, [JSON.stringify(deckIds)]) };
 }
 
 /**

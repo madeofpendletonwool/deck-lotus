@@ -1,5 +1,7 @@
 import express from 'express';
 import { authenticate } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/adminAuth.js';
+import { slidingLimit } from '../utils/slidingLimit.js';
 import {
   getWatches,
   createWatch,
@@ -8,6 +10,7 @@ import {
   getWatchHistory,
   runPriceChecks,
   getPriceCheckSchedule,
+  assertGentleSchedule,
   setPriceCheckSchedule,
 } from '../services/priceMonitoringService.js';
 import { isConfigured as tcgConfigured } from '../services/tcgplayerService.js';
@@ -92,10 +95,12 @@ router.get('/:id/history', authenticate, (req, res, next) => {
   }
 });
 
-// Manually trigger a price check run (checks all active watches for this server)
+// Check your own watches now
+const checkNow = slidingLimit({ max: 1, windowMs: 2 * 60 * 1000 });
 router.post('/check-now', authenticate, async (req, res, next) => {
   try {
-    const results = await runPriceChecks();
+    if (!checkNow(req.user.id)) return res.status(429).json({ error: 'You just checked. Try again in a couple of minutes.' });
+    const results = await runPriceChecks({ userId: req.user.id });
     res.json({ results });
   } catch (err) {
     next(err);
@@ -106,10 +111,12 @@ router.get('/schedule', authenticate, (req, res) => {
   res.json({ schedule: getPriceCheckSchedule() });
 });
 
-router.post('/schedule', authenticate, (req, res, next) => {
+// The schedule is the whole server's, so only an admin changes it
+router.post('/schedule', authenticate, requireAdmin, (req, res, next) => {
   try {
     const { schedule } = req.body;
     if (!schedule) return res.status(400).json({ error: 'schedule is required' });
+    assertGentleSchedule(schedule);
     setPriceCheckSchedule(schedule);
     res.json({ schedule });
   } catch (err) {

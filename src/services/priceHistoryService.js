@@ -500,9 +500,14 @@ export function writeAllSnapshots() {
   const db = getDb();
   const day = todayDay();
   const users = db.prepare(`SELECT id FROM users`).all();
-  db.transaction(() => {
-    for (const u of users) writeSnapshots(u.id, day);
-  })();
+  // One user's data going wrong mustn't cost everyone else theirs
+  for (const u of users) {
+    try {
+      db.transaction(() => writeSnapshots(u.id, day))();
+    } catch (error) {
+      console.error(`Value snapshot for user ${u.id} failed:`, error.message);
+    }
+  }
   return users.length;
 }
 

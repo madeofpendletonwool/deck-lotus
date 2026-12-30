@@ -33,13 +33,13 @@ function readFile() {
  */
 export function getSettings() {
   const settings = { ...DEFAULTS, ...readFile() };
-  if (process.env.REGISTRATION_ENABLED !== undefined) {
+  if (process.env.REGISTRATION_ENABLED) {
     settings.registrationEnabled =
       process.env.REGISTRATION_ENABLED.toLowerCase() === 'true';
     settings.registrationLockedByEnv = true;
   }
   // Notification channels may only reach private-network addresses (LAN, localhost) when allowed
-  if (process.env.NOTIFY_ALLOW_PRIVATE_TARGETS !== undefined) {
+  if (process.env.NOTIFY_ALLOW_PRIVATE_TARGETS) {
     settings.allowPrivateNotificationTargets = process.env.NOTIFY_ALLOW_PRIVATE_TARGETS.toLowerCase() === 'true';
     settings.allowPrivateNotificationTargetsLockedByEnv = true;
   }

@@ -257,6 +257,9 @@ function snapshotBeforeReplace(userId) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     const filename = `pre-import-user${userId}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
     exportBackupToFile(createBackup(userId), path.join(dir, filename));
+    // Keep the last few of each user's
+    const mine = fs.readdirSync(dir).filter((f) => f.startsWith(`pre-import-user${userId}-`)).sort();
+    for (const old of mine.slice(0, -3)) fs.unlinkSync(path.join(dir, old));
     return filename;
   } catch (err) {
     throw badRequest(`Could not save a backup before replacing your collection: ${err.message}`, 500);

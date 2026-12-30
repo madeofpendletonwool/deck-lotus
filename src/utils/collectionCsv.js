@@ -46,8 +46,10 @@
  *     language: 'en'|'de'|…|'zhs'|'zht'|null, purchasePrice: number|null, currency, location, tags }
  */
 
+const MAX_RECORDS = 200_000;
+
 /** Parse CSV text into arrays of cells. Handles quotes, doubled quotes, newlines in quotes, CRLF. */
-export function parseCsv(text, delimiter = ',') {
+export function parseCsv(text, delimiter = ',', maxRows = Infinity) {
   const rows = [];
   let row = [];
   let field = '';
@@ -78,6 +80,7 @@ export function parseCsv(text, delimiter = ',') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
       row.push(field);
       rows.push({ cells: row, line: rowLine });
+      if (rows.length > maxRows) break;
       row = [];
       field = '';
       line++;
@@ -249,7 +252,7 @@ export function mapCollectionRow(cells, format, line) {
 
   const rawQty = read('quantity');
   const quantity = rawQty === undefined ? 1 : parseInt(rawQty, 10);
-  if (!Number.isFinite(quantity) || quantity < 1) return { skip: `Quantity "${rawQty}" is not a positive number` };
+  if (!Number.isFinite(quantity) || quantity < 1 || quantity > 9999) return { skip: `Quantity "${rawQty}" isn't a number from 1 to 9999` };
 
   const rawPrice = read('purchasePrice');
   const tags = read('tags');
@@ -290,9 +293,11 @@ export function parseCollectionCsv(text, { formatId = null } = {}) {
     if (!first.includes(',') && first.includes(';')) delimiter = ';';
     else if (!first.includes(',') && first.includes('\t')) delimiter = '\t';
   }
-  const records = parseCsv(body, delimiter);
+  const records = parseCsv(body, delimiter, MAX_RECORDS);
+  if (records.length > MAX_RECORDS) return { format: null, headers: [], rows: [], skipped: [], error: `At most ${MAX_RECORDS} lines per file` };
   if (!records.length) return { format: null, headers: [], rows: [], skipped: [], error: 'The file is empty' };
   const headers = records[0].cells.map((h) => h.trim());
+  if (headers.length > 100) return { format: null, headers: [], rows: [], skipped: [], error: 'That file has too many columns to be a collection' };
   const keys = headers.map(squash);
   const format = (formatId && FORMAT_BY_ID.get(formatId)) || detectCollectionFormat(headers);
   const hasName = keys.some((k) => FIELD_COLUMNS.name.includes(k)) || keys.includes('scryfallid');

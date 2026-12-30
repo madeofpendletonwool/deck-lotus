@@ -8,6 +8,8 @@ import { dirname, join } from 'path';
 
 import { runMigrations, closeDb, getDb } from './db/index.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { contentPolicy } from './middleware/contentPolicy.js';
+import { trustProxy } from './utils/clientKey.js';
 
 import authRoutes from './routes/auth.js';
 import cardRoutes from './routes/cards.js';
@@ -49,12 +51,19 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middleware
+// ?name=a&name=b is the last one, always text: no route expects a list or an object
+app.set('query parser', (text) => Object.fromEntries(new URLSearchParams(text)));
+app.set('trust proxy', trustProxy()); // which reverse proxies to believe about who is calling
 app.use(helmet({
-  contentSecurityPolicy: false  // Disable CSP for self-hosted app to avoid localhost/IP issues
-})); // Security headers
-app.use(cors()); // CORS
+  contentSecurityPolicy: contentPolicy(),
+  // Only what this app is served from, not the owner's whole domain
+  strictTransportSecurity: { includeSubDomains: false },
+}));
+// Phase runs on its own address and reads decks from here. Nothing else is for other websites.
+app.use(['/api/phase/feed', '/api/phase/play', '/api/phase/results'], cors());
 app.use(compression()); // Gzip compression
 app.use('/api/phase/results', express.json({ limit: '32kb' })); // open to anyone with a results address
+app.use('/api/auth', express.json({ limit: '16kb' })); // also open to anyone
 app.use(express.json({ limit: '10mb' })); // JSON body parser with increased limit for backups
 // Express 5 leaves req.body undefined when a request has no JSON body; routes destructure it
 app.use((req, res, next) => {
@@ -88,6 +97,10 @@ app.get('/health', (req, res) => {
 // A sync holds SQLite's write lock while it swaps card data in. A write would block the whole
 // server until it timed out, so turn them away. Reads carry on against the old data.
 const WRITES_DURING_SYNC = new Set(['/auth/login', '/auth/refresh']);
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store'); // a route can say otherwise
+  next();
+});
 app.use('/api', (req, res, next) => {
   if (req.method === 'GET' || !isDatabaseLocked() || WRITES_DURING_SYNC.has(req.path)) return next();
   res.status(503).json({ error: 'Card data is updating, so changes are paused. Try again in a minute.' });
@@ -161,70 +174,9 @@ async function start() {
       console.error('New-card watch failed:', error.message);
     }
 
-    // Ensure at least one admin user exists
-    const { createAdminUser } = await import('./services/authService.js');
-    const crypto = await import('crypto');
-
-    try {
-      const db = getDb();
-      // Check if ANY admin user exists
-      const adminExists = db.prepare('SELECT id FROM users WHERE is_admin = 1 LIMIT 1').get();
-
-      if (!adminExists) {
-        console.log('\n⚠️  No admin user found in database!');
-
-        // Check if environment variables are provided
-        if (process.env.ADMIN_USERNAME && process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
-          // Check if user with that username exists but is not admin
-          const existingUser = db.prepare('SELECT id, is_admin FROM users WHERE username = ?').get(process.env.ADMIN_USERNAME);
-
-          if (existingUser && !existingUser.is_admin) {
-            // Promote existing user to admin
-            console.log(`   Found existing user '${process.env.ADMIN_USERNAME}', promoting to admin...`);
-            db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(existingUser.id);
-            console.log(`✓ User '${process.env.ADMIN_USERNAME}' promoted to admin`);
-          } else if (!existingUser) {
-            // Create new admin user
-            console.log('   Creating admin user from environment variables...');
-            await createAdminUser(
-              process.env.ADMIN_USERNAME,
-              process.env.ADMIN_EMAIL,
-              process.env.ADMIN_PASSWORD
-            );
-            console.log(`✓ Admin user created: ${process.env.ADMIN_USERNAME}`);
-            console.log(`   Email: ${process.env.ADMIN_EMAIL}`);
-            console.log('   Password: the ADMIN_PASSWORD you set');
-            console.log('\n⚠️  IMPORTANT: Change the password in Settings after your first login.');
-          }
-        } else {
-          // Auto-generate admin credentials
-          console.log('   No admin credentials found in environment variables.');
-          console.log('   Auto-generating admin user...\n');
-
-          const autoUsername = 'admin';
-          const autoEmail = 'admin@localhost';
-          const autoPassword = crypto.randomBytes(16).toString('hex');
-
-          await createAdminUser(autoUsername, autoEmail, autoPassword);
-
-          console.log('╔════════════════════════════════════════════════════════════╗');
-          console.log('║  AUTO-GENERATED ADMIN CREDENTIALS                          ║');
-          console.log('╠════════════════════════════════════════════════════════════╣');
-          console.log(`║  Username: ${autoUsername.padEnd(47)} ║`);
-          console.log(`║  Email:    ${autoEmail.padEnd(47)} ║`);
-          console.log(`║  Password: ${autoPassword.padEnd(47)} ║`);
-          console.log('╠════════════════════════════════════════════════════════════╣');
-          console.log('║  ⚠️  SAVE THESE CREDENTIALS NOW!                           ║');
-          console.log('║  They will not be shown again.                             ║');
-          console.log('║  Change the password in Settings after first login.        ║');
-          console.log('╚════════════════════════════════════════════════════════════╝\n');
-        }
-      } else {
-        console.log('✓ Admin user exists');
-      }
-    } catch (error) {
-      console.error('⚠️  Failed to check/create admin user:', error.message);
-    }
+    // Before anything can sign up. Throws, and stops the server, if there would be no admin.
+    const { ensureAdmin } = await import('./services/firstAdmin.js');
+    await ensureAdmin();
 
     // Check if we need to import card data
     const db = getDb();
@@ -232,12 +184,15 @@ async function start() {
     const priceCount = db.prepare('SELECT COUNT(*) as count FROM prices').get();
     const setCount = db.prepare('SELECT COUNT(*) as count FROM sets').get();
 
-    const needsImport = cardCount.count === 0 || priceCount.count === 0 || setCount.count === 0;
+    const forced = process.env.FORCE_REIMPORT === 'true';
+    const needsImport = forced || cardCount.count === 0 || priceCount.count === 0 || setCount.count === 0;
 
     if (needsImport) {
-      console.log('\n⚠️  Missing data detected. Importing from MTGJSON...');
+      console.log(forced
+        ? '\n⚠️  FORCE_REIMPORT is on: updating card data from MTGJSON on every start until you turn it off...'
+        : '\n⚠️  Missing data detected. Importing from MTGJSON...');
       console.log(`   Cards: ${cardCount.count}, Prices: ${priceCount.count}, Sets: ${setCount.count}`);
-      console.log('   This is a one-time process and may take several minutes.');
+      console.log('   This may take several minutes.');
 
       try {
         // Dynamic import of the import script

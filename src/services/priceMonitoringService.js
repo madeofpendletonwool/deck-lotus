@@ -25,6 +25,7 @@ export function getWatches(userId) {
 }
 
 // 'price' watches check a live store price; 'pct' and 'new_low' are judged from price history
+const MAX_WATCHES = 500;
 export const RULE_TYPES = ['price', 'pct', 'new_low'];
 
 function parseRule({ ruleType = 'price', pctChange, windowDays }) {
@@ -39,7 +40,9 @@ function parseRule({ ruleType = 'price', pctChange, windowDays }) {
 }
 
 export function createWatch(userId, { cardName, maxPrice, condition = 'nm', notes, expiresAt, cardId, scryfallId, imageUrl, setCode, setName, ruleType, pctChange, windowDays }) {
-  if (!cardName?.trim()) throw new Error('card_name is required');
+  if (typeof cardName !== 'string' || !cardName.trim() || cardName.length > 200) throw new Error('card_name is required');
+  const { n } = getDb().prepare('SELECT COUNT(*) AS n FROM price_watches WHERE user_id = ?').get(userId);
+  if (n >= MAX_WATCHES) throw Object.assign(new Error(`You can watch at most ${MAX_WATCHES} cards. Delete some first.`), { statusCode: 400 });
   const rule = parseRule({ ruleType: ruleType || 'price', pctChange, windowDays });
 
   const parsedMax = maxPrice != null && maxPrice !== '' ? parseFloat(maxPrice) : null;
@@ -185,10 +188,28 @@ async function checkWatch(watch) {
   }
 }
 
-export async function runPriceChecks() {
+const running = new Set(); // 'all' or a user id
+
+/** Check every user's watches, or just one user's. A run that is already going isn't started twice. */
+export async function runPriceChecks({ userId = null } = {}) {
+  const key = userId ?? 'all';
+  if (running.has(key)) {
+    if (userId) throw Object.assign(new Error('Your prices are already being checked'), { statusCode: 409 });
+    console.log('Skipping price checks: the last run is still going');
+    return [];
+  }
+  running.add(key);
+  try {
+    return await checkPrices(userId);
+  } finally {
+    running.delete(key);
+  }
+}
+
+async function checkPrices(userId) {
   if (isDatabaseLocked()) {
     console.log('Skipping price checks: card data is updating');
-    return;
+    return [];
   }
 
   const db = getDb();
@@ -198,8 +219,9 @@ export async function runPriceChecks() {
     WHERE is_active = 1
       AND (expires_at IS NULL OR expires_at > datetime('now'))
       AND COALESCE(rule_type, 'price') = 'price'
+      ${userId ? 'AND user_id = ?' : ''}
     ORDER BY last_checked ASC NULLS FIRST
-  `).all();
+  `).all(...(userId ? [userId] : []));
 
   if (!watches.length) {
     console.log('Price monitor: no active watches');
@@ -232,6 +254,15 @@ let activeScheduleExpression = process.env.PRICE_CHECK_SCHEDULE || '0 */6 * * *'
 
 export function getPriceCheckSchedule() {
   return activeScheduleExpression;
+}
+
+/** For schedules set in the app: no seconds, and at most every 15 minutes. PRICE_CHECK_SCHEDULE isn't limited. */
+export function assertGentleSchedule(expression) {
+  const fields = typeof expression === 'string' ? expression.trim().split(/\s+/) : [];
+  const minute = fields[0] || '';
+  const every = /^\*\/(\d+)$/.exec(minute);
+  const ok = fields.length === 5 && (every ? Number(every[1]) >= 15 : /^\d+(,\d+){0,3}$/.test(minute));
+  if (!ok) throw Object.assign(new Error('Use a five-part schedule that runs at most every 15 minutes, such as "0 */6 * * *"'), { statusCode: 400 });
 }
 
 export function setPriceCheckSchedule(expression) {

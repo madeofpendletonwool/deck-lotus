@@ -9,7 +9,8 @@
  *
  * Both are needed, so an MCP token on its own opens nothing on the public API, and nobody has to
  * create an API key for the sidecar. The secret comes from MCP_INTERNAL_SECRET, or is generated
- * once into mcp-internal.secret beside the database; the sidecar mounts that folder read-only.
+ * once into the file MCP_SECRET_FILE names (mcp-internal.secret beside the database by default), which
+ * the sidecar mounts read-only.
  *
  * MCP requests never carry admin rights, and a 'read' token can only make GET requests plus the
  * few POSTs below that only look things up.
@@ -52,7 +53,8 @@ export function getInternalSecret() {
     }
     mkdirSync(dirname(file), { recursive: true });
     const fresh = crypto.randomBytes(32).toString('hex');
-    writeFileSync(file, `${fresh}\n`, { mode: 0o640 });
+    // With a folder of its own, the only other reader is the sidecar, which runs as another user
+    writeFileSync(file, `${fresh}\n`, { mode: process.env.MCP_SECRET_FILE ? 0o644 : 0o640 });
     return (cachedSecret = fresh);
   } catch (error) {
     console.error('MCP: could not read or write the internal secret:', error.message);

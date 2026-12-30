@@ -4,6 +4,9 @@ import { isCubeFormat, DEFAULT_CUBE_SETTINGS } from '../../shared/formats.js';
 import { claimFreeCopies } from './ownershipService.js';
 import { addToStack } from '../db/stacks.js';
 import { BOARD_SQL } from '../db/ownership.js';
+import { MAX_DECKS, MAX_LINE_LENGTH, MAX_LIST_LINES } from '../utils/limits.js';
+
+const tooLong = () => Object.assign(new Error(`That list is too long (at most ${MAX_LIST_LINES} lines)`), { statusCode: 400 });
 
 /**
  * Split one CSV line into fields, honoring quotes ("a, b" and doubled "" escapes).
@@ -73,6 +76,7 @@ export function looksLikeCsv(text) {
  */
 export function parseCsvDeckList(text) {
   const [headerLine, ...rows] = csvRecords(text.trim());
+  if (rows.length > MAX_LIST_LINES) throw tooLong();
   const header = parseCsvLine(headerLine).map((h) => h.toLowerCase());
   const col = (...names) => names.map((n) => header.indexOf(n)).find((i) => i >= 0) ?? -1;
   const idx = {
@@ -125,11 +129,13 @@ export function parseDeckList(text) {
   if (looksLikeCsv(text)) return parseCsvDeckList(text);
 
   const lines = text.trim().split('\n').filter(line => line.trim());
+  if (lines.length > MAX_LIST_LINES) throw tooLong();
   const cards = [];
   let currentSection = 'mainboard'; // mainboard, sideboard, maybeboard, commander
 
   for (const line of lines) {
-    const trimmedLine = line.trim();
+    // Runs of spaces and very long lines would make the patterns below slow, and no card needs them
+    const trimmedLine = line.trim().slice(0, MAX_LINE_LENGTH).replace(/\s+/g, ' ');
 
     // Skip empty lines and comments
     if (!trimmedLine || trimmedLine.startsWith('#') || trimmedLine.startsWith('//')) continue;
@@ -221,7 +227,7 @@ function parseCardLine(line) {
 function normalizeCardName(name) {
   // Convert single slash with spaces to double slash (Moxfield -> MTGJSON format)
   // Example: "Kefka, Court Mage / Kefka, Ruler of Ruin" -> "Kefka, Court Mage // Kefka, Ruler of Ruin"
-  return name.replace(/\s\/\s/g, ' // ');
+  return String(name ?? '').slice(0, MAX_LINE_LENGTH).replace(/\s\/\s/g, ' // ');
 }
 
 /**
@@ -230,6 +236,8 @@ function normalizeCardName(name) {
 export function findCard(name, setCode = null, collectorNumber = null) {
   // Normalize the card name for consistent matching
   const normalizedName = normalizeCardName(name);
+  // No double-faced card has these in its name, and as wildcards they'd make every lookup a full scan
+  const wild = /[%_]/.test(normalizedName);
 
   // Try exact match with set and collector number
   if (setCode && collectorNumber) {
@@ -244,7 +252,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
     if (card) return card;
 
     // Fallback: Try matching as front face of DFC with set and collector number
-    const dfcCard = db.get(
+    const dfcCard = !wild && db.get(
       `SELECT c.id, c.name, p.id as printing_id, p.set_code, p.collector_number
        FROM cards c
        JOIN printings p ON c.id = p.card_id
@@ -269,7 +277,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
     if (card) return card;
 
     // Fallback: Try matching as front face of DFC with set only
-    const dfcCard = db.get(
+    const dfcCard = !wild && db.get(
       `SELECT c.id, c.name, p.id as printing_id, p.set_code, p.collector_number
        FROM cards c
        JOIN printings p ON c.id = p.card_id
@@ -291,7 +299,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
      LIMIT 1`,
     [normalizedName]
   );
-  if (card) return card;
+  if (card || wild) return card;
 
   // Final fallback: Try matching as front face of DFC (name only)
   const dfcCard = db.get(
@@ -321,6 +329,9 @@ const VALID_FINISHES = new Set(['nonfoil', 'foil', 'etched']);
 export function importDeck(userId, deckName, format, cardList, { ownershipMode = 'default', exactPrintings = false } = {}) {
   const options = { ...(isCubeFormat(format) ? DEFAULT_CUBE_SETTINGS : {}), ...(exactPrintings ? { exactPrintings: true } : {}) };
   const settings = Object.keys(options).length ? JSON.stringify(options) : null;
+  if (db.get('SELECT COUNT(*) AS n FROM decks WHERE user_id = ?', [userId]).n >= MAX_DECKS) {
+    throw Object.assign(new Error(`You can have at most ${MAX_DECKS} decks`), { statusCode: 400 });
+  }
   return db.transaction(() => {
     const deckId = db.prepare(
       `INSERT INTO decks (user_id, name, format, settings, created_at, updated_at)

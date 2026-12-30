@@ -52,7 +52,9 @@ async function downloadFile(url, dest) {
         response.resume();
         file.close();
         fs.unlinkSync(dest);
-        return downloadFile(response.headers.location, dest).then(resolve).catch(reject);
+        const next = new URL(response.headers.location, url).toString();
+        if (url.startsWith('https:') && !next.startsWith('https:')) return reject(new Error('Refusing a redirect from https to http'));
+        return downloadFile(next, dest).then(resolve).catch(reject);
       }
 
       if (response.statusCode !== 200) {

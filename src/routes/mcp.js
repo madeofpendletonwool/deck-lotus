@@ -5,7 +5,7 @@
  * replace the MCP token. The internal routes need the secret the two containers share.
  */
 import express from 'express';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, sessionOnly } from '../middleware/auth.js';
 import {
   getMcpSettings, saveMcpToken, setMcpScope, setMcpPreview, clearMcpToken, generateMcpToken,
   isInternalSecret, recordHeartbeat,
@@ -21,14 +21,6 @@ const handle = (fn) => (req, res, next) => {
     next(error);
   }
 };
-
-/** Signed-in session only: no API key, no MCP token. */
-function sessionOnly(req, res, next) {
-  if (req.user?.viaMcp || req.user?.apiKeyScope) {
-    return res.status(403).json({ error: 'The MCP token can only be managed from the Deck Lotus app.' });
-  }
-  next();
-}
 
 function internalOnly(req, res, next) {
   if (!isInternalSecret(req.headers['x-mcp-secret'])) return res.status(401).json({ error: 'MCP internal secret required' });

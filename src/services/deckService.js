@@ -7,6 +7,7 @@ import { claimFreeCopies, claimFreeCopiesForDeck, deckReadiness, isExactDeck, re
 import { foilCopies } from '../../shared/finishes.js';
 import { HOLDS_COPIES_SQL } from '../db/ownership.js';
 import { annotateLoans } from './loanService.js';
+import { MAX_DECKS, boardOf, cleanDeckSettings, copiesOf } from '../utils/limits.js';
 import { groupDeckTokens } from '../utils/relatedCards.js';
 
 const BOARD_TYPE_SQL = `COALESCE(board_type, CASE WHEN is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END)`;
@@ -17,7 +18,7 @@ function parseSettings(raw) {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? cleanDeckSettings(parsed) : {};
   } catch {
     return {};
   }
@@ -28,7 +29,7 @@ function serializeSettings(settings) {
   if (settings === undefined) return undefined;
   if (settings === null) return null;
   if (typeof settings !== 'object' || Array.isArray(settings)) throw Object.assign(new Error('settings must be an object'), { statusCode: 400 });
-  const text = JSON.stringify(settings);
+  const text = JSON.stringify(cleanDeckSettings(settings));
   if (text.length > 10000) throw Object.assign(new Error('settings are too large'), { statusCode: 400 });
   return text;
 }
@@ -270,10 +271,17 @@ function withOwnership(card) {
   };
 }
 
+/** Refuse another deck once a user has far more than anyone needs. */
+export function assertDeckRoom(userId) {
+  const { n } = db.get('SELECT COUNT(*) AS n FROM decks WHERE user_id = ?', [userId]);
+  if (n >= MAX_DECKS) throw Object.assign(new Error(`You can have at most ${MAX_DECKS} decks`), { statusCode: 400 });
+}
+
 /**
  * Create a new deck
  */
 export function createDeck(userId, name, format, description, settings = undefined) {
+  assertDeckRoom(userId);
   // A new cube starts with the default draft settings so its tools work straight away
   const initial = settings ?? (isCubeFormat(format) ? { ...DEFAULT_CUBE_SETTINGS } : undefined);
   const result = db.run(
@@ -365,8 +373,10 @@ export function deleteDeck(deckId, userId) {
 export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSideboard = false, isCommander = false, boardType = null) {
   ownedDeck(deckId, userId);
 
+  quantity = copiesOf(quantity);
+
   // Determine board type
-  const finalBoardType = boardType || (isSideboard ? 'sideboard' : 'mainboard');
+  const finalBoardType = boardType ? boardOf(boardType) : (isSideboard ? 'sideboard' : 'mainboard');
 
   // The mainboard and maybeboard share is_sideboard = 0, so they can't hold the same printing.
   // Adding one the other board already has uses another printing of the card instead.
@@ -545,7 +555,10 @@ function mergeIntoBoard(deckId, deckCardId, boardType) {
  */
 export function updateDeckCard(deckId, userId, deckCardId, updates) {
   ownedDeck(deckId, userId);
-  const { quantity, isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes, foilQuantity } = updates;
+  const { isSideboard, isCommander, printingId, boardType, tags, colorCategory, notes, foilQuantity } = updates;
+  // 0 or less takes the card out
+  const quantity = updates.quantity === undefined ? undefined : Number(updates.quantity) <= 0 ? 0 : copiesOf(updates.quantity);
+  if (boardType !== undefined) boardOf(boardType);
   const before = deckCardInfo(deckId, deckCardId);
 
   const fields = [];
@@ -1023,7 +1036,6 @@ export function getDeckByShareToken(shareToken) {
       c.edhrec_rank,
       dc.tags,
       dc.color_category,
-      dc.notes,
       dc.foil_quantity,
       p.finishes,
       -- So the export's price filters work for anyone proxying a shared deck
@@ -1103,9 +1115,9 @@ export function importSharedDeck(shareToken, userId) {
   // Copy all cards to the new deck
   for (const card of sharedDeck.cards) {
     db.run(
-      `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes, foil_quantity)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [newDeck.id, card.printing_id, card.quantity, card.is_sideboard, card.is_commander, card.board_type, card.tags, card.color_category, card.notes, card.foil_quantity]
+      `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, foil_quantity)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [newDeck.id, card.printing_id, card.quantity, card.is_sideboard, card.is_commander, card.board_type, card.tags, card.color_category, card.foil_quantity]
     );
   }
   claimFreeCopiesForDeck(userId, newDeck.id);

@@ -31,6 +31,7 @@
  * topic as it always did.
  */
 import { dispatchEvent, newEvent } from './notificationChannelService.js';
+import db from '../db/connection.js';
 import { sendPriceAlert, isConfigured as globalNtfyConfigured } from './notificationService.js';
 
 const listeners = new Map(); // type ('*' for all) -> Set of handlers
@@ -73,9 +74,12 @@ export function emit(userId, type, data = {}, { fallback = null } = {}) {
   } catch (err) {
     console.error(`Could not dispatch ${type}: ${err.message}`);
   }
-  if (channels === 0 && fallback && globalNtfyConfigured()) {
+  // The topic is the server owner's, and often readable by anyone who knows its name, so other
+  // people's cards and loans don't go there
+  const toTopic = channels === 0 && globalNtfyConfigured() && !!db.get('SELECT is_admin FROM users WHERE id = ?', [userId])?.is_admin;
+  if (toTopic && fallback) {
     Promise.resolve().then(fallback).catch((err) => console.error(`Global ntfy alert failed: ${err.message}`));
-  } else if (channels === 0 && type === 'price.watch_hit' && globalNtfyConfigured()) {
+  } else if (toTopic && type === 'price.watch_hit') {
     sendPriceAlert({
       cardName: data.card_name,
       foundPrice: data.found_price,

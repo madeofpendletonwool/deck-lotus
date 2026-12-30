@@ -376,6 +376,8 @@ export function validateDeck(cards, formatId, options = {}) {
   const mainCount = qty(main);
   const sideCount = qty(side);
   const summary = { mainCount, sideCount, deckSize: rules.deckSize || null };
+  const copies = new Map();
+  for (const c of all) copies.set(c.name, (copies.get(c.name) || 0) + (c.quantity ?? 1));
 
   // ---- Card legality ----
   const illegalCards = [];
@@ -388,7 +390,7 @@ export function validateDeck(cards, formatId, options = {}) {
       name: card.name,
       type_line: card.type_line,
       image_url: card.image_url,
-      quantity: all.filter((c) => c.name === card.name).reduce((s, c) => s + (c.quantity ?? 1), 0),
+      quantity: copies.get(card.name),
       status,
       reason,
     });

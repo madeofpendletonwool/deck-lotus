@@ -11,6 +11,7 @@
  * text instead.
  */
 import { parseDeckList } from './importService.js';
+import { fetchText } from '../utils/boundedFetch.js';
 import { parseDeckUrl, deckApiUrl, archidektToDeck, moxfieldToDeck, boardCounts, looksBlocked } from '../utils/deckSources.js';
 
 const USER_AGENT = 'DeckLotus/1.0';
@@ -30,17 +31,17 @@ const PASTE_HINT = {
   archidekt: 'In Archidekt, open the deck’s Export menu, copy the text list and paste it here.',
 };
 
-async function politeFetch(site, url, accept) {
-  const wait = (lastRequest.get(site) || 0) + MIN_GAP_MS - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastRequest.set(site, Date.now());
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    return await fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: accept }, redirect: 'follow', signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+// One request at a time to each site, at least MIN_GAP_MS apart
+const queues = new Map(); // site -> the last request's promise
+function politeFetch(site, url, accept) {
+  const turn = (queues.get(site) || Promise.resolve()).then(async () => {
+    const wait = (lastRequest.get(site) || 0) + MIN_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastRequest.set(site, Date.now());
+    return fetchText(url, { headers: { 'User-Agent': USER_AGENT, Accept: accept }, timeoutMs: TIMEOUT_MS });
+  });
+  queues.set(site, turn.catch(() => {}));
+  return turn;
 }
 
 const SITE_LABELS = { archidekt: 'Archidekt', moxfield: 'Moxfield', mtggoldfish: 'MTGGoldfish', tappedout: 'TappedOut' };
@@ -56,10 +57,9 @@ async function fetchDeck(source) {
   try {
     res = await politeFetch(source.site, url, json ? 'application/json' : 'text/plain');
   } catch (err) {
-    throw fail(`Couldn't reach ${site} (${err.name === 'AbortError' ? 'timed out' : err.message}). ${PASTE_HINT[source.site] || ''}`, 502, 'unreachable');
+    throw fail(`Couldn't reach ${site} (${err.name === 'TimeoutError' ? 'timed out' : err.message}). ${PASTE_HINT[source.site] || ''}`, 502, 'unreachable');
   }
-  const contentType = res.headers.get('content-type') || '';
-  const body = await res.text();
+  const { contentType, body } = res;
   if (looksBlocked(res.status, contentType, body)) {
     throw fail(`${site} blocked the request (bot protection). ${PASTE_HINT[source.site] || ''}`, 502, 'blocked');
   }
@@ -80,6 +80,7 @@ async function fetchDeck(source) {
     deck = { name: null, format: null, cards: parseDeckList(body) };
   }
   cache.set(url, { at: Date.now(), deck });
+  if (cache.size > 200) cache.delete(cache.keys().next().value);
   return deck;
 }
 

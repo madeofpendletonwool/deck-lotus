@@ -1,5 +1,4 @@
-import { verifyToken } from '../utils/jwt.js';
-import { validateApiKey } from '../services/authService.js';
+import { userForAccessToken, validateApiKey } from '../services/authService.js';
 import { authenticateMcpRequest } from '../services/mcpService.js';
 
 /**
@@ -19,14 +18,10 @@ export function authenticate(req, res, next) {
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
+    const user = userForAccessToken(token);
 
-    if (decoded) {
-      req.user = {
-        id: decoded.userId,
-        username: decoded.username,
-        is_admin: decoded.isAdmin || false,
-      };
+    if (user) {
+      req.user = user;
       return next();
     }
   }
@@ -71,14 +66,10 @@ export function optionalAuthenticate(req, res, next) {
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
+    const user = userForAccessToken(token);
 
-    if (decoded) {
-      req.user = {
-        id: decoded.userId,
-        username: decoded.username,
-        is_admin: decoded.isAdmin || false,
-      };
+    if (user) {
+      req.user = user;
     }
   } else {
     const apiKey = req.headers['x-api-key'];

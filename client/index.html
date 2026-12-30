@@ -1339,6 +1339,21 @@
                         <div id="price-history-admin" class="ph-admin"></div>
                     </section>
 
+                    <section id="password-section" class="settings-section" style="margin-top: 2rem">
+                        <h3>Password</h3>
+                        <p>Changing it signs you out everywhere else. API keys keep working.</p>
+                        <form id="password-form" class="password-form">
+                            <input type="text" name="username" autocomplete="username" hidden>
+                            <label class="form-group"><span>Current password</span>
+                                <input type="password" name="current" autocomplete="current-password" required></label>
+                            <label class="form-group"><span>New password</span>
+                                <input type="password" name="next" autocomplete="new-password" minlength="8" required></label>
+                            <label class="form-group"><span>New password again</span>
+                                <input type="password" name="again" autocomplete="new-password" minlength="8" required></label>
+                            <button type="submit" class="btn btn-primary">Change password</button>
+                        </form>
+                    </section>
+
                     <section class="settings-section" style="margin-top: 2rem">
                         <h3>API Keys</h3>
                         <p>Generate API keys for external integrations. Read-only keys can look but not change anything.</p>
@@ -1592,6 +1607,8 @@
                         </p>
                         <div id="users-list" style="margin-top: 1rem"></div>
                     </section>
+
+                    <p id="app-version" class="app-version"></p>
                 </div>
             </div>
 

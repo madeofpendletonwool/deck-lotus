@@ -110,6 +110,15 @@ class ApiClient {
     return this.request('/auth/me');
   }
 
+  /** Other sessions are signed out; this one carries on with the new tokens. */
+  async changePassword(currentPassword, newPassword) {
+    const tokens = await this.request('/auth/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    this.setToken(tokens.accessToken, tokens.refreshToken);
+  }
+
   async setTheme(theme) {
     return this.request('/auth/me/theme', {
       method: 'PUT',

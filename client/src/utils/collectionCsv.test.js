@@ -7,7 +7,7 @@ const item = {
   printings: [{
     set_code: 'mh2', collector_number: '290', finish: 'foil', quantity: 3,
     stacks: [
-      { quantity: 2, condition: 'NM', language: 'en', location_id: 4, purchase_price: 1.5, acquired_at: '2026-10-01' },
+      { quantity: 2, condition: 'NM', language: 'en', location_id: 4, purchase_price: 1.5, purchase_currency: 'EUR', acquired_at: '2026-10-01' },
       { quantity: 1, condition: 'LP', language: 'ja', location_id: null, purchase_price: null, acquired_at: null },
     ],
   }],
@@ -20,9 +20,9 @@ test('export with features off is one row per printing and finish', () => {
 test('export with features on is one row per stack, with their columns', () => {
   const csv = toCollectionCsv([item], { trackCondition: true, trackLocations: true, trackPurchasePrice: true }, [{ id: 4, label: 'Binder, red' }]);
   assert.equal(csv, [
-    'Count,Name,Set,Collector Number,Finish,Condition,Language,Location,Purchase Price,Acquired',
-    '2,Fire // Ice,MH2,290,foil,NM,en,"Binder, red",1.50,2026-10-01',
-    '1,Fire // Ice,MH2,290,foil,LP,ja,,,',
+    'Count,Name,Set,Collector Number,Finish,Condition,Language,Location,Purchase Price,Purchase Price Currency,Acquired',
+    '2,Fire // Ice,MH2,290,foil,NM,en,"Binder, red",1.50,EUR,2026-10-01',
+    '1,Fire // Ice,MH2,290,foil,LP,ja,,,,',
   ].join('\n'));
 });
 
@@ -30,7 +30,7 @@ test('import reads our export back', () => {
   const csv = toCollectionCsv([item], { trackCondition: true, trackLocations: true, trackPurchasePrice: true }, [{ id: 4, label: 'Binder, red' }]);
   assert.ok(looksLikeCollectionCsv(csv));
   assert.deepEqual(parseCollectionCsv(csv), [
-    { cardName: 'Fire // Ice', quantity: 2, finish: 'foil', setCode: 'mh2', collectorNumber: '290', condition: 'NM', language: 'en', purchasePrice: 1.5, acquiredAt: '2026-10-01', location: 'Binder, red' },
+    { cardName: 'Fire // Ice', quantity: 2, finish: 'foil', setCode: 'mh2', collectorNumber: '290', condition: 'NM', language: 'en', purchasePrice: 1.5, purchaseCurrency: 'EUR', acquiredAt: '2026-10-01', location: 'Binder, red' },
     { cardName: 'Fire // Ice', quantity: 1, finish: 'foil', setCode: 'mh2', collectorNumber: '290', condition: 'LP', language: 'ja' },
   ]);
 });

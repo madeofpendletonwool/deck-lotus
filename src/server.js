@@ -31,6 +31,7 @@ import { cartSplitRouter, newCardsRouter } from './routes/smartShopping.js';
 import sealedRoutes from './routes/sealed.js';
 import exchangeRoutes from './routes/exchange.js';
 import phaseRoutes from './routes/phase.js';
+import { setupExchangeRates } from './services/exchangeRateService.js';
 import { priceSourceFromRequest } from './utils/priceSource.js';
 import { phaseConfig, phaseConfigProblems } from './utils/phaseConfig.js';
 import { setupPhaseCoverage } from './services/phaseCoverageService.js';
@@ -229,6 +230,7 @@ async function start() {
     setupLoanReminders();
     setupSimulations();
     setupPriceHistory();
+    setupExchangeRates();
     setupPhaseCoverage();
 
     app.listen(PORT, '0.0.0.0', () => {

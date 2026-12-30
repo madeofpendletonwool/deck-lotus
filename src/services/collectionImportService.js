@@ -21,6 +21,7 @@
  * on copy-detail stacks through db/stacks.js; a location is matched by name or created. Rows that
  * say nothing get the default stack (near mint, English, no location).
  */
+import { currentPriceSource } from '../utils/priceSource.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -225,7 +226,7 @@ export function getJobRows(userId, jobId, { status = 'all', offset = 0, limit = 
       const printing = r.printingId ? r.candidates?.find((c) => c.id === r.printingId) : null;
       return {
         line: r.line, name: r.name, setCode: r.setCode, setName: r.setName, collectorNumber: r.collectorNumber,
-        quantity: r.quantity, finish: r.finish, condition: r.condition, language: r.language, purchasePrice: r.purchasePrice,
+        quantity: r.quantity, finish: r.finish, condition: r.condition, language: r.language, purchasePrice: r.purchasePrice, currency: r.currency,
         location: r.location, status: r.status, note: r.note || null, printingId: r.printingId,
         cardName: r.cardId ? cardName(r.cardId) : null,
         printing: printing || (r.printingId ? printingLabel(r.printingId) : null),
@@ -334,6 +335,7 @@ export function commitImport(userId, jobId, options = {}) {
         addToStack(db, {
           userId, printingId: g.printingId, finish: g.finish, quantity: g.quantity,
           condition: g.condition, language: g.language, locationId: locationId(g.location), purchasePrice: g.purchasePrice,
+          purchaseCurrency: g.purchaseCurrency || currentPriceSource().currency,
         });
         markOwned.run(userId, g.cardId);
         cards.add(g.cardId);

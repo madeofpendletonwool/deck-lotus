@@ -4,7 +4,7 @@
  */
 import { colorsOf, isLand } from './cube.js';
 import { compileQuery } from './cardQuery.js';
-import { copyValue } from '../../../shared/copies.js';
+import { copyValue, costOf } from '../../../shared/copies.js';
 
 const RARITY_RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3, special: 4, bonus: 4 };
 
@@ -29,8 +29,8 @@ export function toItems(index) {
       quantity,
       price,
       image_url,
-      stacks: Array.isArray(stacks) ? stacks.map(([id, q, condition, language, location_id, purchase_price, acquired_at, notes]) => ({
-        id, quantity: q, condition, language, location_id, purchase_price, acquired_at, notes,
+      stacks: Array.isArray(stacks) ? stacks.map(([id, q, condition, language, location_id, purchase_price, acquired_at, notes, purchase_currency, cost_each]) => ({
+        id, quantity: q, condition, language, location_id, purchase_price, acquired_at, notes, purchase_currency, cost_each,
       })) : null,
     }));
     let qty = 0;
@@ -98,8 +98,9 @@ function stackDetails(printings, settings) {
   let costValue = 0;
   let costCopies = 0;
   for (const st of stacks) {
-    if (st.purchase_price == null) continue;
-    cost += st.quantity * st.purchase_price;
+    const each = costOf(st);
+    if (each == null) continue;
+    cost += st.quantity * each;
     costValue += st.quantity * (st.value_each || 0);
     costCopies += st.quantity;
   }
@@ -108,8 +109,9 @@ function stackDetails(printings, settings) {
     conditions: [...new Set(stacks.map((st) => st.condition))],
     languages: [...new Set(stacks.map((st) => st.language))],
     location_ids: [...new Set(stacks.map((st) => st.location_id ?? null))],
-    cost: Math.round(cost * 100) / 100,
-    cost_value: Math.round(costValue * 100) / 100,
+    cost,
+    cost_value: costValue,
+    cost_converted: stacks.some((st) => st.purchase_price != null && st.cost_each !== undefined && st.cost_each !== st.purchase_price),
     cost_copies: costCopies,
     value_estimated: !!settings.trackCondition && stacks.some((st) => st.condition !== 'NM'),
   };

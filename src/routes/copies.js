@@ -9,6 +9,7 @@ import {
   getCopySettings, setCopySettings, locationsWithStats, createLocation, updateLocation, deleteLocation, reorderLocations,
   getCardStacks, updateStack, mergeStacks, moveToLocation, getPullList, getPutAwayList, getCostReport, getBulkWorthSorting,
 } from '../services/copiesService.js';
+import { getLegacyAmounts, setLegacyCurrency } from '../services/exchangeRateService.js';
 
 const router = express.Router();
 
@@ -22,6 +23,10 @@ const handle = (fn) => (req, res, next) => {
 
 router.get('/settings', authenticate, handle((req, userId) => getCopySettings(userId)));
 router.put('/settings', authenticate, handle((req, userId) => setCopySettings(userId, req.body || {})));
+
+// Amounts from before their currency was recorded, and what the user says they are
+router.get('/legacy-currency', authenticate, handle((req, userId) => getLegacyAmounts(userId)));
+router.put('/legacy-currency', authenticate, handle((req, userId) => setLegacyCurrency(userId, req.body?.currency)));
 
 router.get('/locations', authenticate, handle((req, userId) => locationsWithStats(userId)));
 router.post('/locations', authenticate, handle((req, userId) => createLocation(userId, req.body || {})));

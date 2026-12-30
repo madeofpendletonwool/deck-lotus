@@ -144,6 +144,8 @@ export const ROUTES = [
   // ── Copies and storage ──
   ['GET /api/copies/settings', R, 'Which copy features are on (condition, purchase price, locations).'],
   ['PUT /api/copies/settings', F, 'Turn copy features on or off.'],
+  ['GET /api/copies/legacy-currency', R, 'Purchase and sale amounts with no currency recorded, and which one the user says they are in.'],
+  ['PUT /api/copies/legacy-currency', F, 'Say which currency those amounts are in. { currency: USD | EUR }'],
   ['GET /api/copies/locations', R, 'Storage locations (boxes, binders) with card counts.'],
   ['POST /api/copies/locations', F, 'Create a location. { name, kind }'],
   ['PUT /api/copies/locations/order', F, 'Reorder locations. { ids }'],

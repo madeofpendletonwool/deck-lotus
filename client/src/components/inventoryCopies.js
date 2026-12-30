@@ -4,7 +4,8 @@
  * copy fields on the add forms, and the collection CSV export. Nothing here renders unless the
  * index came back with copySettings, which only happens when a copy feature is on.
  */
-import { currencySymbol } from '../utils/priceSource.js';
+import { CURRENCY_SYMBOLS, formatMoneyIn } from '../../../shared/currency.js';
+import { currencySymbol, currentSource } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
@@ -27,7 +28,7 @@ export function costTilesHtml(items, settings, tile) {
   const t = costTotals(items);
   if (!t.copies) return tile('Cost basis', '—', 'no purchase prices yet');
   const sign = t.gain >= 0 ? '+' : '−';
-  return `${tile('Cost basis', money(t.cost), `${t.copies.toLocaleString()} priced ${t.copies === 1 ? 'copy' : 'copies'}`)}
+  return `${tile('Cost basis', money(t.cost), `${t.copies.toLocaleString()} priced ${t.copies === 1 ? 'copy' : 'copies'}${items.some((i) => i.cost_converted) ? ', converted' : ''}`)}
     <div class="inv-stat ${t.gain >= 0 ? 'is-gain' : 'is-loss'}"><span class="inv-stat-label">Unrealized</span>
       <span class="inv-stat-value">${sign}${money(Math.abs(t.gain))}</span>
       <span class="inv-stat-sub">${t.gainPct != null ? `${sign}${Math.abs(t.gainPct)}% on ${money(t.value)} now` : ''}</span></div>`;
@@ -70,7 +71,7 @@ export function stackBadgesHtml(item, settings, locations) {
     if (named.length) parts.push(`<span class="copy-badge copy-loc" title="${esc(named.join(', '))}"><i class="ph ph-map-pin"></i>${esc(named[0])}${named.length > 1 ? ` +${named.length - 1}` : ''}</span>`);
   }
   if (settings.trackPurchasePrice && item.cost_copies) {
-    parts.push(`<span class="copy-badge copy-cost" title="Paid for ${item.cost_copies} priced ${item.cost_copies === 1 ? 'copy' : 'copies'}">paid ${money(item.cost)}</span>`);
+    parts.push(`<span class="copy-badge copy-cost" title="Paid for ${item.cost_copies} priced ${item.cost_copies === 1 ? 'copy' : 'copies'}${item.cost_converted ? ", converted at today's exchange rate" : ''}">paid ${item.cost_converted ? '≈ ' : ''}${money(item.cost)}</span>`);
   }
   return parts.length ? `<span class="copy-badges">${parts.join('')}</span>` : '';
 }
@@ -86,7 +87,7 @@ export function stackRowsHtml(item, settings, locations, colspan) {
         <td class="num">${st.quantity}</td>
         ${settings.trackCondition ? `<td><span class="copy-badge copy-cond" data-cond="${st.condition}">${st.condition}</span></td><td>${esc(st.language.toUpperCase())}</td>` : ''}
         ${settings.trackLocations ? `<td>${esc(locLabel(locations, st.location_id) || '—')}</td>` : ''}
-        ${settings.trackPurchasePrice ? `<td class="num">${st.purchase_price != null ? money(st.purchase_price) : '—'}</td>` : ''}
+        ${settings.trackPurchasePrice ? `<td class="num">${st.purchase_price != null ? formatMoneyIn(st.purchase_currency, st.purchase_price) : '—'}</td>` : ''}
         <td class="num">${st.value_each != null ? money(st.value_each) : '—'}${settings.trackCondition && st.condition !== 'NM' ? '<span class="muted" title="Estimated from the near mint price"> est.</span>' : ''}</td>
       </tr>`).join('')}</tbody>
     </table>
@@ -98,6 +99,8 @@ export function stackRowsHtml(item, settings, locations, colspan) {
 // Copy fields on the add forms
 // ---------------------------------------------------------------------------
 
+/** Dollars, euros, and whatever an import brought. */
+const currencyOptions = (value) => options([...new Set(['USD', 'EUR', value])].map((c) => [c, CURRENCY_SYMBOLS[c] || c]), value);
 const options = (list, value) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('');
 const locationOptions = (locations, value, none = 'Not put away') => options([['', none], ...locations.map((l) => [l.id, l.label])], value);
 
@@ -179,7 +182,7 @@ export async function openStacksEditor(cardId, name, onChange = () => {}) {
           ${s.trackCondition ? `<label><span>Condition</span><select data-field="condition">${options(CONDITIONS.map((c) => [c, `${c} · ${CONDITION_LABELS[c]}`]), st.condition)}</select></label>
             <label><span>Language</span><select data-field="language">${options(LANGUAGES, st.language)}</select></label>` : ''}
           ${s.trackLocations ? `<label><span>Location</span><select data-field="locationId">${locationOptions(locations, st.location_id)}</select></label>` : ''}
-          ${s.trackPurchasePrice ? `<label><span>Paid each</span><input type="text" inputmode="decimal" data-field="purchasePrice" value="${st.purchase_price != null ? st.purchase_price : ''}" placeholder="${currencySymbol()}0.00"></label>
+          ${s.trackPurchasePrice ? `<label><span>Paid each</span><span class="paid-input"><input type="text" inputmode="decimal" data-field="purchasePrice" value="${st.purchase_price != null ? st.purchase_price : ''}" placeholder="0.00"><select data-field="purchaseCurrency" aria-label="Currency">${currencyOptions(st.purchase_currency || currentSource().currency)}</select></span></label>
             <label><span>Acquired</span><input type="date" data-field="acquiredAt" value="${esc(st.acquired_at || '')}"></label>` : ''}
           <label class="stack-notes"><span>Notes</span><input type="text" data-field="notes" value="${esc(st.notes || '')}" maxlength="500"></label>
         </div>
@@ -206,7 +209,7 @@ export async function openStacksEditor(cardId, name, onChange = () => {}) {
           await req(`/copies/stacks/${st.id}`, 'PATCH', { quantity: qty });
         } else {
           const change = {};
-          for (const f of ['condition', 'language', 'locationId', 'purchasePrice', 'acquiredAt', 'notes']) {
+          for (const f of ['condition', 'language', 'locationId', 'purchasePrice', 'purchaseCurrency', 'acquiredAt', 'notes']) {
             const input = get(f);
             if (input) change[f] = input.value === '' ? null : input.value;
           }

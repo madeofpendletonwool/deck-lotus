@@ -7,11 +7,14 @@
  */
 import db from '../db/connection.js';
 import { BOARD_SQL, holdingRows, releaseExcess } from '../db/ownership.js';
-import { moveFromStack } from '../db/stacks.js';
+import { joinedPrice, moveFromStack } from '../db/stacks.js';
+import { currentPriceSource } from '../utils/priceSource.js';
+import { getLegacyAmounts, legacyCurrency, latestRates, toCurrentCurrency } from './exchangeRateService.js';
+import { parseCurrency } from '../../shared/currency.js';
 import { ownedPriceSql } from './pricingService.js';
 import {
   CONDITIONS, LANGUAGES, normalizeCopySettings, isLocationKind, parseCondition, parseLanguage, parseMoney, parseDate,
-  copyValue, assignStacks, suggestHome, groupByLocation, costSummary, positions, spendingBy, monthOf, mergedPrice,
+  copyValue, assignStacks, suggestHome, groupByLocation, costSummary, positions, spendingBy, monthOf, costOf,
 } from '../../shared/copies.js';
 
 const badRequest = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -189,7 +192,7 @@ export function deleteLocation(userId, id, moveTo = null) {
 /** Every stack the user owns with its card, printing, price and condition-aware value. */
 function allStacks(userId, settings, { cardIds = null } = {}) {
   const base = `SELECT op.id, op.printing_id, op.finish, op.quantity, op.condition, op.language, op.location_id,
-            op.purchase_price, op.acquired_at, op.notes, op.created_at,
+            op.purchase_price, op.purchase_currency, op.acquired_at, op.notes, op.created_at,
             p.card_id, p.set_code, p.collector_number, p.image_url, c.name, s.name AS set_name,
             ${ownedPriceSql()} AS price
      FROM owned_printings op
@@ -200,7 +203,12 @@ function allStacks(userId, settings, { cardIds = null } = {}) {
   const rows = cardIds
     ? inChunks(cardIds, (ph, ids) => db.all(`${base} AND p.card_id IN (${ph})`, [userId, ...ids]))
     : db.all(base, [userId]);
-  return rows.map((r) => ({ ...r, value_each: copyValue(r.price, r.condition, settings) }));
+  const legacy = legacyCurrency(userId);
+  const toCurrent = toCurrentCurrency();
+  return rows.map((r) => {
+    const currency = r.purchase_price == null ? null : r.purchase_currency || legacy;
+    return { ...r, purchase_currency: currency, cost_each: toCurrent(r.purchase_price, currency), value_each: copyValue(r.price, r.condition, settings) };
+  });
 }
 
 /** Locations with what's in them: { locations: [... cards, copies, value, cost], unsorted }. */
@@ -215,7 +223,7 @@ export function locationsWithStats(userId) {
     const st = stats.get(key);
     st.copies += s.quantity;
     st.value += s.quantity * (s.value_each || 0);
-    if (s.purchase_price != null) st.cost += s.quantity * s.purchase_price;
+    if (costOf(s) != null) st.cost += s.quantity * costOf(s);
     st.cards.add(s.card_id);
   }
   const ids = new Set(locations.map((l) => l.id));
@@ -249,7 +257,8 @@ export function locationsWithStats(userId) {
 /**
  * Copy details from a request or an import row. Unknown values are ignored rather than refused, so
  * an import with one odd condition still adds the card (on the default stack). Returns only the
- * fields that were given: { condition, language, locationId, purchasePrice, acquiredAt, notes }.
+ * fields that were given: { condition, language, locationId, purchasePrice, purchaseCurrency,
+ * acquiredAt, notes }. A price without a currency is in the price source's.
  */
 export function copyDetailsFrom(item = {}, locationIds = null) {
   const out = {};
@@ -260,7 +269,10 @@ export function copyDetailsFrom(item = {}, locationIds = null) {
   const loc = item.locationId ?? item.location_id;
   if (loc != null && loc !== '' && (!locationIds || locationIds.has(Number(loc)))) out.locationId = Number(loc);
   const price = parseMoney(item.purchasePrice ?? item.purchase_price);
-  if (price != null) out.purchasePrice = price;
+  if (price != null) {
+    out.purchasePrice = price;
+    out.purchaseCurrency = parseCurrency(item.purchaseCurrency ?? item.purchase_currency) || currentPriceSource().currency;
+  }
   const acquired = parseDate(item.acquiredAt ?? item.acquired_at);
   if (acquired) out.acquiredAt = acquired;
   if (item.notes) out.notes = String(item.notes).slice(0, 500);
@@ -283,8 +295,8 @@ function ownStack(userId, id) {
   return s;
 }
 
-/** Validated stack changes from a request: { condition, language, locationId, purchasePrice, acquiredAt, notes }. */
-function stackChanges(userId, body) {
+/** Validated stack changes from a request: { condition, language, locationId, purchasePrice, purchaseCurrency, acquiredAt, notes }. */
+function stackChanges(userId, body, stack) {
   const out = {};
   if (body.condition !== undefined) {
     if (!CONDITIONS.includes(body.condition)) throw badRequest(`condition must be one of ${CONDITIONS.join(', ')}`);
@@ -306,7 +318,14 @@ function stackChanges(userId, body) {
       const p = parseMoney(price);
       if (p == null) throw badRequest('purchasePrice must be a price, like 1.50');
       out.purchasePrice = p;
+      // A client that doesn't know about currencies sends the old price back unchanged
+      if (p !== stack.purchase_price) out.purchaseCurrency = currentPriceSource().currency;
     }
+  }
+  const currency = body.purchaseCurrency !== undefined ? body.purchaseCurrency : body.purchase_currency;
+  if (currency !== undefined && currency !== null) {
+    out.purchaseCurrency = parseCurrency(currency);
+    if (!out.purchaseCurrency) throw badRequest('purchaseCurrency must be a currency code, like EUR');
   }
   const acquired = body.acquiredAt !== undefined ? body.acquiredAt : body.acquired_at;
   if (acquired !== undefined) {
@@ -341,7 +360,7 @@ export function updateStack(userId, stackId, body = {}) {
     }
     const count = body.count == null ? stack.quantity : Number(body.count);
     if (!Number.isInteger(count) || count < 1 || count > stack.quantity) throw badRequest(`count must be between 1 and ${stack.quantity}`);
-    const id = moveFromStack(db, stack, stackChanges(userId, body), count);
+    const id = moveFromStack(db, stack, stackChanges(userId, body, stack), count);
     return { id };
   });
 }
@@ -569,13 +588,14 @@ export function getCostReport(userId) {
   const settings = getCopySettings(userId);
   const stacks = allStacks(userId, settings);
   const summary = costSummary(stacks);
+  const foreign = (test) => stacks.reduce((n, s) => n + (s.purchase_price != null && s.purchase_currency !== currentPriceSource().currency && test(s) ? s.quantity : 0), 0);
   const totalValue = Math.round(stacks.reduce((n, s) => n + s.quantity * (s.value_each || 0), 0) * 100) / 100;
   const { best, worst } = positions(stacks, 8);
   const slim = (p) => ({ stack_id: p.id, card_id: p.card_id, name: p.name, set_code: p.set_code, finish: p.finish, condition: p.condition,
-    quantity: p.quantity, purchase_price: p.purchase_price, value_each: p.value_each, cost: p.cost, value: p.value, gain: p.gain, gainPct: p.gainPct });
+    quantity: p.quantity, purchase_price: p.purchase_price, purchase_currency: p.purchase_currency, cost_each: p.cost_each, value_each: p.value_each, cost: p.cost, value: p.value, gain: p.gain, gainPct: p.gainPct });
 
   // By deck: which stacks each deck's copies come from
-  const priced = stacks.filter((s) => s.purchase_price != null);
+  const priced = stacks.filter((s) => costOf(s) != null);
   const pricedCards = [...new Set(priced.map((s) => s.card_id))];
   const byDeck = new Map();
   if (pricedCards.length) {
@@ -583,9 +603,9 @@ export function getCostReport(userId) {
     for (const row of a.rows) {
       for (const piece of a.pieces.get(row.id) || []) {
         const stack = a.stacks.get(piece.stack_id);
-        if (stack.purchase_price == null) continue;
+        if (costOf(stack) == null) continue;
         const d = byDeck.get(row.deck_id) || { deck_id: row.deck_id, key: row.deck_name, spent: 0, copies: 0 };
-        d.spent += piece.quantity * stack.purchase_price;
+        d.spent += piece.quantity * costOf(stack);
         d.copies += piece.quantity;
         byDeck.set(row.deck_id, d);
       }
@@ -594,6 +614,10 @@ export function getCostReport(userId) {
   const setNames = new Map(stacks.map((s) => [s.set_code, s.set_name]));
   return {
     settings,
+    currency: currentPriceSource().currency,
+    // Copies bought in another currency: counted at this day's rate, or left out if there is none
+    exchange: { day: latestRates().day, converted: foreign((s) => s.cost_each != null), missing: foreign((s) => s.cost_each == null) },
+    legacy: getLegacyAmounts(userId),
     summary: { ...summary, totalValue },
     best: best.map(slim),
     worst: worst.map(slim),
@@ -635,7 +659,7 @@ export function copiesForBackup(userIds) {
        FROM storage_locations WHERE user_id IN (${list}) ORDER BY id`, userIds
     ),
     copy_settings: db.all(
-      `SELECT id AS user_id, track_condition, track_purchase_price, track_locations, copy_settings
+      `SELECT id AS user_id, track_condition, track_purchase_price, track_locations, copy_settings, legacy_currency
        FROM users WHERE id IN (${list})`, userIds
     ),
   };
@@ -654,6 +678,8 @@ export function restoreLocations(data, restoredUserIds, targetUser, errors = [])
     let extra = {};
     try { extra = s.copy_settings ? JSON.parse(s.copy_settings) : {}; } catch { extra = {}; }
     setCopySettings(targetUser(s.user_id), { ...extra, trackCondition: s.track_condition === 1, trackPurchasePrice: s.track_purchase_price === 1, trackLocations: s.track_locations === 1 });
+    const legacy = parseCurrency(s.legacy_currency);
+    if (legacy) db.run('UPDATE users SET legacy_currency = ? WHERE id = ?', [legacy, targetUser(s.user_id)]);
   }
   const rows = (data?.storage_locations || []).filter((l) => restoredUserIds.includes(l.user_id));
   const find = db.prepare(`SELECT id FROM storage_locations WHERE user_id = ? AND name = ? AND IFNULL(parent_id, 0) = IFNULL(?, 0)`);
@@ -707,6 +733,7 @@ export function restoreStack(userId, printingId, owned, locationIdMap, seen = ne
   const locationId = owned.location_id != null ? locationIdMap.get(owned.location_id) ?? null : null;
   const finish = ['nonfoil', 'foil', 'etched'].includes(owned.finish) ? owned.finish : 'nonfoil';
   const price = owned.purchase_price != null ? parseMoney(owned.purchase_price) : null;
+  const currency = price == null ? null : parseCurrency(owned.purchase_currency);
   const acquired = parseDate(owned.acquired_at);
   const notes = owned.notes ? String(owned.notes).slice(0, 500) : null;
   const existing = db.get(
@@ -714,23 +741,25 @@ export function restoreStack(userId, printingId, owned, locationIdMap, seen = ne
     [userId, printingId, finish, condition, language, locationId]
   );
   if (existing && seen.has(existing.id)) {
-    const cur = db.get(`SELECT quantity, purchase_price FROM owned_printings WHERE id = ?`, [existing.id]);
+    const cur = db.get(`SELECT quantity, purchase_price, purchase_currency, notes FROM owned_printings WHERE id = ?`, [existing.id]);
+    const paid = joinedPrice(db, userId, cur, owned.quantity, price, currency);
     db.run(
-      `UPDATE owned_printings SET quantity = quantity + ?, purchase_price = ?, acquired_at = COALESCE(acquired_at, ?), notes = COALESCE(notes, ?) WHERE id = ?`,
-      [owned.quantity, mergedPrice(cur.quantity, cur.purchase_price, owned.quantity, price), acquired, notes, existing.id]
+      `UPDATE owned_printings SET quantity = quantity + ?, purchase_price = ?, purchase_currency = ?, acquired_at = COALESCE(acquired_at, ?), notes = ? WHERE id = ?`,
+      [owned.quantity, paid.price, paid.currency, acquired, [cur.notes || notes, paid.note].filter(Boolean).join('; ') || null, existing.id]
     );
   } else if (existing) {
     db.run(
-      `UPDATE owned_printings SET quantity = ?, purchase_price = COALESCE(?, purchase_price), acquired_at = COALESCE(?, acquired_at),
+      `UPDATE owned_printings SET quantity = ?, purchase_currency = CASE WHEN ? IS NULL THEN purchase_currency ELSE ? END,
+         purchase_price = COALESCE(?, purchase_price), acquired_at = COALESCE(?, acquired_at),
          notes = COALESCE(?, notes), updated_at = COALESCE(?, CURRENT_TIMESTAMP) WHERE id = ?`,
-      [owned.quantity, price, acquired, notes, owned.updated_at ?? null, existing.id]
+      [owned.quantity, price, currency, price, acquired, notes, owned.updated_at ?? null, existing.id]
     );
     seen.add(existing.id);
   } else {
     seen.add(Number(db.run(
-      `INSERT INTO owned_printings (user_id, printing_id, quantity, finish, condition, language, location_id, purchase_price, acquired_at, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`,
-      [userId, printingId, owned.quantity, finish, condition, language, locationId, price, acquired, notes, owned.created_at ?? null, owned.updated_at ?? null]
+      `INSERT INTO owned_printings (user_id, printing_id, quantity, finish, condition, language, location_id, purchase_price, purchase_currency, acquired_at, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`,
+      [userId, printingId, owned.quantity, finish, condition, language, locationId, price, currency, acquired, notes, owned.created_at ?? null, owned.updated_at ?? null]
     ).lastInsertRowid));
   }
 }

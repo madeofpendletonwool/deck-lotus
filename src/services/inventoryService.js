@@ -1,4 +1,5 @@
 import db from '../db/connection.js';
+import { legacyCurrency, toCurrentCurrency } from './exchangeRateService.js';
 import { ownedPriceSql, ownedPriceEstimatedSql, defaultPrintingOrderSql } from './pricingService.js';
 import { parseFinish } from './cardService.js';
 import { addScannedPrintingToDeck, DECK_BOARDS } from './deckService.js';
@@ -284,22 +285,26 @@ export function getInventoryIndex(userId, { cardIds = null } = {}) {
 
 /**
  * Stacks per printing and finish, for the index when copy details are on:
- * Map "printing:finish" → [[stack_id, quantity, condition, language, location_id, purchase_price, acquired_at, notes]].
+ * Map "printing:finish" → [[stack_id, quantity, condition, language, location_id, purchase_price, acquired_at, notes,
+ * purchase_currency, cost_each]]. cost_each is the purchase price in the price source's currency.
  */
 function stacksForIndex(userId, cardIds) {
   const rows = db.all(`
     SELECT op.id, op.printing_id, op.finish, op.quantity, op.condition, op.language, op.location_id,
-           op.purchase_price, op.acquired_at, op.notes
+           op.purchase_price, op.purchase_currency, op.acquired_at, op.notes
     FROM owned_printings op
     ${cardIds ? 'JOIN printings p ON op.printing_id = p.id' : ''}
     WHERE op.user_id = ? AND op.quantity > 0${cardIds ? ` AND p.card_id IN (${cardIds.map(() => '?').join(',')})` : ''}
     ORDER BY op.quantity DESC, op.id
   `, [userId, ...(cardIds || [])]);
   const out = new Map();
+  const legacy = legacyCurrency(userId);
+  const toCurrent = toCurrentCurrency();
   for (const r of rows) {
     const key = `${r.printing_id}:${r.finish}`;
     if (!out.has(key)) out.set(key, []);
-    out.get(key).push([r.id, r.quantity, r.condition, r.language, r.location_id, r.purchase_price, r.acquired_at, r.notes]);
+    const currency = r.purchase_price == null ? null : r.purchase_currency || legacy;
+    out.get(key).push([r.id, r.quantity, r.condition, r.language, r.location_id, r.purchase_price, r.acquired_at, r.notes, currency, toCurrent(r.purchase_price, currency)]);
   }
   return out;
 }

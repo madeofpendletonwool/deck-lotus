@@ -296,7 +296,13 @@ export function groupByLocation(lines) {
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * Cost against today's value, for stacks [{ quantity, purchase_price, value_each }]. Only copies
+ * What each copy of a stack cost, in the currency its value is in. The server works that out as
+ * cost_each (null when there's no exchange rate); without it, the purchase price is taken as is.
+ */
+export const costOf = (s) => (s.cost_each === undefined ? s.purchase_price : s.cost_each) ?? null;
+
+/**
+ * Cost against today's value, for stacks [{ quantity, purchase_price, cost_each?, value_each }]. Only copies
  * with a purchase price count toward cost, value and gain, so a half-logged collection still
  * gives honest numbers for the half you logged.
  */
@@ -307,12 +313,12 @@ export function costSummary(stacks) {
   let unpriced = 0;
   for (const s of stacks) {
     const q = Number(s.quantity) || 0;
-    if (s.purchase_price == null) {
+    if (costOf(s) == null) {
       unpriced += q;
       continue;
     }
     priced += q;
-    cost += q * Number(s.purchase_price);
+    cost += q * Number(costOf(s));
     value += q * (Number(s.value_each) || 0);
   }
   const gain = value - cost;
@@ -329,9 +335,9 @@ export function costSummary(stacks) {
 /** The positions that gained and lost the most: { best, worst }, each up to `n` stacks. */
 export function positions(stacks, n = 5) {
   const withGain = stacks
-    .filter((s) => s.purchase_price != null && s.value_each != null && Number(s.quantity) > 0)
+    .filter((s) => costOf(s) != null && s.value_each != null && Number(s.quantity) > 0)
     .map((s) => {
-      const cost = Number(s.quantity) * Number(s.purchase_price);
+      const cost = Number(s.quantity) * Number(costOf(s));
       const value = Number(s.quantity) * Number(s.value_each);
       return { ...s, cost: round2(cost), value: round2(value), gain: round2(value - cost), gainPct: cost > 0 ? Math.round(((value - cost) / cost) * 1000) / 10 : null };
     });
@@ -347,11 +353,11 @@ export function positions(stacks, n = 5) {
 export function spendingBy(stacks, keyOf) {
   const groups = new Map();
   for (const s of stacks) {
-    if (s.purchase_price == null) continue;
+    if (costOf(s) == null) continue;
     const key = keyOf(s);
     if (key == null) continue;
     const g = groups.get(key) || { key, spent: 0, copies: 0 };
-    g.spent += Number(s.quantity) * Number(s.purchase_price);
+    g.spent += Number(s.quantity) * Number(costOf(s));
     g.copies += Number(s.quantity);
     groups.set(key, g);
   }

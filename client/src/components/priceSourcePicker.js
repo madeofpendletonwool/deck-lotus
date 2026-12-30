@@ -1,7 +1,58 @@
 import api from '../services/api.js';
-import { PRICE_SOURCES } from '../../../shared/priceSources.js';
+import { PRICE_SOURCES, priceSource } from '../../../shared/priceSources.js';
 import { currentSource, usePriceSource } from '../utils/priceSource.js';
+import { formDialog } from './lendDialog.js';
 import { showToast } from '../utils/ui.js';
+
+const legacyAmounts = () => api.request('/copies/legacy-currency');
+const saveLegacyCurrency = (currency) => api.request('/copies/legacy-currency', { method: 'PUT', body: JSON.stringify({ currency }) });
+const describe = ({ copies, sales }) => [
+  copies ? `what you paid for ${copies.toLocaleString()} ${copies === 1 ? 'copy' : 'copies'}` : '',
+  sales ? `what you sold ${sales.toLocaleString()} ${sales === 1 ? 'copy' : 'copies'} for` : '',
+].filter(Boolean).join(' and ');
+
+/**
+ * Amounts recorded before the app kept their currency could be either. Ask once, before the first
+ * switch to a source in euros. Returns false when the user backs out, which also stops the switch.
+ */
+async function askLegacyCurrency(sourceId) {
+  if (priceSource(sourceId).currency !== 'EUR') return true;
+  const amounts = await legacyAmounts();
+  if (amounts.legacyCurrency || !(amounts.copies || amounts.sales)) return true;
+  const answer = await formDialog({
+    title: 'Which currency are your earlier prices in?',
+    submitText: 'Save and switch',
+    body: `<p>Deck Lotus has ${describe(amounts)}, but not in which currency. No amount is changed, and you can correct this later in Settings.</p>
+      <label><input type="radio" name="currency" value="USD"> Dollars ($)</label>
+      <label><input type="radio" name="currency" value="EUR"> Euros (€)</label>`,
+    onOpen(form) {
+      form._onSubmit = async ({ currency }) => {
+        if (!currency) throw new Error('Pick one of the two');
+        return saveLegacyCurrency(currency);
+      };
+    },
+  });
+  return !!answer;
+}
+
+/** The choice from askLegacyCurrency, to look up or correct. Hidden without such amounts. */
+async function renderLegacyCurrency(el) {
+  const amounts = await legacyAmounts().catch(() => null);
+  el.hidden = !amounts || !(amounts.copies || amounts.sales);
+  if (el.hidden) return;
+  const current = amounts.legacyCurrency || 'USD';
+  el.innerHTML = `<label>Earlier amounts without a currency (${describe(amounts)}) are in
+    <select>${[['USD', 'dollars ($)'], ['EUR', 'euros (€)']].map(([c, l]) => `<option value="${c}" ${c === current ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  el.querySelector('select').addEventListener('change', async (e) => {
+    try {
+      await saveLegacyCurrency(e.target.value);
+      showToast('Saved', 'success');
+    } catch (error) {
+      showToast(error.message, 'error');
+      renderLegacyCurrency(el);
+    }
+  });
+}
 
 /** The price source choices in Settings. */
 export function setupPriceSourcePicker() {
@@ -16,6 +67,11 @@ export function setupPriceSourcePicker() {
       </span>
     </label>`).join('');
 
+  const legacy = document.createElement('p');
+  legacy.className = 'muted';
+  legacy.hidden = true;
+  picker.after(legacy);
+
   const markSelected = () => {
     picker.querySelector(`input[value="${currentSource().id}"]`).checked = true;
   };
@@ -23,6 +79,11 @@ export function setupPriceSourcePicker() {
     const inputs = [...picker.querySelectorAll('input')];
     inputs.forEach((i) => { i.disabled = true; });
     try {
+      if (!(await askLegacyCurrency(e.target.value))) {
+        inputs.forEach((i) => { i.disabled = false; });
+        markSelected();
+        return;
+      }
       await api.setPriceSource(e.target.value);
       usePriceSource(e.target.value);
       window.location.reload(); // Pages keep the prices they loaded
@@ -32,6 +93,9 @@ export function setupPriceSourcePicker() {
       showToast('Could not save your price source: ' + error.message, 'error');
     }
   });
-  window.addEventListener('page:settings', markSelected);
+  window.addEventListener('page:settings', () => {
+    markSelected();
+    renderLegacyCurrency(legacy);
+  });
   markSelected();
 }

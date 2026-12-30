@@ -96,9 +96,9 @@ test('names are normalized', () => {
 });
 
 test('import rows map onto copy-detail stacks, defaulting to near mint English', () => {
-  assert.deepEqual(stackDetailsOf({}), { condition: 'NM', language: 'en', purchasePrice: null, location: null });
-  assert.deepEqual(stackDetailsOf({ condition: 'lp', language: 'ja', purchasePrice: 1.234, location: ' Binder 2 ' }),
-    { condition: 'LP', language: 'ja', purchasePrice: 1.23, location: 'Binder 2' });
+  assert.deepEqual(stackDetailsOf({}), { condition: 'NM', language: 'en', purchaseCurrency: null, purchasePrice: null, location: null });
+  assert.deepEqual(stackDetailsOf({ condition: 'lp', language: 'ja', purchasePrice: 1.234, currency: 'EUR', location: ' Binder 2 ' }),
+    { condition: 'LP', language: 'ja', purchaseCurrency: 'EUR', purchasePrice: 1.23, location: 'Binder 2' });
   assert.equal(stackDetailsOf({ condition: 'dm' }).condition, 'DMG');
   assert.equal(stackDetailsOf({ language: 'klingon' }).language, 'en');
 });

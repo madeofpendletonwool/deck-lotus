@@ -7,10 +7,13 @@
  * computeSpares in shared/exchange.js.
  */
 import db from '../db/connection.js';
+import { currentPriceSource } from '../utils/priceSource.js';
+import { legacyCurrency, toCurrentCurrency } from './exchangeRateService.js';
 import { ownedPriceSql } from './pricingService.js';
 import { BOARD_SQL } from '../db/ownership.js';
 import { getShoppingList } from './shoppingService.js';
 import { computeSpares, parseKeep, matchWants } from '../../shared/exchange.js';
+import { LEGACY_CURRENCY } from '../../shared/currency.js';
 import {
   badRequest, chunked, ph, parseFinish, parseQuantity, findPrinting, removeOwnedCopies, pricesFor, marketPrice,
 } from './exchangeCommon.js';
@@ -112,7 +115,7 @@ const CHANNELS = new Set(['tcgplayer', 'cardkingdom', 'manapool', 'local', 'trad
 /**
  * Mark copies as sold: they leave the collection (only copies on hand; lent ones can't be sold) and
  * each item is recorded in card_sales with the price it went for, when given, and the market price
- * at the time. { items: [{ printingId | printingUuid, finish, quantity, unitPrice? }], channel?, notes? }
+ * at the time, both in the price source's currency. { items: [{ printingId | printingUuid, finish, quantity, unitPrice? }], channel?, notes? }
  */
 export function markSold(userId, body = {}) {
   const items = Array.isArray(body.items) ? body.items : [];
@@ -129,14 +132,14 @@ export function markSold(userId, body = {}) {
     if (resolved.some((r) => r.unitPrice != null && !Number.isFinite(r.unitPrice))) throw badRequest('unitPrice must be a number');
     const prices = pricesFor(resolved.map((r) => r.printing.uuid));
     const insert = db.prepare(
-      `INSERT INTO card_sales (user_id, printing_uuid, card_name, finish, quantity, unit_price, market_price, channel, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO card_sales (user_id, printing_uuid, card_name, finish, quantity, unit_price, market_price, currency, channel, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     let copies = 0;
     let total = 0;
     for (const r of resolved) {
       removeOwnedCopies(userId, r.printing, r.finish, r.quantity);
-      insert.run(userId, r.printing.uuid, r.printing.name, r.finish, r.quantity, r.unitPrice, marketPrice(prices.get(r.printing.uuid), r.finish), channel, notes);
+      insert.run(userId, r.printing.uuid, r.printing.name, r.finish, r.quantity, r.unitPrice, marketPrice(prices.get(r.printing.uuid), r.finish), currentPriceSource().currency, channel, notes);
       copies += r.quantity;
       if (r.unitPrice != null) total += r.unitPrice * r.quantity;
     }
@@ -144,19 +147,27 @@ export function markSold(userId, body = {}) {
   });
 }
 
-/** Recorded sales, newest first, with realized totals: { sales, totals: { copies, revenue, market } } */
+/** Recorded sales, newest first, with realized totals in the price source's currency:
+ * { sales, totals: { copies, revenue, market } }. Each sale keeps its own currency; a market price from
+ * before currencies were recorded is dollars, whatever the user says their own amounts were. */
 export function listSales(userId, { limit = 500 } = {}) {
   const sales = db.all(
-    `SELECT s.id, s.printing_uuid, s.card_name AS name, s.finish, s.quantity, s.unit_price, s.market_price, s.channel,
+    `SELECT s.id, s.printing_uuid, s.card_name AS name, s.finish, s.quantity, s.unit_price, s.market_price, s.currency, s.channel,
             s.sold_at, s.notes, p.set_code, p.collector_number, p.image_url, p.card_id
      FROM card_sales s LEFT JOIN printings p ON p.id = (SELECT MIN(id) FROM printings WHERE uuid = s.printing_uuid)
      WHERE s.user_id = ? ORDER BY s.sold_at DESC, s.id DESC LIMIT ?`,
     [userId, Math.min(Math.max(Number(limit) || 500, 1), 5000)]
   );
+  const legacy = legacyCurrency(userId);
+  const toCurrent = toCurrentCurrency();
+  for (const s of sales) {
+    s.market_currency = s.currency || LEGACY_CURRENCY;
+    s.currency ||= legacy;
+  }
   const totals = sales.reduce((t, s) => {
     t.copies += s.quantity;
-    if (s.unit_price != null) t.revenue += s.unit_price * s.quantity;
-    if (s.market_price != null) t.market += s.market_price * s.quantity;
+    if (s.unit_price != null) t.revenue += (toCurrent(s.unit_price, s.currency) ?? 0) * s.quantity;
+    if (s.market_price != null) t.market += (toCurrent(s.market_price, s.market_currency) ?? 0) * s.quantity;
     return t;
   }, { copies: 0, revenue: 0, market: 0 });
   totals.revenue = Math.round(totals.revenue * 100) / 100;

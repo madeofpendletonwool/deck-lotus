@@ -527,9 +527,10 @@ export function eventsForBackup(deckIds) {
 
 /**
  * Restore events for decks that came back from a backup. Decks that already have events of
- * their own (restored over themselves) keep them. Returns how many events were restored.
+ * their own (restored over themselves) keep them. Returns how many events were restored, and notes
+ * the new ids of events and seats in `ids`: { events, seats }.
  */
-export function restoreEvents(data, deckIdMap, errors = []) {
+export function restoreEvents(data, deckIdMap, errors = [], ids = { events: new Map(), seats: new Map() }) {
   const events = Array.isArray(data?.cube_events) ? data.cube_events : [];
   if (!events.length) return 0;
   const hasEvents = db.prepare('SELECT 1 FROM cube_events WHERE deck_id = ? LIMIT 1');
@@ -580,6 +581,8 @@ export function restoreEvents(data, deckIdMap, errors = []) {
             [eventId, int(m.round, 1, 20, 1), a, b, int(m.wins_a, 0, 7, 0), int(m.wins_b, 0, 7, 0), int(m.draws, 0, 5, 0), m.reported ? 1 : 0]
           );
         }
+        ids.events.set(e.id, eventId);
+        for (const [was, now] of seatMap) ids.seats.set(was, now);
       });
       restored++;
     } catch (err) {

@@ -13,7 +13,7 @@ import { HOST, applyOp } from '../../shared/tournamentOps.js';
 import { isTeam, teamSummary } from '../../shared/teams.js';
 import { describeChange } from '../../shared/tournamentLog.js';
 import { keepHistory } from './tournamentHistoryService.js';
-import { checkNames, scopeOf, syncEntries, whoOf } from './eventEntries.js';
+import { checkNames, syncEntries } from './eventEntries.js';
 import { feedCube, letGo, setCube } from './cubeFeedService.js';
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
@@ -265,56 +265,132 @@ export function dropTournament(row) {
 }
 
 // ---- Backup ---------------------------------------------------------------------------------
+// An event (eventService.js) and a tournament have the same phones, people and log; `key` says whose.
+
+/** What someone's own export leaves out is who has access. */
+export function attachedTo(key, id, whole) {
+  return {
+    seats: db.all(`SELECT player_id, device FROM tournament_seats WHERE ${key} = ?`, [id]),
+    log: db.all(`SELECT at, who, role, round, text FROM tournament_log WHERE ${key} = ? ORDER BY id`, [id]),
+    ...(whole && { people: db.all(`SELECT user_id, name, role, player_id, state, deck_id, created_at FROM tournament_people WHERE ${key} = ? ORDER BY id`, [id]) }),
+  };
+}
+
+/** Brings those back for a new row. `player(id)`: who that is now, or null when they aren't in it. */
+export function attach(key, id, row, { player, token, userId, restoredUserIds, deckIdMap }) {
+  for (const seat of token && Array.isArray(row.seats) ? row.seats : []) {
+    if (player(seat.player_id) == null || !/^[0-9a-f]{64}$/.test(seat.device)) continue;
+    db.run(`INSERT OR IGNORE INTO tournament_seats (${key}, player_id, device) VALUES (?, ?, ?)`, [id, player(seat.player_id), seat.device]);
+  }
+  for (const p of !userId && Array.isArray(row.people) ? row.people : []) {
+    const known = restoredUserIds.includes(p.user_id);
+    if ((!known && !['asked', 'declined'].includes(p.state)) || (p.role === 'player' && player(p.player_id) == null)) continue;
+    db.run(`INSERT OR IGNORE INTO tournament_people (${key}, user_id, name, role, player_id, state, deck_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+      [id, known ? p.user_id : null, String(p.name).slice(0, 60), p.role, p.role === 'player' ? player(p.player_id) : null, p.state, deckIdMap.get(p.deck_id) ?? null, p.created_at ?? null]);
+  }
+  for (const l of Array.isArray(row.log) ? row.log.slice(-LOG_LINES) : []) {
+    if (!l?.text || !['owner', 'co', 'judge', 'player'].includes(l.role)) continue;
+    db.run(`INSERT INTO tournament_log (${key}, at, who, role, round, text) VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, Number(l.at) || 0, String(l.who).slice(0, 60), l.role, Number.isInteger(l.round) ? l.round : null, String(l.text).slice(0, 300)]);
+  }
+}
+
+/** The public link, if this restore may bring it back: a file somebody uploads for themselves could say anything. */
+export const tokenOf = (row, userId) => (!userId && /^[\w-]{22,64}$/.test(row.share_token ?? '')
+  && !db.get(`SELECT 1 FROM tournaments WHERE share_token = $t UNION ALL SELECT 1 FROM events WHERE share_token = $t`, { t: row.share_token }) ? row.share_token : null);
 
 /** `whole`: the server's own backup, which also holds who has access. Someone's own export doesn't. */
 export function tournamentsForBackup(userIds, { whole = true } = {}) {
   if (!userIds.length) return [];
-  const seats = db.prepare(`SELECT player_id, device FROM tournament_seats WHERE tournament_id = ?`);
-  const people = db.prepare(`SELECT user_id, name, role, player_id, state, deck_id, created_at FROM tournament_people WHERE tournament_id = ? ORDER BY id`);
-  const log = db.prepare(`SELECT at, who, role, round, text FROM tournament_log WHERE tournament_id = ? ORDER BY id`);
-  return db.all(`SELECT id, user_id, ref, data, share_token, reporting, created_at, updated_at FROM tournaments
-    WHERE user_id IN (${userIds.map(() => '?').join(',')}) ORDER BY id`, userIds)
-    .map(({ id, ...row }) => ({ ...row, seats: seats.all(id), log: log.all(id), ...(whole && { people: people.all(id) }) }));
+  return db.all(`SELECT t.id, t.user_id, t.ref, t.data, t.share_token, t.reporting, t.created_at, t.updated_at, t.event_id, t.counts, t.feeds, t.cube_event_id, s.starts_at,
+      c.name AS cube_name, c.deck_id AS cube_deck_id
+    FROM tournaments t LEFT JOIN event_slots s ON s.id = t.slot_id LEFT JOIN tournament_cubes c ON c.id = t.cube_id
+    WHERE t.user_id IN (${userIds.map(() => '?').join(',')}) ORDER BY t.id`, userIds)
+    .map(({ id, ...row }) => ({
+      ...row, ...attachedTo('tournament_id', id, whole),
+      entries: db.all(`SELECT player_id, person_id, deck_id FROM event_entries WHERE tournament_id = ?`, [id]).map((e) => (whole ? e : { ...e, deck_id: undefined })),
+      cube_seats: db.all(`SELECT player_id, seat_id FROM tournament_cube_seats WHERE tournament_id = ?`, [id]),
+    }));
 }
 
 /**
  * Brings back tournaments that are gone. One that's still here is left as it is. A whole-server
  * restore also brings back the public link, the names phones picked, the helpers and the players'
  * accounts; from a file somebody uploads for themselves, they stay off: it could say anything.
+ *
+ * `events`: the events of the same backup, see eventService.restoreEvents. `cubeEvents`: { events, seats },
+ * the new ids of cubes' records.
  */
-export function restoreTournaments(rows, { userId = null, restoredUserIds = [], deckIdMap = new Map() } = {}, errors = []) {
+export function restoreTournaments(rows, { userId = null, restoredUserIds = [], deckIdMap = new Map(), events = new Map(), cubeEvents = { events: new Map(), seats: new Map() } } = {}, errors = []) {
   let restored = 0;
   for (const row of rows || []) {
     if (!restoredUserIds.includes(row.user_id) || !key(row.ref)) continue;
+    const owner = userId || row.user_id;
     try {
-      const data = cleanTournament(typeof row.data === 'string' ? JSON.parse(row.data) : row.data);
-      const token = !userId && /^[\w-]{22,64}$/.test(row.share_token ?? '')
-        && !db.get(`SELECT 1 FROM tournaments WHERE share_token = ?`, [row.share_token]) ? row.share_token : null;
-      const made = db.run(`INSERT INTO tournaments (user_id, ref, data, share_token, reporting, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now'))) ON CONFLICT(user_id, ref) DO NOTHING`,
-      [userId || row.user_id, row.ref, JSON.stringify(data), token, token && row.reporting ? 1 : 0, row.created_at ?? null, row.updated_at ?? null]);
-      restored += made.changes;
-      if (!made.changes) continue;
-      const id = made.lastInsertRowid;
-      const has = (player) => data.players.some((p) => p.id === player);
-      for (const seat of token && Array.isArray(row.seats) ? row.seats : []) {
-        if (!has(seat.player_id) || !/^[0-9a-f]{64}$/.test(seat.device)) continue;
-        db.run(`INSERT OR IGNORE INTO tournament_seats (tournament_id, player_id, device) VALUES (?, ?, ?)`, [id, seat.player_id, seat.device]);
-      }
-      for (const p of !userId && Array.isArray(row.people) ? row.people : []) {
-        const known = restoredUserIds.includes(p.user_id);
-        if ((!known && !['asked', 'declined'].includes(p.state)) || (p.role === 'player' && !has(p.player_id))) continue;
-        db.run(`INSERT OR IGNORE INTO tournament_people (tournament_id, user_id, name, role, player_id, state, deck_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [id, known ? p.user_id : null, String(p.name).slice(0, 60), p.role, p.role === 'player' ? p.player_id : null, p.state, deckIdMap.get(p.deck_id) ?? null, p.created_at ?? null]);
-      }
-      for (const l of Array.isArray(row.log) ? row.log.slice(-LOG_LINES) : []) {
-        if (!l?.text || !['owner', 'co', 'judge', 'player'].includes(l.role)) continue;
-        db.run(`INSERT INTO tournament_log (tournament_id, at, who, role, round, text) VALUES (?, ?, ?, ?, ?, ?)`,
-          [id, Number(l.at) || 0, String(l.who).slice(0, 60), l.role, Number.isInteger(l.round) ? l.round : null, String(l.text).slice(0, 300)]);
-      }
+      let data = cleanTournament(typeof row.data === 'string' ? JSON.parse(row.data) : row.data);
+      const token = tokenOf(row, userId);
+      restored += db.transaction(() => {
+        const made = db.run(`INSERT INTO tournaments (user_id, ref, data, share_token, reporting, feeds, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now'))) ON CONFLICT(user_id, ref) DO NOTHING`,
+        [owner, row.ref, JSON.stringify(data), token, token && row.reporting ? 1 : 0, row.feeds === 0 ? 0 : 1, row.created_at ?? null, row.updated_at ?? null]);
+        const deck = deckIdMap.get(row.cube_deck_id) ?? null;
+        if (!made.changes) {
+          reconnect(owner, row, deck, cubeEvents);
+          return 0;
+        }
+        const id = Number(made.lastInsertRowid);
+        const event = events.get(row.event_id);
+        if (event) {
+          const names = new Map();
+          for (const e of Array.isArray(row.entries) ? row.entries : []) {
+            const person = event.person(e.person_id);
+            if (!person || !data.players.some((p) => p.id === e.player_id)) continue;
+            const { changes } = db.run(`INSERT OR IGNORE INTO event_entries (tournament_id, player_id, person_id, deck_id) VALUES (?, ?, ?, ?)`, [id, e.player_id, person.id, userId ? null : deckIdMap.get(e.deck_id) ?? null]);
+            if (changes) names.set(e.player_id, person.name);
+          }
+          data = { ...data, players: data.players.map((p) => ({ ...p, name: names.get(p.id) ?? p.name })) };
+          db.run(`UPDATE tournaments SET event_id = ?, slot_id = ?, counts = ? WHERE id = ?`, [event.id, event.slot(row.starts_at), row.counts === 0 ? 0 : 1, id]);
+        }
+        if (row.cube_name) {
+          const cube = event ? event.cube(row.cube_name, deck)
+            : Number(db.run(`INSERT INTO tournament_cubes (user_id, name, deck_id) VALUES (?, ?, ?)`, [owner, String(row.cube_name).slice(0, 80), deck]).lastInsertRowid);
+          db.run(`UPDATE tournaments SET cube_id = ? WHERE id = ?`, [cube, id]);
+        }
+        recordedAs(id, row, cubeEvents);
+        if (event) {
+          store(id, data);
+          db.run(`UPDATE tournaments SET updated_at = COALESCE(?, updated_at) WHERE id = ?`, [row.updated_at ?? null, id]);
+        }
+        attach('tournament_id', id, row, { player: (p) => (data.players.some((x) => x.id === p) ? p : null), token, userId, restoredUserIds, deckIdMap });
+        return 1;
+      });
     } catch (e) {
       errors.push(`Tournament: ${e.message}`);
     }
   }
   return restored;
+}
+
+/** The record its results went to, by its new id. When that isn't there, no second one is made. */
+function recordedAs(id, row, { events, seats }) {
+  if (row.cube_event_id == null) return;
+  const record = events.get(row.cube_event_id);
+  if (!record || db.get(`SELECT 1 FROM tournaments WHERE cube_event_id = ?`, [record])) {
+    db.run(`UPDATE tournaments SET feeds = 0 WHERE id = ?`, [id]);
+    return;
+  }
+  db.run(`UPDATE tournaments SET cube_event_id = ? WHERE id = ?`, [record, id]);
+  for (const s of Array.isArray(row.cube_seats) ? row.cube_seats : []) {
+    if (seats.has(s.seat_id)) db.run(`INSERT OR IGNORE INTO tournament_cube_seats (tournament_id, player_id, seat_id) VALUES (?, ?, ?)`, [id, s.player_id, seats.get(s.seat_id)]);
+  }
+}
+
+/** Restoring over your decks gives them new ids, which a tournament that is still here lost. */
+function reconnect(owner, row, deck, cubeEvents) {
+  const here = db.get(`SELECT t.id, t.cube_event_id, c.id AS cube, c.name, c.deck_id FROM tournaments t JOIN tournament_cubes c ON c.id = t.cube_id WHERE t.user_id = ? AND t.ref = ?`, [owner, row.ref]);
+  if (!deck || !here || here.name !== row.cube_name || (here.deck_id && here.deck_id !== deck)) return;
+  db.run(`UPDATE tournament_cubes SET deck_id = ? WHERE id = ?`, [deck, here.cube]);
+  if (here.cube_event_id != null) return;
+  recordedAs(here.id, row, cubeEvents);
+  feedCube(here.id);
 }

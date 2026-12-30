@@ -14,6 +14,7 @@ import { bracketsForBackup, restoreBrackets } from './bracketService.js';
 import { snapshotFeeds, reinstateFeeds } from './phaseFeedService.js';
 import { snapshotPlayTokens, reinstatePlayTokens } from './phasePlayService.js';
 import { simsForBackup, restoreSims } from './simService.js';
+import { restoreTournamentEvents, tournamentEventsForBackup } from './eventService.js';
 import { tournamentsForBackup, restoreTournaments } from './tournamentService.js';
 import { historyForBackup, restoreHistory } from './tournamentHistoryService.js';
 import crypto from 'crypto';
@@ -181,7 +182,8 @@ export function createBackup(userId = null) {
   Object.assign(backup.data, gamesForBackup(deckIds));
   // Finished deck simulations
   Object.assign(backup.data, simsForBackup(deckIds));
-  // Standalone tournaments
+  // Standalone tournaments, and the events that some are drafts of
+  backup.data.tournament_events = tournamentEventsForBackup(userIds, { whole: !userId });
   backup.data.tournaments = tournamentsForBackup(userIds, { whole: !userId });
   // Matches played in tournaments that are gone, or, for one person, that are somebody else's
   backup.data.tournament_history = historyForBackup(userIds, { whole: !userId });
@@ -734,11 +736,14 @@ export function restoreBackup(backupData, options = {}) {
     }
 
     // Restore cube event records for decks that came back without their own
-    results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors);
+    const cubeEvents = { events: new Map(), seats: new Map() };
+    results.cube_events = restoreEvents(backupData.data, deckIdMap, results.errors, cubeEvents);
     results.deck_games = restoreGames(backupData.data, deckIdMap, versionIdMap, results.errors);
     results.deck_sims = restoreSims(backupData.data, deckIdMap, versionIdMap, results.errors);
 
-    results.tournaments = restoreTournaments(backupData.data.tournaments, { userId, restoredUserIds, deckIdMap }, results.errors);
+    const { restored, events } = restoreTournamentEvents(backupData.data.tournament_events, { userId, restoredUserIds, deckIdMap }, results.errors);
+    results.tournament_events = restored;
+    results.tournaments = restoreTournaments(backupData.data.tournaments, { userId, restoredUserIds, deckIdMap, events, cubeEvents }, results.errors);
     results.tournament_history = restoreHistory(backupData.data.tournament_history, { userId, restoredUserIds, deckIdMap }, results.errors);
 
     // Feature switches, for the users this restore brought back (upserts, never deletes)

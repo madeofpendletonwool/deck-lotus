@@ -11,7 +11,7 @@ import db from '../db/connection.js';
 import { MAX_DRAFTS, cleanName, matchProblem, nameKey, stillPlaying } from '../../shared/event.js';
 import { cleanTournament, newTournament } from '../../shared/tournament.js';
 import { holderOf, isTeam } from '../../shared/teams.js';
-import { HOST, MINE, OWNER, accessTo, applyOps, createTournament, dropTournament, full, key, note, store } from './tournamentService.js';
+import { HOST, MINE, OWNER, accessTo, applyOps, attach, attachedTo, createTournament, dropTournament, full, key, note, store, tokenOf } from './tournamentService.js';
 import { addPerson, bumpEvent, renamePerson, whoOf } from './eventEntries.js';
 import { eventCube, feedCube, letGo, setCube } from './cubeFeedService.js';
 import { keepHistory } from './tournamentHistoryService.js';
@@ -401,3 +401,70 @@ function takeOut(draft, actor) {
   note(draft.id, actor, `Moved out of the event ${draft.event_name}`);
 }
 
+
+// ---- Backup ---------------------------------------------------------------------------------
+
+/** The events. Which draft is in which, and with whom, is with the tournaments. */
+export function tournamentEventsForBackup(userIds, { whole = true } = {}) {
+  if (!userIds.length) return [];
+  return db.all(`SELECT id, user_id, ref, name, share_token, reporting, created_at, updated_at FROM events WHERE user_id IN (${userIds.map(() => '?').join(',')}) ORDER BY id`, userIds)
+    .map((row) => ({
+      ...row, ...attachedTo('event_id', row.id, whole),
+      players: db.all(`SELECT id, name, gone FROM event_players WHERE event_id = ? ORDER BY id`, [row.id]),
+      cubes: db.all(`SELECT name, deck_id FROM tournament_cubes WHERE event_id = ? ORDER BY id`, [row.id]),
+    }));
+}
+
+/**
+ * Brings back events that are gone, by the rules of tournamentService.restoreTournaments, which goes next.
+ * One that is still here keeps its list, and only gets whoever is needed for a draft that comes back.
+ * Returns { restored, events: Map(id in the backup -> { id, person(id) -> { id, name }, slot(at), cube(name, deck) }) }.
+ */
+export function restoreTournamentEvents(rows, { userId = null, restoredUserIds = [], deckIdMap = new Map() } = {}, errors = []) {
+  const events = new Map();
+  let restored = 0;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!restoredUserIds.includes(row?.user_id) || !key(row.ref)) continue;
+    const owner = userId || row.user_id;
+    try {
+      db.transaction(() => {
+        const token = tokenOf(row, userId);
+        const made = db.run(`INSERT INTO events (user_id, ref, name, share_token, reporting, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now'))) ON CONFLICT(user_id, ref) DO NOTHING`,
+        [owner, row.ref, cleanName(row.name, 80) || 'Event', token, token && row.reporting ? 1 : 0, row.created_at ?? null, row.updated_at ?? null]);
+        const { id } = db.get(`SELECT id FROM events WHERE user_id = ? AND ref = ?`, [owner, row.ref]);
+        const listed = new Map((Array.isArray(row.players) ? row.players : []).map((p) => [p?.id, { name: cleanName(p?.name), gone: p?.gone ? 1 : 0 }]));
+        const found = new Map(); // their id in the backup -> { id, name }
+        const person = (was) => {
+          const p = listed.get(was);
+          if (!p?.name) return null;
+          if (!found.has(was)) {
+            const people = db.all(`SELECT id, name FROM event_players WHERE event_id = ?`, [id]);
+            const same = people.find((x) => nameKey(x.name) === nameKey(p.name)) ?? (made.changes ? null : people.find((x) => x.id === was));
+            const now = same ?? { id: addPerson(id, p.name), name: p.name };
+            if (!same && p.gone) db.run(`UPDATE event_players SET gone = 1 WHERE id = ?`, [now.id]);
+            found.set(was, now);
+          }
+          return found.get(was);
+        };
+        const cube = (name, deck) => eventCube({ id, user_id: owner }, { name: cleanName(name, 80) || 'Cube', deckId: deck });
+        for (const c of Array.isArray(row.cubes) ? row.cubes : []) {
+          const deck = deckIdMap.get(c.deck_id) ?? null;
+          // Decks restored over themselves have new ids: the cube on the list is still the same one
+          const lost = !made.changes && deck && db.get(`SELECT id FROM tournament_cubes WHERE event_id = ? AND deck_id IS NULL AND name = ?`, [id, c.name]);
+          if (lost) db.run(`UPDATE tournament_cubes SET deck_id = ? WHERE id = ?`, [deck, lost.id]);
+          else if (made.changes) cube(c.name, deck);
+        }
+        if (made.changes) {
+          for (const was of listed.keys()) person(was);
+          attach('event_id', id, row, { player: (p) => person(p)?.id ?? null, token, userId, restoredUserIds, deckIdMap });
+          restored++;
+        }
+        events.set(row.id, { id, person, cube, slot: (at) => slotAt(id, time(at)) });
+      });
+    } catch (e) {
+      errors.push(`Event: ${e.message}`);
+    }
+  }
+  return { restored, events };
+}

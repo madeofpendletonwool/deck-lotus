@@ -178,7 +178,7 @@ test('inviting says the same whether or not the account exists', async () => {
   // Nobody is let in before they say yes, and they are told who asks
   assert.equal((await call(real.headers, 'GET', t.path)).status, 404);
   const [asked] = (await call(real.headers, 'GET', '/tournaments/invitations')).body;
-  assert.deepEqual({ ...asked, id: 0 }, { id: 0, role: 'judge', from: ann.username, tournament: 'Night', player: null });
+  assert.deepEqual({ ...asked, id: 0 }, { id: 0, role: 'judge', from: ann.username, tournament: 'Night', event: false, player: null });
   // Saying no doesn't show, nor does deleting the account
   assert.equal((await call(real.headers, 'POST', `/tournaments/invitations/${asked.id}`, { accept: false })).body.tournament, null);
   assert.equal((await listed()).length, 2);

@@ -6,6 +6,8 @@
  * `role` says who you are in it: 'owner', 'co' (co-organizer) or 'judge'. Who may do what is decided
  * in the services: accessTo in tournamentService.js, and the operations' own roles.
  *
+ * A tournament can be a draft in an event, which is under /api/events. /:id/cube says which cube is played.
+ *
  * The public page's link and the names players picked: /:id/share. Its data: routes/live.js. Helpers
  * and players' accounts: /:id/people, answered under /invitations. /link/:token is for players on the
  * public page who are signed in.
@@ -13,12 +15,12 @@
 import express from 'express';
 import { authenticate, sessionOnly } from '../middleware/auth.js';
 import {
-  activityOf, changeTournament, listTournaments, getTournament, createTournament, saveTournament, deleteTournament,
+  activityOf, changeCube, changeTournament, listTournaments, getTournament, createTournament, saveTournament, deleteTournament,
 } from '../services/tournamentService.js';
-import { freeName, getShare, setShare } from '../services/tournamentLiveService.js';
+import { tournamentShare } from '../services/tournamentLiveService.js';
 import { forgetTournament, matchHistory, setPlayedDeck } from '../services/tournamentHistoryService.js';
 import {
-  answerInvitation, changeHelper, getPeople, invite, leave, linkFromPage, myInvitations, pageLink, removePerson, unlinkFromPage,
+  answerInvitation, inTournament, linkFromPage, myInvitations, pageLink, unlinkFromPage,
 } from '../services/tournamentPeopleService.js';
 
 const router = express.Router();
@@ -54,17 +56,18 @@ router.get('/:id', authenticate, handle((userId, req) => getTournament(userId, i
 router.put('/:id', authenticate, handle((userId, req) => saveTournament(userId, id(req), req.body)));
 router.delete('/:id', authenticate, handle((userId, req) => deleteTournament(userId, id(req))));
 router.post('/:id/ops', authenticate, handle((userId, req) => changeTournament(userId, id(req), req.body)));
+router.put('/:id/cube', authenticate, handle((userId, req) => changeCube(userId, id(req), req.body)));
 router.get('/:id/activity', authenticate, handle((userId, req) => activityOf(userId, id(req), req.query.before)));
 
 // The link lets anyone who has it report results
-router.get('/:id/share', ...session, handle((userId, req) => getShare(userId, id(req))));
-router.put('/:id/share', ...session, handle((userId, req) => setShare(userId, id(req), req.body)));
-router.delete('/:id/share/names/:player', ...session, handle((userId, req) => freeName(userId, id(req), Number(req.params.player))));
+router.get('/:id/share', ...session, handle((userId, req) => tournamentShare.getShare(userId, id(req))));
+router.put('/:id/share', ...session, handle((userId, req) => tournamentShare.setShare(userId, id(req), req.body)));
+router.delete('/:id/share/names/:player', ...session, handle((userId, req) => tournamentShare.freeName(userId, id(req), Number(req.params.player))));
 
-router.get('/:id/people', ...session, handle((userId, req) => getPeople(userId, id(req))));
-router.post('/:id/people', ...session, handle((userId, req) => invite(userId, id(req), req.body)));
-router.delete('/:id/people/me', ...session, handle((userId, req) => leave(userId, id(req))));
-router.put('/:id/people/:person', ...session, handle((userId, req) => changeHelper(userId, id(req), Number(req.params.person), req.body)));
-router.delete('/:id/people/:person', ...session, handle((userId, req) => removePerson(userId, id(req), Number(req.params.person))));
+router.get('/:id/people', ...session, handle((userId, req) => inTournament.getPeople(userId, id(req))));
+router.post('/:id/people', ...session, handle((userId, req) => inTournament.invite(userId, id(req), req.body)));
+router.delete('/:id/people/me', ...session, handle((userId, req) => inTournament.leave(userId, id(req))));
+router.put('/:id/people/:person', ...session, handle((userId, req) => inTournament.changeHelper(userId, id(req), Number(req.params.person), req.body)));
+router.delete('/:id/people/:person', ...session, handle((userId, req) => inTournament.removePerson(userId, id(req), Number(req.params.person))));
 
 export default router;

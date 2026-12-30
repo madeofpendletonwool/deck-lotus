@@ -2,6 +2,9 @@
  * Storing standalone tournaments. The rules (pairings, standings, clock) are in shared/tournament.js.
  * Changes arrive as small operations (applyOps). Saving a whole tournament still works, for scripts and
  * for pages opened before operations existed. The public page is in tournamentLiveService.js.
+ *
+ * A tournament can be a draft in an event (eventService.js). It works the same, but the event's helpers have
+ * their role in it, and its players are on the event's list (eventEntries.js).
  */
 import crypto from 'crypto';
 import db from '../db/connection.js';
@@ -10,21 +13,34 @@ import { HOST, applyOp } from '../../shared/tournamentOps.js';
 import { isTeam, teamSummary } from '../../shared/teams.js';
 import { describeChange } from '../../shared/tournamentLog.js';
 import { keepHistory } from './tournamentHistoryService.js';
+import { checkNames, scopeOf, syncEntries, whoOf } from './eventEntries.js';
+import { feedCube, letGo, setCube } from './cubeFeedService.js';
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
-const key = (v) => (/^[\w-]{1,64}$/.test(String(v ?? '')) ? String(v) : null);
+export const key = (v) => (/^[\w-]{1,64}$/.test(String(v ?? '')) ? String(v) : null);
 
-const full = (row, role) => ({
+export const full = (row, role) => ({
   id: row.id, rev: row.rev, created_at: row.created_at, updated_at: row.updated_at, data: cleanTournament(JSON.parse(row.data)),
   shared: !!row.share_token, reporting: !!row.reporting, role,
+  event: row.event_id ? { id: row.event_id, name: row.event_name } : null,
+  // `own`: one of the owner's own cubes, whose Events its results can go to. Which deck that is, only they are told
+  cube: row.cube_id ? { id: row.cube_id, name: row.cube_name, own: !!row.cube_deck, feeds: !!row.feeds, recorded: row.cube_event_id != null, ...(role === 'owner' && row.cube_deck && { deck: row.cube_deck }) } : null,
   now: Date.now(), // the round clock runs on the server's time, not each device's
 });
 
-/** Tournaments a user owns or helps with, with their `role` and the owner's name. Being linked to a player isn't access. */
-const MINE = `SELECT t.*, CASE WHEN t.user_id = $user THEN 'owner' ELSE p.role END AS role, o.username AS owner
+/**
+ * Tournaments a user owns or helps with, with their `role` and the owner's name. Someone can help with an
+ * event, or with one draft of it: the role that may do more counts. Being linked to a player isn't access.
+ */
+export const MINE = `SELECT t.*, o.username AS owner, e.name AS event_name, s.starts_at, c.name AS cube_name, c.deck_id AS cube_deck, q.id IS NOT NULL OR (t.user_id = $user AND t.event_id IS NOT NULL) AS in_event,
+  CASE WHEN t.user_id = $user THEN 'owner' WHEN p.role = 'co' OR q.role = 'co' THEN 'co' ELSE 'judge' END AS role
   FROM tournaments t JOIN users o ON o.id = t.user_id
+  LEFT JOIN events e ON e.id = t.event_id
+  LEFT JOIN event_slots s ON s.id = t.slot_id
+  LEFT JOIN tournament_cubes c ON c.id = t.cube_id
   LEFT JOIN tournament_people p ON p.tournament_id = t.id AND p.user_id = $user AND p.state = 'on' AND p.role IN ('co', 'judge')
-  WHERE (t.user_id = $user OR p.id IS NOT NULL)`;
+  LEFT JOIN tournament_people q ON q.event_id = t.event_id AND q.user_id = $user AND q.state = 'on' AND q.role IN ('co', 'judge')
+  WHERE (t.user_id = $user OR p.id IS NOT NULL OR q.id IS NOT NULL)`;
 
 /**
  * The tournament and who this user is in it. The one place that decides who may open or change it.
@@ -49,14 +65,14 @@ const read = (userId, id) => {
 const LOG_LINES = 1000; // per tournament
 const LOG_REPEATS = 8; // by one player in one round, so a phone can't push everything else out
 
-/** Note that `actor` did something: { name, role }. */
-export function note(id, actor, text, round = null) {
+/** Note that `actor` did something: { name, role }. `of`: 'event_id' when it's about an event. */
+export function note(id, actor, text, round = null, of = 'tournament_id') {
   if (actor.role === 'player') {
-    const own = db.all(`SELECT id FROM tournament_log WHERE tournament_id = ? AND role = 'player' AND who = ? AND round IS ? ORDER BY id DESC`, [id, actor.name, round]);
+    const own = db.all(`SELECT id FROM tournament_log WHERE ${of} = ? AND role = 'player' AND who = ? AND round IS ? ORDER BY id DESC`, [id, actor.name, round]);
     if (own.length >= LOG_REPEATS) db.run(`DELETE FROM tournament_log WHERE id = ?`, [own[0].id]);
   }
-  db.run(`INSERT INTO tournament_log (tournament_id, at, who, role, round, text) VALUES (?, ?, ?, ?, ?, ?)`, [id, Date.now(), actor.name, actor.role, round, text.slice(0, 300)]);
-  db.run(`DELETE FROM tournament_log WHERE tournament_id = ? AND id <= (SELECT id FROM tournament_log WHERE tournament_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`, [id, id, LOG_LINES]);
+  db.run(`INSERT INTO tournament_log (${of}, at, who, role, round, text) VALUES (?, ?, ?, ?, ?, ?)`, [id, Date.now(), actor.name, actor.role, round, text.slice(0, 300)]);
+  db.run(`DELETE FROM tournament_log WHERE ${of} = ? AND id <= (SELECT id FROM tournament_log WHERE ${of} = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`, [id, id, LOG_LINES]);
 }
 
 /** Newest first, a page at a time: { lines: [{ id, at, who, role, text }], more }. `before`: the last id seen. */
@@ -69,13 +85,19 @@ export function activityOf(userId, id, before = null) {
 
 // ---- Changing -------------------------------------------------------------------------------
 
-/** Store `data`, and let go of phones and accounts of players who aren't in it. `writer` is for whole saves. */
-function store(id, data, writer = null) {
-  const json = JSON.stringify(data);
+/**
+ * Store `data`, and what follows from it: phones and accounts of players who aren't in it are let go, the
+ * event's list and the cube's Events are brought up to date. `writer` is for whole saves, and `day` the
+ * organizer's date.
+ */
+export function store(id, data, { writer = null, day = null } = {}) {
+  const row = db.get(`SELECT id, event_id FROM tournaments WHERE id = ?`, [id]);
+  const json = JSON.stringify(row.event_id ? syncEntries(row, data, store) : data);
   db.run(`UPDATE tournaments SET data = ?, rev = rev + 1, writer = ?, updated_at = datetime('now') WHERE id = ?`, [json, writer, id]);
   const gone = `tournament_id = ? AND player_id NOT IN (SELECT value ->> 'id' FROM json_each(?, '$.players'))`;
   db.run(`DELETE FROM tournament_seats WHERE ${gone}`, [id, json]);
   db.run(`DELETE FROM tournament_people WHERE role = 'player' AND ${gone}`, [id, json]);
+  feedCube(id, day);
 }
 
 /**
@@ -88,7 +110,8 @@ export function applyOps(id, ops, actor) {
   // Everyone makes up their own ids: they can't collide with anyone else's
   const prefix = actor.role === 'player' ? `p${actor.player}:` : actor.role === 'owner' ? '' : `u${actor.userId}:`;
   return db.transaction(() => {
-    const before = db.get(`SELECT data FROM tournaments WHERE id = ?`, [id]).data;
+    const row = db.get(`SELECT id, data, event_id FROM tournaments WHERE id = ?`, [id]);
+    const before = row.data;
     let data = cleanTournament(JSON.parse(before));
     const results = ops.map((op) => {
       const opId = prefix + (key(op?.id) || crypto.randomUUID());
@@ -97,6 +120,7 @@ export function applyOps(id, ops, actor) {
       let error = null;
       try {
         const next = applyOp(data, op, actor);
+        if (row.event_id) checkNames(row, data, next);
         if (JSON.stringify(next) !== JSON.stringify(data)) {
           const text = describeChange(data, next, op, actor);
           const who = actor.role === 'player' ? data.players.find((p) => p.id === actor.player).name : actor.name;
@@ -109,7 +133,7 @@ export function applyOps(id, ops, actor) {
       db.run(`INSERT INTO tournament_ops (tournament_id, op_id, error) VALUES (?, ?, ?)`, [id, opId, error]);
       return { id: op?.id ?? null, error };
     });
-    if (JSON.stringify(data) !== before) store(id, data);
+    if (JSON.stringify(data) !== before) store(id, data, { day: ops.find((op) => op?.day)?.day });
     return results;
   });
 }
@@ -126,6 +150,7 @@ export function listTournaments(userId) {
   return db.all(`${MINE} ORDER BY t.created_at DESC, t.id DESC`, { user: userId }).map((row) => {
     const { data, now, ...rest } = full(row, row.role);
     if (row.role !== 'owner') rest.owner = row.owner;
+    if (rest.event) rest.event.open = !!row.in_event; // or they only help with this one draft
     const { current, total } = progress(data);
     const winner = winnerOf(data);
     return {
@@ -139,12 +164,35 @@ export function listTournaments(userId) {
 
 export const getTournament = read;
 
-/** `ref` names it on the browser's side: sending the same one again returns the one already made. */
-export function createTournament(userId, { data, ref, writer } = {}) {
+/**
+ * `ref` names it on the browser's side: sending the same one again returns the one already made. `cube`:
+ * what it's played with, { deckId } of your own or { name }.
+ */
+export function createTournament(userId, { data, ref, writer, cube } = {}) {
   const name = key(ref) || crypto.randomUUID();
-  db.run(`INSERT INTO tournaments (user_id, ref, data, writer) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, ref) DO NOTHING`,
-    [userId, name, JSON.stringify(cleanTournament(data)), key(writer)]);
-  return full(db.get(`SELECT * FROM tournaments WHERE user_id = ? AND ref = ?`, [userId, name]), 'owner');
+  return db.transaction(() => {
+    const made = db.run(`INSERT INTO tournaments (user_id, ref, data, writer) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, ref) DO NOTHING`,
+      [userId, name, JSON.stringify(cleanTournament(data)), key(writer)]);
+    const { id } = db.get(`SELECT id FROM tournaments WHERE user_id = ? AND ref = ?`, [userId, name]);
+    if (made.changes && cube) {
+      setCube(id, cube, { owner: true });
+      feedCube(id);
+    }
+    return read(userId, id);
+  });
+}
+
+/** What it's played with, and whether the results go to that cube's Events: { cube: see setCube, feeds }. */
+export function changeCube(userId, id, { cube, feeds } = {}) {
+  const { row, actor } = accessTo(userId, id, HOST);
+  db.transaction(() => {
+    if (cube !== undefined) setCube(row.id, cube, { owner: actor.role === 'owner' });
+    if (typeof feeds === 'boolean') db.run(`UPDATE tournaments SET feeds = ? WHERE id = ?`, [feeds ? 1 : 0, row.id]);
+    if (feeds === false) letGo(row, { keep: true });
+    feedCube(row.id);
+    db.run(`UPDATE tournaments SET rev = rev + 1 WHERE id = ?`, [row.id]);
+  });
+  return read(userId, id);
 }
 
 /** What an older page doesn't know to send back: who reported a score, that it's disputed, who came late. */
@@ -167,6 +215,8 @@ function keepUnknown(sent, stored) {
 export function saveTournament(userId, id, { data, rev, writer } = {}) {
   if (!data || typeof data !== 'object') throw fail(400, 'data is required');
   const { row, actor } = accessTo(userId, id, OWNER);
+  // Pages that save like this don't know about the event's list
+  if (row.event_id) throw fail(409, 'This tournament is part of an event. Reload the page to change it');
   if (row.rev !== Number(rev) && !(key(writer) && row.writer === key(writer))) {
     throw fail(409, 'This tournament was changed on another device');
   }
@@ -176,7 +226,7 @@ export function saveTournament(userId, id, { data, rev, writer } = {}) {
   if (stored.teams && data.teams === undefined) throw fail(409, 'This is a team draft. Reload the page to change it');
   const next = cleanTournament(keepUnknown(data, stored));
   db.transaction(() => {
-    store(row.id, next, key(writer));
+    store(row.id, next, { writer: key(writer) });
     if (JSON.stringify(next) !== JSON.stringify(stored)) note(row.id, actor, 'Saved the whole tournament');
     // An id used again for somebody else doesn't bring along the phone and account that had it
     for (const p of next.players) {
@@ -189,14 +239,29 @@ export function saveTournament(userId, id, { data, rev, writer } = {}) {
   return read(userId, id);
 }
 
-/** For good, for everyone in it. Players with an account keep their own matches. */
+/**
+ * For good, for everyone in it. Players with an account keep their own matches, and a cube its Events. A
+ * co-organizer can take a draft out of an event again while it hasn't started.
+ */
 export function deleteTournament(userId, id) {
-  const { row } = accessTo(userId, id, OWNER);
+  const { row, actor } = accessTo(userId, id, HOST);
+  const phase = JSON.parse(row.data).phase;
+  if (actor.role !== 'owner' && !(row.in_event && phase === 'setup')) accessTo(userId, id, OWNER);
   db.transaction(() => {
-    keepHistory([row.id]);
-    db.run(`DELETE FROM tournaments WHERE id = ?`, [row.id]);
+    if (row.event_id) note(row.event_id, actor, `Deleted the draft ${JSON.parse(row.data).name || 'without a name'}`, null, 'event_id');
+    dropTournament(row);
   });
   return { ok: true };
+}
+export function dropTournament(row) {
+  keepHistory([row.id]);
+  letGo(row, { keep: true });
+  db.run(`DELETE FROM tournaments WHERE id = ?`, [row.id]);
+  db.run(`DELETE FROM tournament_cubes WHERE id = ? AND event_id IS NULL`, [row.cube_id]);
+  if (row.event_id) {
+    db.run(`UPDATE events SET rev = rev + 1 WHERE id = ?`, [row.event_id]);
+    db.run(`DELETE FROM event_slots WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tournaments WHERE slot_id = event_slots.id)`, [row.slot_id]);
+  }
 }
 
 // ---- Backup ---------------------------------------------------------------------------------

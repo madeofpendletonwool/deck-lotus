@@ -12,6 +12,8 @@ import { cleanTournament, progress } from '../../shared/tournament.js';
 import { HOST, accessTo, applyOps, note } from './tournamentService.js';
 import { scopeOf, whoOf } from './eventEntries.js';
 import { eventAccess } from './eventService.js';
+import { addOwnName, voteFromPhone } from './cubeVoteService.js';
+import { hasVotes, ownVotes, publicVotes } from './cubeVotes.js';
 
 const fail = (statusCode, message, extra) => Object.assign(new Error(message), { statusCode, ...extra });
 const hash = (secret) => crypto.createHash('sha256').update(secret).digest('hex');
@@ -128,8 +130,11 @@ const pageOf = remember(50, (row, scope) => ({ v: versionOf(row), ...shown(row),
 
 /** An event's version: its own, and every draft's. A phone that has all but one draft only gets that one. */
 const eventVersion = (row, drafts) => [`e${row.id}.${row.rev}.${row.live_rev}`, ...drafts.map((d) => `${d.id}.${d.rev}`)].join('~');
+/** Phones hold names to report results, and to vote on cubes. */
+const takesNames = (kind, row) => !!row.reporting || (kind === 'event' && hasVotes(row.id));
 const headOf = remember(50, (row, v) => ({
-  v, event: true, name: row.name, reporting: !!row.reporting, picked: row.reporting ? pickedIn(eventScope(row)) : [],
+  v, event: true, name: row.name, reporting: !!row.reporting, names: takesNames('event', row), picked: takesNames('event', row) ? pickedIn(eventScope(row)) : [],
+  votes: publicVotes(row.id),
   people: db.all(`SELECT id, name, gone FROM event_players WHERE event_id = ? ORDER BY id`, [row.id]).map((p) => ({ ...p, gone: !!p.gone })),
 }));
 /** A draft on the event's page. `who`: which person each player is. */
@@ -156,14 +161,15 @@ export function readLive(token, { v, secret } = {}) {
   const { kind, row, scope } = sharedRow(token);
   const mine = seatOf(scope, secret);
   const rest = { now: Date.now(), you: mine == null ? null : scope.here(mine) };
-  if (kind === 'event') return eventPage(row, scope, v, rest);
+  // What this phone's player ranked is only ever told to that phone, and beside the version, which is the same for all
+  if (kind === 'event') return eventPage(row, scope, v, { ...rest, mine: mine == null ? {} : ownVotes(row.id, mine) });
   return v === versionOf(row) ? { v, same: true, ...rest } : { ...pageOf(token, versionOf(row), row, scope), ...rest };
 }
 
 /** Pick a name for this phone, letting go of any other it had. */
 export function pickName(token, { secret, player, v } = {}) {
   const { kind, row, scope } = sharedRow(token);
-  if (!row.reporting) throw fail(403, `Players can't report results in this ${kind}`);
+  if (!takesNames(kind, row)) throw fail(403, `Players can't report results in this ${kind}`);
   if (!isSecret(secret)) throw fail(400, 'secret is required');
   const id = Number(player);
   const known = kind === 'event' || JSON.parse(row.data).players.some((p) => p.id === id);
@@ -198,5 +204,31 @@ export function reportResult(token, { secret, id, draft, round, opponent, score,
   if (player == null) throw fail(kind === 'event' ? 409 : 403, "You're not in that draft");
   const [{ error }] = applyOps(played.id, [{ type: 'report', id, round, opponent, score }], { role: 'player', player });
   if (error) throw fail(409, error);
+  return readLive(token, { secret, v });
+}
+
+// ---- Cube votes, on an event's page ----
+
+function votingAt(token, secret) {
+  const { kind, row, scope } = sharedRow(token);
+  if (kind !== 'event') throw fail(404, 'There is no cube vote here');
+  return { row, mine: seatOf(scope, secret) };
+}
+/** Which cubes this phone's player wants to play: { op, playing, ranks: [ids, best first], avoids: [ids] }. */
+export function voteOnCubes(token, { secret, vote, op, playing, ranks, avoids, v } = {}) {
+  const { row, mine } = votingAt(token, secret);
+  if (mine == null) throw fail(403, 'Pick your name first');
+  db.transaction(() => voteFromPhone(row.id, vote, mine, { op, playing, ranks, avoids }));
+  return readLive(token, { secret, v });
+}
+/** Someone who isn't on the list yet: { name }. They're on it from now on, and this phone goes by that name. */
+export function joinByName(token, { secret, name, v } = {}) {
+  const { row, mine } = votingAt(token, secret);
+  if (!isSecret(secret)) throw fail(400, 'secret is required');
+  if (mine != null) throw fail(409, 'This phone has a name already');
+  db.transaction(() => {
+    db.run(`INSERT INTO tournament_seats (event_id, player_id, device) VALUES (?, ?, ?)`, [row.id, addOwnName(row.id, name), hash(secret)]);
+    db.run(`UPDATE events SET live_rev = live_rev + 1 WHERE id = ?`, [row.id]);
+  });
   return readLive(token, { secret, v });
 }

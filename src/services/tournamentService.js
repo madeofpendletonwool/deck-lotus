@@ -260,7 +260,7 @@ export function dropTournament(row) {
   db.run(`DELETE FROM tournament_cubes WHERE id = ? AND event_id IS NULL`, [row.cube_id]);
   if (row.event_id) {
     db.run(`UPDATE events SET rev = rev + 1 WHERE id = ?`, [row.event_id]);
-    db.run(`DELETE FROM event_slots WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tournaments WHERE slot_id = event_slots.id)`, [row.slot_id]);
+    db.run(`DELETE FROM event_slots WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tournaments WHERE slot_id = event_slots.id) AND NOT EXISTS (SELECT 1 FROM event_votes WHERE slot_id = event_slots.id)`, [row.slot_id]);
   }
 }
 
@@ -302,9 +302,9 @@ export const tokenOf = (row, userId) => (!userId && /^[\w-]{22,64}$/.test(row.sh
 /** `whole`: the server's own backup, which also holds who has access. Someone's own export doesn't. */
 export function tournamentsForBackup(userIds, { whole = true } = {}) {
   if (!userIds.length) return [];
-  return db.all(`SELECT t.id, t.user_id, t.ref, t.data, t.share_token, t.reporting, t.created_at, t.updated_at, t.event_id, t.counts, t.feeds, t.cube_event_id, s.starts_at,
+  return db.all(`SELECT t.id, t.user_id, t.ref, t.data, t.share_token, t.reporting, t.created_at, t.updated_at, t.event_id, t.counts, t.feeds, t.cube_event_id, s.starts_at, v.ref AS vote_ref,
       c.name AS cube_name, c.deck_id AS cube_deck_id
-    FROM tournaments t LEFT JOIN event_slots s ON s.id = t.slot_id LEFT JOIN tournament_cubes c ON c.id = t.cube_id
+    FROM tournaments t LEFT JOIN event_slots s ON s.id = t.slot_id LEFT JOIN event_votes v ON v.slot_id = s.id LEFT JOIN tournament_cubes c ON c.id = t.cube_id
     WHERE t.user_id IN (${userIds.map(() => '?').join(',')}) ORDER BY t.id`, userIds)
     .map(({ id, ...row }) => ({
       ...row, ...attachedTo('tournament_id', id, whole),
@@ -349,7 +349,7 @@ export function restoreTournaments(rows, { userId = null, restoredUserIds = [], 
             if (changes) names.set(e.player_id, person.name);
           }
           data = { ...data, players: data.players.map((p) => ({ ...p, name: names.get(p.id) ?? p.name })) };
-          db.run(`UPDATE tournaments SET event_id = ?, slot_id = ?, counts = ? WHERE id = ?`, [event.id, event.slot(row.starts_at), row.counts === 0 ? 0 : 1, id]);
+          db.run(`UPDATE tournaments SET event_id = ?, slot_id = ?, counts = ? WHERE id = ?`, [event.id, event.slot(row.starts_at, row.vote_ref), row.counts === 0 ? 0 : 1, id]);
         }
         if (row.cube_name) {
           const cube = event ? event.cube(row.cube_name, deck)

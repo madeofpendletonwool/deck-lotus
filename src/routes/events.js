@@ -10,6 +10,7 @@ import { authenticate, sessionOnly } from '../middleware/auth.js';
 import {
   addDraft, addPlayers, changeDraft, changeEvent, changePlayer, createEvent, deleteEvent, eventActivity, getEvent, listEvents, mergePlayer, moveIn, moveOut, removePlayer,
 } from '../services/eventService.js';
+import { addVote, changeStaging, changeVote, changeVoter, deleteVote, moveSeat, publishPods, signUp, startPods, unpublishPods } from '../services/cubeVoteService.js';
 import { eventShare } from '../services/tournamentLiveService.js';
 import { inEvent } from '../services/tournamentPeopleService.js';
 
@@ -43,6 +44,19 @@ router.post('/:id/drafts', authenticate, handle((userId, req) => addDraft(userId
 router.put('/:id/drafts/:draft', authenticate, handle((userId, req) => changeDraft(userId, id(req), number(req.params.draft), req.body)));
 router.post('/:id/drafts/:draft/in', authenticate, handle((userId, req) => moveIn(userId, id(req), number(req.params.draft), req.body)));
 router.post('/:id/drafts/:draft/out', authenticate, handle((userId, req) => moveOut(userId, id(req), number(req.params.draft), req.body)));
+
+// Players rank the cubes for a time slot, and pods are made by it
+const vote = (req) => number(req.params.vote);
+router.post('/:id/votes', authenticate, handle((userId, req) => addVote(userId, id(req), req.body), 201));
+router.put('/:id/votes/:vote', authenticate, handle((userId, req) => changeVote(userId, id(req), vote(req), req.body)));
+router.delete('/:id/votes/:vote', authenticate, handle((userId, req) => deleteVote(userId, id(req), vote(req))));
+router.post('/:id/votes/:vote/people', authenticate, handle((userId, req) => signUp(userId, id(req), vote(req), req.body)));
+router.put('/:id/votes/:vote/people/:player', authenticate, handle((userId, req) => changeVoter(userId, id(req), vote(req), number(req.params.player), req.body)));
+router.post('/:id/votes/:vote/pods', authenticate, handle((userId, req) => changeStaging(userId, id(req), vote(req), req.body)));
+router.post('/:id/votes/:vote/publish', authenticate, handle((userId, req) => publishPods(userId, id(req), vote(req), req.body)));
+router.delete('/:id/votes/:vote/publish', authenticate, handle((userId, req) => unpublishPods(userId, id(req), vote(req))));
+router.post('/:id/votes/:vote/seat', authenticate, handle((userId, req) => moveSeat(userId, id(req), vote(req), req.body)));
+router.post('/:id/votes/:vote/start', authenticate, handle((userId, req) => startPods(userId, id(req), vote(req), req.body)));
 
 // The link lets anyone who has it report results
 router.get('/:id/share', ...session, handle((userId, req) => eventShare.getShare(userId, id(req))));

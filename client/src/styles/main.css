@@ -7447,3 +7447,9 @@ a.cd-fact:hover { border-color: var(--border-strong); }
   .admin-row-actions .btn { flex: 1 1 auto; }
   .admin-row-actions .btn-danger { flex-grow: 0; }
 }
+
+/* A match that a tournament keeps up to date, on the cube's Events */
+.ev-fed-match { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline; gap: var(--space-3); padding: 8px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.ev-fed-match span { overflow-wrap: anywhere; }
+.ev-fed-match span:last-child { text-align: right; }
+.ev-fed-match strong { min-width: 3rem; text-align: center; }

@@ -439,3 +439,73 @@
 #live .an-note { margin-top: var(--space-3); }
 #live .lv-pod h3 { margin-top: var(--space-3); color: var(--text-secondary); font-size: 0.875rem; font-weight: 600; }
 .lv-pairs small { display: block; color: var(--text-muted); font-weight: 400; }
+
+/* Events that hold several drafts */
+.te-tag { padding: 1px 7px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 0.75rem; font-style: normal; }
+.te-part { margin-bottom: var(--space-4); }
+.te-part h3 { margin: 0 0 var(--space-2); font-size: 1rem; }
+.te-drafts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.te-draft { display: flex; flex-direction: column; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.te-draft.playing { border-color: var(--primary); }
+.te-open { display: grid; flex: 1; align-content: start; gap: 4px; width: 100%; min-height: 76px; padding: var(--space-3) var(--space-3) var(--space-2); background: none; border: none; border-radius: inherit; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.te-open:hover strong { color: var(--primary); }
+.te-open strong { font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+.te-facts, .te-flags { color: var(--text-muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.te-flags span { display: block; }
+.te-state { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; color: var(--text-secondary); font-size: 0.875rem; }
+.te-state b { min-width: 0; color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.te-state .tn-time { margin: 0 0 0 auto; font-size: 1.125rem; }
+.te-draft .tn-more { align-self: flex-end; margin: 0 6px 6px; }
+.te-add { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
+.te-people { max-width: 640px; }
+.te-people .gone .name { opacity: 0.6; }
+.te-rule { max-width: 640px; margin-top: var(--space-3); }
+.te-rule p { margin: 0 0 6px; }
+.te-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--space-2); }
+.te-bar .btn { max-width: 100%; min-height: 36px; overflow-wrap: anywhere; white-space: normal; text-align: left; }
+.te-pick { margin-bottom: var(--space-3); }
+.te-pick h4 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--space-2); margin: 0 0 6px; color: var(--text-secondary); font-size: 0.875rem; font-weight: 500; }
+.te-names { display: flex; flex-wrap: wrap; gap: 6px; max-height: 260px; overflow-y: auto; }
+.te-names .btn { max-width: 100%; min-height: 36px; overflow-wrap: anywhere; white-space: normal; text-align: left; }
+.te-names small { margin-left: 6px; color: var(--text-muted); }
+.te-place { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 0.875rem; }
+.te-place p { min-width: 0; margin: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.te-place .btn { flex: none; }
+.tn-field { display: grid; gap: 4px; color: var(--text-secondary); font-size: 0.875rem; }
+.tn-field small { color: var(--text-muted); font-size: 0.8125rem; }
+.tn-field select { width: 100%; min-width: 0; }
+.tn-dialog [hidden] { display: none; }
+.tn-effects { margin: 0; padding-left: 1.1rem; color: var(--text-secondary); font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.tn-effects li + li { margin-top: 4px; }
+.tn-effects strong { color: var(--text); }
+.tn-choice, .tn-who { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tn-choice .btn { display: grid; justify-content: stretch; gap: 2px; width: 100%; min-height: 48px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.tn-choice span { color: var(--text-muted); font-size: 0.8125rem; font-weight: 400; }
+.tn-who label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--space-2); }
+.tn-who span { min-width: 0; overflow-wrap: anywhere; }
+.tn-who small { display: block; color: var(--warning); }
+.tn-who select { width: 100%; min-width: 0; }
+
+/* An event on the public page */
+.le-now { display: grid; gap: var(--space-3); }
+.le-draft > h3, .le-title { margin: 0 0 var(--space-2); font-size: 1rem; overflow-wrap: anywhere; }
+.le-draft + .le-draft { margin-top: var(--space-4); }
+.le-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: 4px; }
+.le-head h3 { min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.le-head .tn-time { margin: 0; font-size: 1.25rem; }
+.le-head p { margin: 0; color: var(--text-secondary); font-size: 0.8125rem; }
+.le-list { margin: 0 0 var(--space-4); padding: 0; list-style: none; }
+.le-list li { border-bottom: 1px solid var(--border); }
+.le-list button { display: grid; gap: 2px; width: 100%; min-height: 56px; padding: 10px 0; background: none; border: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.le-list strong { font-weight: 600; overflow-wrap: anywhere; }
+.le-list span { color: var(--text-secondary); font-size: 0.875rem; overflow-wrap: anywhere; }
+.le-list .mine { color: var(--primary); }
+.le-back { margin-bottom: var(--space-3); }
+#live .te-rule p + p, #live .an-note + .an-note { margin-top: var(--space-2); }
+/* The overall standings fit a phone: names wrap, and how many drafts someone played makes room for the tiebreakers. */
+.tn-standings.te-overall tbody th { max-width: none; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .te-overall .drafts { display: none; }
+  .tn-standings.te-overall th, .tn-standings.te-overall td { padding-inline: 3px; font-size: 0.8125rem; }
+  .tn-standings.te-overall thead th { font-size: 0.6875rem; }
+}

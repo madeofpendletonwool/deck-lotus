@@ -23,7 +23,7 @@ export async function loadMatches() {
 function found() {
   const q = search.trim().toLowerCase();
   if (!q) return history.tournaments;
-  return history.tournaments.map((t) => ([t.name, t.deck?.name].some((x) => x?.toLowerCase().includes(q)) ? t
+  return history.tournaments.map((t) => ([t.name, t.event, t.deck?.name].some((x) => x?.toLowerCase().includes(q)) ? t
     : { ...t, matches: t.matches.filter((m) => m.opponent?.toLowerCase().includes(q)) })).filter((t) => t.matches.length);
 }
 
@@ -41,7 +41,7 @@ const words = (m) => ({
 function eventHtml(t) {
   const r = recordOf(t.matches);
   const date = t.date ? new Date(`${t.date.replace(' ', 'T')}Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  const facts = [date, `as ${esc(t.player)}`, t.place ? `${placeText(t.place)} of ${t.players}` : t.phase === 'done' ? '' : 'not finished', t.team ? teamText(t.team) : ''].filter(Boolean).join(' · ');
+  const facts = [t.event && esc(t.event), date, `as ${esc(t.player)}`, t.place ? `${placeText(t.place)} of ${t.players}` : t.phase === 'done' ? '' : 'not finished', t.team ? teamText(t.team) : ''].filter(Boolean).join(' · ');
   return `<section class="mt-event"><header><div><h3>${esc(t.name || 'Tournament')}</h3><p>${facts}</p></div><strong>${r.win}-${r.loss}-${r.draw}</strong></header>
     ${t.matches.length ? `<ul>${t.matches.map((m) => `<li class="${m.result ?? ''}"><span class="stage">${esc(m.stage)}</span><span class="who">${m.opponent ? esc(m.opponent) : ''}</span><span class="how">${words(m)}</span></li>`).join('')}</ul>` : '<p class="muted">No matches yet.</p>'}
     ${t.deleted ? "<p class=\"muted\">The tournament was deleted. This is your own copy.</p>" : ''}
@@ -80,7 +80,8 @@ export async function pickDeck(select) {
 
 export async function forgetMatches(key) {
   const t = history.tournaments.find((x) => x.key === key);
-  const message = t.deleted ? 'The tournament was deleted, so this is the only copy of your matches.' : `Your account is no longer linked to ${t.player}. The tournament itself doesn't change.`;
+  const message = t.deleted ? 'The tournament was deleted, so this is the only copy of your matches.' : t.shared ? `Your account is no longer linked to ${t.player} at ${t.event}, so its other drafts go too. The event itself doesn't change.`
+    : `Your account is no longer linked to ${t.player}. The tournament itself doesn't change.`;
   if (!(await confirmDialog({ title: `Remove ${t.name || 'this tournament'} from your matches?`, message, confirmText: 'Remove', danger: true }))) return;
   history = await store.forgetMatches(key);
 }

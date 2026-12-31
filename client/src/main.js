@@ -72,7 +72,7 @@ function parseRoute(pathname) {
   const sub = pathname.match(/^\/(sets|exchange)\/[^/]+\/?$/);
   if (sub) return { page: sub[1], deckId: null };
   if (/^\/inventory\/value\/?$/.test(pathname)) return { page: 'value', deckId: null };
-  if (/^\/tournament\/matches\/?$/.test(pathname)) return { page: 'tournament', deckId: null };
+  if (/^\/tournament\/(\d+|matches|event\/\d+(\/\d+)?)\/?$/.test(pathname)) return { page: 'tournament', deckId: null };
   if (/^\/inventory\/locations\/?$/.test(pathname)) return { page: 'inventory-locations', deckId: null };
 
   const page = pathname.replace(/^\/|\/$/g, '');

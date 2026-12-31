@@ -2,6 +2,9 @@
  * Cube event records: events, the seats at each (player, pool, built deck, data-quality flags)
  * and their matches. Analysis happens in the browser (client/src/utils/cubeEvents.js); this
  * keeps the records and hands them back with the card data the analysis needs.
+ *
+ * An event can come from a tournament (cubeFeedService.js). Its players and matches are the tournament's then,
+ * and only change there; decks, photos, notes, name and date are entered here as always.
  */
 import db from '../db/connection.js';
 import crypto from 'crypto';
@@ -11,6 +14,7 @@ import { fileURLToPath } from 'url';
 import { parseDeckList } from './importService.js';
 import { resolveCardNames } from './cardService.js';
 import { pairNextRound, roundStatus } from '../../shared/swiss.js';
+import { feederOf, stopFeeding } from './cubeFeedService.js';
 
 const KINDS = new Set(['draft', 'sealed', 'other']);
 const SOURCES = new Set(['manual', 'bots', 'import']);
@@ -31,6 +35,13 @@ function ownedEvent(deckId, userId, eventId) {
   ownedCube(deckId, userId);
   const event = db.get(`SELECT * FROM cube_events WHERE id = ? AND deck_id = ?`, [eventId, deckId]);
   if (!event) throw bad('Event not found', 404);
+  return event;
+}
+
+/** The same, for a change to its players or matches: not when a tournament looks after those. */
+function ownResults(deckId, userId, eventId) {
+  const event = ownedEvent(deckId, userId, eventId);
+  if (feederOf(eventId)) throw bad('The players and results of this event come from a tournament. Change them there', 409);
   return event;
 }
 
@@ -150,7 +161,7 @@ export function listEvents(deckId, userId) {
   const photos = ids.length ? db.all(`SELECT id, event_id, seat_id FROM cube_event_photos WHERE event_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`, ids) : [];
 
   const names = new Set();
-  const byEvent = new Map(events.map((e) => [e.id, { ...e, seats: [], matches: [], photos: [] }]));
+  const byEvent = new Map(events.map((e) => [e.id, { ...e, tournament: feederOf(e.id), seats: [], matches: [], photos: [] }]));
   for (const row of seats) {
     const seat = seatRow(row);
     for (const [n] of seat.main) names.add(n);
@@ -254,6 +265,10 @@ export function createEvent(deckId, userId, body = {}) {
 export function updateEvent(deckId, userId, eventId, body = {}) {
   const event = ownedEvent(deckId, userId, eventId);
   const fields = readEventFields(body, event);
+  if (feederOf(eventId)) {
+    delete fields.rounds;
+    delete fields.best_of;
+  }
   const keys = Object.keys(fields);
   if (keys.length) {
     db.run(`UPDATE cube_events SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [...keys.map((k) => fields[k]), eventId]);
@@ -263,12 +278,13 @@ export function updateEvent(deckId, userId, eventId, body = {}) {
 export function deleteEvent(deckId, userId, eventId) {
   ownedEvent(deckId, userId, eventId);
   const files = db.all(`SELECT filename FROM cube_event_photos WHERE event_id = ?`, [eventId]);
+  stopFeeding(eventId);
   db.run(`DELETE FROM cube_events WHERE id = ?`, [eventId]);
   for (const f of files) removePhotoFile(f.filename);
 }
 
 export function addSeat(deckId, userId, eventId, body = {}) {
-  ownedEvent(deckId, userId, eventId);
+  ownResults(deckId, userId, eventId);
   const { n, top } = db.get(`SELECT COUNT(*) as n, MAX(seat) as top FROM cube_event_seats WHERE event_id = ?`, [eventId]);
   if (n >= MAX_SEATS) throw bad(`At most ${MAX_SEATS} seats`);
   const r = db.transaction(() => insertSeat(eventId, (top || 0) + 1, body));
@@ -280,6 +296,8 @@ export function updateSeat(deckId, userId, eventId, seatId, body = {}) {
   ownedEvent(deckId, userId, eventId);
   eventSeat(eventId, seatId);
   const fields = {};
+  // Whose seat it is and whether they dropped are the tournament's to say. The rest of the form is saved
+  if (feederOf(eventId)) body = { ...body, player: undefined, dropped: undefined, seat: undefined };
   if (body.player !== undefined) fields.player = text(body.player, 60) || 'Player';
   const deck = readDeck(body);
   if (deck.main) fields.main = JSON.stringify(deck.main);
@@ -300,7 +318,7 @@ export function updateSeat(deckId, userId, eventId, seatId, body = {}) {
 }
 
 export function deleteSeat(deckId, userId, eventId, seatId) {
-  ownedEvent(deckId, userId, eventId);
+  ownResults(deckId, userId, eventId);
   eventSeat(eventId, seatId);
   db.run(`DELETE FROM cube_event_seats WHERE id = ?`, [seatId]);
   touch(eventId);
@@ -314,7 +332,7 @@ function eventState(eventId) {
 
 /** Pair the next Swiss round. Byes are recorded as a reported 2–0 win. */
 export function pairRound(deckId, userId, eventId) {
-  const event = ownedEvent(deckId, userId, eventId);
+  const event = ownResults(deckId, userId, eventId);
   const { seats, matches } = eventState(eventId);
   const status = roundStatus(matches);
   if (status.open) throw bad(`Round ${status.current} still has ${status.open} match${status.open === 1 ? '' : 'es'} without a result`);
@@ -334,7 +352,7 @@ export function pairRound(deckId, userId, eventId) {
 
 /** Take back a round's pairings, as long as none of its results have been entered. */
 export function unpairRound(deckId, userId, eventId, round) {
-  ownedEvent(deckId, userId, eventId);
+  ownResults(deckId, userId, eventId);
   const { current } = roundStatus(eventState(eventId).matches);
   if (round !== current) throw bad('Only the latest round can be taken back');
   const { n } = db.get(`SELECT COUNT(*) as n FROM cube_event_matches WHERE event_id = ? AND round = ? AND reported = 1 AND seat_b IS NOT NULL`, [eventId, round]);
@@ -354,7 +372,7 @@ function readResult(body, bestOf) {
 
 /** Add a match by hand (for records from an event run elsewhere). */
 export function addMatch(deckId, userId, eventId, body = {}) {
-  const event = ownedEvent(deckId, userId, eventId);
+  const event = ownResults(deckId, userId, eventId);
   const a = eventSeat(eventId, int(body.seat_a, 0, Number.MAX_SAFE_INTEGER, 0));
   const b = body.seat_b == null || body.seat_b === '' ? null : eventSeat(eventId, int(body.seat_b, 0, Number.MAX_SAFE_INTEGER, 0));
   if (b && a.id === b.id) throw bad('A player cannot play themselves');
@@ -368,7 +386,7 @@ export function addMatch(deckId, userId, eventId, body = {}) {
 }
 
 export function updateMatch(deckId, userId, eventId, matchId, body = {}) {
-  const event = ownedEvent(deckId, userId, eventId);
+  const event = ownResults(deckId, userId, eventId);
   const match = db.get(`SELECT * FROM cube_event_matches WHERE id = ? AND event_id = ?`, [matchId, eventId]);
   if (!match) throw bad('Match not found', 404);
   const fields = readResult(body, event.best_of);
@@ -382,7 +400,7 @@ export function updateMatch(deckId, userId, eventId, matchId, body = {}) {
 }
 
 export function deleteMatch(deckId, userId, eventId, matchId) {
-  ownedEvent(deckId, userId, eventId);
+  ownResults(deckId, userId, eventId);
   const info = db.run(`DELETE FROM cube_event_matches WHERE id = ? AND event_id = ?`, [matchId, eventId]);
   if (!info.changes) throw bad('Match not found', 404);
   touch(eventId);
@@ -509,9 +527,10 @@ export function eventsForBackup(deckIds) {
 
 /**
  * Restore events for decks that came back from a backup. Decks that already have events of
- * their own (restored over themselves) keep them. Returns how many events were restored.
+ * their own (restored over themselves) keep them. Returns how many events were restored, and notes
+ * the new ids of events and seats in `ids`: { events, seats }.
  */
-export function restoreEvents(data, deckIdMap, errors = []) {
+export function restoreEvents(data, deckIdMap, errors = [], ids = { events: new Map(), seats: new Map() }) {
   const events = Array.isArray(data?.cube_events) ? data.cube_events : [];
   if (!events.length) return 0;
   const hasEvents = db.prepare('SELECT 1 FROM cube_events WHERE deck_id = ? LIMIT 1');
@@ -562,6 +581,8 @@ export function restoreEvents(data, deckIdMap, errors = []) {
             [eventId, int(m.round, 1, 20, 1), a, b, int(m.wins_a, 0, 7, 0), int(m.wins_b, 0, 7, 0), int(m.draws, 0, 5, 0), m.reported ? 1 : 0]
           );
         }
+        ids.events.set(e.id, eventId);
+        for (const [was, now] of seatMap) ids.seats.set(was, now);
       });
       restored++;
     } catch (err) {

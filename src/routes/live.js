@@ -1,11 +1,11 @@
 /**
- * The public tournament page's data. No sign-in: the token in the address is the credential, and a
+ * The public page's data, of a tournament or of an event with its drafts. No sign-in: the token in the address is the credential, and a
  * phone that picked a name sends its own secret in X-Phone-Secret.
  *
  *   GET    /:token?v=       the tournament, or { same: true } when `v` is still the latest version
  *   PUT    /:token/me       { player }: pick a name for this phone
  *   DELETE /:token/me       let go of it
- *   POST   /:token/results  { id, round, opponent, score: [mine, theirs, draws] }
+ *   POST   /:token/results  { id, round, opponent, score: [mine, theirs, draws], draft: in an event }
  */
 import express from 'express';
 import { letGoOfName, pickName, readLive, reportResult } from '../services/tournamentLiveService.js';
@@ -37,7 +37,7 @@ const handle = (fn, write = false) => (req, res) => {
   try {
     const page = readLive(token, { v: req.query.v, secret }); // throws when the link is off
     if (write ? !writes(token) || !phoneWrites(secret) : !reads(token)) return slowDown();
-    res.json(write ? fn(token, { ...req.body, secret }) : page);
+    res.json(write ? fn(token, { ...req.body, secret, v: req.query.v }) : page);
   } catch (error) {
     if (error.gone && !guesses(clientKey(req))) return slowDown();
     refuse(error);

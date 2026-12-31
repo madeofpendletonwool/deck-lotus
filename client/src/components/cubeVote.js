@@ -82,7 +82,7 @@ function votersHtml(vote) {
   return `${host && vote.state !== 'closed' ? `<div class="tn-actions cv-main">${vote.state === 'setup' ? btn('vote-open', 'Open voting', 'primary') : btn('vote-close', 'Close voting and make pods', 'primary', all.length < 2 ? 'disabled' : '')}
       ${vote.state === 'open' && waiting && all.length > 1 ? `<span class="muted">${waiting} ${waiting === 1 ? "hasn't" : "haven't"} ranked anything. They're put wherever it fits.</span>` : ''}</div>` : ''}
     <section class="te-part"><h3>Signed up <span class="muted">${all.length}</span></h3>
-      <form class="tn-add tn-waiting" data-form="vote-people"><input type="text" class="tn-input" name="names" placeholder="Add someone new, or several with commas" autocomplete="off" enterkeyhint="done" aria-label="Players to add"><button type="submit" class="btn btn-secondary">Add</button></form>
+      <form class="tn-add tn-waiting" data-form="vote-people"><input type="text" class="tn-input" name="names" placeholder="Add someone new" autocomplete="off" enterkeyhint="done" aria-label="Players to add"><button type="submit" class="btn btn-secondary">Add</button></form>
       ${rest.length ? `<div class="te-pick"><h4>From the event's list ${rest.length > 1 ? btn('vote-all', `Add all ${rest.length}`, 'ghost btn-sm') : ''}</h4><div class="te-names">${rest.map((p) => btn('vote-in', esc(p.name), 'secondary btn-sm', `data-id="${p.id}"`)).join('')}</div></div>` : ''}
       ${rows ? `<ul class="tn-people te-people">${rows}</ul>` : '<p class="muted">Nobody yet. Players sign up by voting on their phone.</p>'}</section>`;
 }
@@ -114,7 +114,7 @@ function stagingHtml(vote) {
     ${staging.pods.length ? `<ul class="cv-sum" aria-label="How it turns out">${count(sum.places[0], 'first choice')}${count(sum.places[1], 'second choice')}${count(sum.places.slice(2).flat(), 'lower choice')}${count(sum.any, 'ranked nothing')}${count(sum.unranked, "at a cube they didn't rank", true)}${count(sum.avoid, 'at a cube they avoid', true)}</ul>` : ''}
     <div class="tn-actions cv-main">${btn('pods-publish', pods ? `Publish ${pods === 1 ? 'the pod' : `the ${pods} pods`}` : 'Publish the pods', 'primary', pods ? '' : 'disabled')}
       ${btn('pods-suggest', 'Suggest again')}${btn('pods-add', 'Add a table')}${vote.undos ? btn('pods-undo', 'Undo', 'ghost') : ''}</div>
-    <p class="an-note cv-hint">Only you and the organizers see this. Tap a player to move or swap them.</p>
+    <p class="an-note cv-hint">Only organizers see this. Tap a player to move or swap them.</p>
     ${ideasHtml(vote, ctx)}
     ${waiting.length ? `<section class="te-part"><h3>No table yet <span class="muted">${waiting.length}</span></h3><div class="te-names cv-waiting">${waiting.map((id) => btn('pods-person', esc(nameOf(id)), 'secondary btn-sm', `data-id="${id}"`)).join('')}</div></section>` : ''}
     <ul class="cv-pods">${staging.pods.map((pod, i) => podHtml(vote, pod, i, ctx)).join('')}</ul>
@@ -125,7 +125,7 @@ const tone = (c) => (c.kind === 'ranked' ? (c.place === 1 ? 'first' : '') : c.ki
 function podHtml(vote, pod, i, ctx) {
   const seats = seatsOf(vote.staging, ctx);
   const item = (act, label) => btn(act, label, 'ghost', `data-id="${pod.id}"`);
-  return `<li class="cv-pod ${pod.locked ? 'locked' : ''}"><header><div><h3>Pod ${i + 1}</h3><p>${esc(cubeName(vote, pod.cube))}</p></div><span class="cv-size">${plural(pod.people.length, 'player')}${pod.locked ? '<em class="te-tag">Locked</em>' : ''}</span></header>
+  return `<li class="cv-pod ${pod.locked ? 'locked' : ''}"><header><div><h3>Pod ${i + 1}</h3><p>${esc(cubeName(vote, pod.cube))}</p></div><span class="cv-size">${plural(pod.people.filter((id) => seats.has(id)).length, 'player')}${pod.locked ? '<em class="te-tag">Locked</em>' : ''}</span></header>
     ${pod.people.length ? `<ol>${pod.people.map((id) => {
     const c = seats.get(id);
     return `<li><button type="button" data-act="pods-person" data-id="${id}" class="${c ? tone(c) : 'gone'}"><span>${esc(nameOf(id))}</span><small>${vote.staging.kept.includes(id) ? 'stays, ' : ''}${c ? wordOf(c) : 'not playing'}</small></button></li>`;
@@ -139,8 +139,9 @@ function ideasHtml(vote, ctx) {
   if (!ideas.length) return '';
   const label = podLabel(vote);
   const pod = (id) => esc(label(vote.staging.pods.find((p) => p.id === id)));
-  const who = (w) => `${esc(nameOf(w.id))} ${w.from.cost === w.to.cost ? `stays at ${wordOf(w.to)}` : `goes from ${wordOf(w.from)} to ${wordOf(w.to)}`}`;
-  return `<section class="te-part"><h3>Worth changing</h3><ul class="cv-ideas">${ideas.map(({ op, who: people, fixes }) => `<li><div><strong>${op.type === 'swap' ? `Swap ${esc(nameOf(op.a))} and ${esc(nameOf(op.b))}` : `Move ${esc(nameOf(op.person))} to ${pod(op.to)}`}</strong><span>${people.map(who).join(', ')}.${fixes ? '' : ' Nobody is worse off.'}</span></div>
+  const cube = (c) => ({ ranked: `their ${wordOf(c)}`, avoid: 'a cube they avoid', unranked: "a cube they didn't rank" })[c.kind];
+  const who = (w) => `${esc(nameOf(w.id))} ${w.to.kind === 'any' ? 'ranked nothing' : `gets ${cube(w.to)}${w.from.cost === w.to.cost ? ' either way' : ` instead of ${cube(w.from)}`}`}.`;
+  return `<section class="te-part"><h3>Worth changing</h3><ul class="cv-ideas">${ideas.map(({ op, who: people }) => `<li><div><strong>${op.type === 'swap' ? `Swap ${esc(nameOf(op.a))} and ${esc(nameOf(op.b))}` : `Move ${esc(nameOf(op.person))} to ${pod(op.to)}`}</strong><span>${people.map(who).join(' ')}</span></div>
     ${btn('pods-idea', op.type === 'swap' ? 'Swap' : 'Move', 'secondary btn-sm', `data-op="${esc(JSON.stringify(op))}"`)}</li>`).join('')}</ul></section>`;
 }
 

@@ -240,7 +240,7 @@ export function publishPods(userId, eventId, id, { rev } = {}) {
     if (alone >= 0) throw fail(409, `${names.get(pods[alone].people[0])} is alone in a pod. Move them first`);
     if (db.get(`SELECT COUNT(*) AS n FROM tournaments WHERE event_id = ?`, [event.id]).n + pods.length > MAX_DRAFTS) throw fail(400, `An event can have ${MAX_DRAFTS} drafts at most`);
     pods.forEach((pod, i) => {
-      const data = newTournament({ name: vote.name ? `${vote.name}, pod ${i + 1}` : `Pod ${i + 1}`, format: settings.format, timerMinutes: settings.timerMinutes, players: pod.people.map((p) => names.get(p)) });
+      const data = newTournament({ name: vote.name ? `${vote.name} pod ${i + 1}` : `Pod ${i + 1}`, format: settings.format, timerMinutes: settings.timerMinutes, players: pod.people.map((p) => names.get(p)) });
       const draft = createTournament(event.user_id, { ref: refOf(vote, pod.id), data });
       if (draft.event) return;
       db.run(`UPDATE tournaments SET event_id = ?, slot_id = ?, counts = ?, feeds = ? WHERE id = ?`, [event.id, vote.slot_id, settings.counts ? 1 : 0, settings.feeds ? 1 : 0, draft.id]);

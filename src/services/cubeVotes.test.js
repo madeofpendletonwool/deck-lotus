@@ -199,7 +199,7 @@ test('from closed to started, once, whoever presses and however often', async ()
   const publish = () => ['owner', 'co', 'owner'].map((who) => call(WHO[who], 'POST', `${t.at}/publish`, { rev: v.podsRev }));
   assert.deepEqual((await Promise.all(publish())).map((r) => r.status), [200, 200, 200]);
   const pods = t.event().drafts.filter((d) => d.data.name !== 'Other');
-  assert.deepEqual(pods.map((d) => [d.data.name, d.data.phase, d.startsAt, d.data.players.length]), [['Saturday, pod 1', 'setup', 1.8e12, 8], ['Saturday, pod 2', 'setup', 1.8e12, 8]]);
+  assert.deepEqual(pods.map((d) => [d.data.name, d.data.phase, d.startsAt, d.data.players.length]), [['Saturday pod 1', 'setup', 1.8e12, 8], ['Saturday pod 2', 'setup', 1.8e12, 8]]);
   assert.deepEqual(pods.map((d) => d.cube.id), [t.c[0], t.c[1]]);
   // In the seats that were staged
   assert.deepEqual(pods[0].data.players.map((p) => pods[0].who[p.id]), v.staging.pods[0].people);
@@ -213,7 +213,7 @@ test('from closed to started, once, whoever presses and however often', async ()
   const m = drafts[0].data.matches[0];
   svc.changeTournament(ann.id, drafts[0].id, { ops: [{ type: 'result', round: 1, a: m.seat_a, b: m.seat_b, score: [2, 0, 0] }] });
   const [record] = cubeEvents.listEvents(t.deck, ann.id).events;
-  assert.deepEqual([record.name, record.matches.filter((x) => x.reported).length], ['Weekend: Saturday, pod 1', 1]);
+  assert.deepEqual([record.name, record.matches.filter((x) => x.reported).length], ['Weekend: Saturday pod 1', 1]);
   // Too late to take them back, or to move somebody
   assert.equal((await call(WHO.owner, 'DELETE', `${t.at}/publish`)).status, 409);
   assert.match((await call(WHO.owner, 'POST', `${t.at}/seat`, { person: one, to: drafts[1].id })).body.error, /has started/);

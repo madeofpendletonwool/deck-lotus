@@ -25,8 +25,8 @@ export async function openVote({ vote = null, done }) {
   const listed = event.cubes.map((c) => [`id:${c.id}`, c.name]);
   const mine = own.filter((d) => !event.cubes.some((c) => c.deck === d.id)).map((d) => [`deck:${d.id}`, `${d.name} (yours)`]);
   const ref = Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(16).padStart(2, '0')).join('');
-  const count = Array.from({ length: MAX_TABLES }, (_, i) => [i + 1, i ? `Up to ${i + 1} tables` : '1 table']);
-  const seats = Array.from({ length: MAX_SEATS - 1 }, (_, i) => MAX_SEATS - i).map((n) => [n, `${n} seats${n === MAX_SEATS ? ' at most' : ''}`]);
+  const count = Array.from({ length: MAX_TABLES }, (_, i) => [i + 1, i ? `${i + 1} tables` : '1 table']);
+  const seats = Array.from({ length: MAX_SEATS - 1 }, (_, i) => MAX_SEATS - i).map((n) => [n, `${n} a table`]);
   const cubesHtml = () => `${cubes.length ? `<ul class="cv-choices">${cubes.map((c, i) => `<li><strong>${esc(c.name)}</strong><button type="button" class="btn btn-ghost btn-sm" data-do="drop" data-value="drop:${i}" aria-label="Remove ${esc(c.name)}">Remove</button>
         ${select(`tables${i}`, count, c.tables)}${select(`seats${i}`, seats, c.seats)}</li>`).join('')}</ul>` : ''}
     ${cubes.length < MAX_CHOICES ? select('add', [['', cubes.length ? 'Add another cube…' : 'Add a cube…'], ...[...listed, ...mine].filter(([key]) => !cubes.some((c) => c.key === key)), ['other', 'One that isn\'t in this list…']], '') : ''}
@@ -48,7 +48,7 @@ export async function openVote({ vote = null, done }) {
     html: `<h2>${vote ? 'Change the cube vote' : 'New cube vote'}</h2>
       ${vote ? '' : '<p class="muted">Players rank the cubes on their phones, and Deck Lotus makes the pods.</p>'}
       ${field('Name', text('name', vote?.name ?? '', 'maxlength="60" placeholder="Saturday morning"'))}
-      ${locked ? '' : `<section><h3>Cubes to choose from</h3><div class="cv-cubes" data-part="cubes">${cubesHtml()}</div></section>`}
+      ${locked ? '' : `<section><h3>Cubes to choose from</h3><p class="muted">With how many tables there can be of each, and how many players fit at one.</p><div class="cv-cubes" data-part="cubes">${cubesHtml()}</div></section>`}
       ${field('Starts', `<input type="datetime-local" class="tn-input" name="startsAt" value="${toField(vote?.startsAt)}">`, 'If you know already.')}
       ${vote || !people ? '' : toggle('everyone', false, `Sign up everyone on the list (${people})`, 'Off: whoever votes is signed up, and you can add others.')}
       ${locked ? '' : `<details class="cv-more"><summary class="btn btn-ghost">More settings</summary><div>
@@ -106,7 +106,7 @@ export function openRanking({ vote, id, done }) {
   const blind = row && !row.ranks && row.ranked;
   const form = formDialog({
     label: person.name,
-    html: `<h2>${esc(person.name)}</h2><p class="muted">${blind ? 'They ranked the cubes already, and only the organizer can see how. What you save here replaces it.' : 'Tap the cubes in the order they like them. What you leave out is fine with them, but not a wish.'}</p>
+    html: `<h2>${esc(person.name)}</h2><p class="muted">${blind ? 'They ranked the cubes already, and only the organizer can see how. What you save here replaces it.' : "Tap the cubes in the order they like them. Leave out what they don't mind either way."}</p>
       <div data-part="ranking">${list()}</div>
       ${row?.playing ? '<button type="button" class="btn btn-ghost" data-do="out">Not playing this time</button>' : ''}
       ${foot(row?.playing ? 'Save' : 'Save and sign up')}`,
@@ -136,18 +136,20 @@ export function openSeat({ vote, id, podName, act, done }) {
     const other = vote.people.find((p) => p.id === x && p.playing);
     if (!other) return null;
     const [mine, theirs, was] = [gets(row, pod), gets(other, at), gets(other, pod)];
-    return { value: `${x}:${pod.id}`, cost: mine.cost + theirs.cost - was.cost, label: `${events.person(x).name}, ${podName(pod)}: ${person.name} gets ${wordOf(mine)}, ${events.person(x).name} ${wordOf(theirs)}` };
+    return { value: `${x}:${pod.id}`, cost: mine.cost + theirs.cost - was.cost, label: `${events.person(x).name}, pod ${pods.indexOf(pod) + 1} (${wordOf(mine)})`,
+      text: `${person.name} goes to ${podName(pod)}: ${wordOf(mine)}. ${events.person(x).name} goes to ${podName(at)}: ${wordOf(theirs)}.` };
   })).filter(Boolean).sort((a, b) => a.cost - b.cost);
   formDialog({
     label: person.name,
-    html: `<h2>${esc(person.name)}</h2><p class="muted">${at ? `In ${esc(podName(at))}, ${esc(row?.playing ? wordOf(gets(row, at)) : 'not playing any more')}.` : 'No table yet.'} ${esc(sayRanking)}</p>
+    html: `<h2>${esc(person.name)}</h2><p>${at ? `${esc(podName(at))}: ${esc(row?.playing ? wordOf(gets(row, at)) : 'not playing any more')}.` : 'No table yet.'}</p><p class="muted">${esc(sayRanking)}</p>
       ${at && row?.playing ? toggle('keep', kept.includes(id), 'Keep at this cube', 'When pods are suggested again.') : ''}
       ${row?.playing && others.length ? `<section><h3>Move to</h3><div class="tn-choices">${others.map((p) => `<button type="button" class="btn btn-secondary cv-to" data-do="to" data-value="to:${p.id}"><span>${esc(podName(p))}</span><small>${plural(p.people.length, 'player')}, ${esc(wordOf(gets(row, p)))}</small></button>`).join('')}</div></section>` : ''}
-      ${swaps.length ? `<section><h3>Or swap with</h3>${select('swap', [['', 'Choose someone…'], ...swaps.map((s) => [s.value, s.label])], '')}</section>` : ''}
+      ${swaps.length ? `<section><h3>Or swap with</h3>${select('swap', [['', 'Choose someone…'], ...swaps.map((s) => [s.value, s.label])], '')}<p class="muted" data-part="why"></p></section>` : ''}
       <section class="cv-else">${row ? '<button type="button" class="btn btn-ghost" data-do="ranking">Change their ranking</button>' : ''}
       ${at ? '<button type="button" class="btn btn-ghost" data-do="to" data-value="none">Take out of the pod</button>' : ''}
       ${row?.playing ? '<button type="button" class="btn btn-ghost" data-do="out">Not playing this time</button>' : ''}</section>
       ${foot('Done')}`,
+    sync: (elements, form) => { if (elements.swap) form.querySelector('[data-part="why"]').textContent = swaps.find((s) => s.value === elements.swap.value)?.text ?? ''; },
     submit: async (elements, what) => {
       const [kind, to] = what.split(':');
       if (kind === 'ranking') { openRanking({ vote, id, done }); return null; }

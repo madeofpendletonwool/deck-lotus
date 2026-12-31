@@ -343,7 +343,7 @@ function voteHtml(v) {
   const mine = choiceIn(v);
   const waiting = !!me.votes[v.id];
   const act = (what) => `data-act="${what}" data-vote="${v.id}"`;
-  const title = `<h2>Which cubes do you want to play?</h2><p class="muted">${[v.name && esc(v.name), v.startsAt && startText(v.startsAt)].filter(Boolean).join(', ')}</p>`;
+  const title = `<h2>Which cubes do you want to play?</h2>${v.name || v.startsAt ? `<p class="muted">${[v.name && esc(v.name), v.startsAt && startText(v.startsAt)].filter(Boolean).join(', ')}</p>` : ''}`;
   if (!me.claimed) {
     return `<section class="lv-me">${title}${me.taken === me.player ? `<p>Another phone already picked ${esc(personName(me.player))}, so this one can't vote. If that's you, ask the organizer to free the name.</p>
       <button type="button" class="btn btn-secondary" data-act="claim">Try again</button>` : '<p class="muted">One moment…</p>'}</section>`;
@@ -355,7 +355,7 @@ function voteHtml(v) {
   const { length } = mine.ranks;
   const some = length + mine.avoids.length > 0;
   return `<section class="lv-me lv-vote">${title}
-    <p>Tap them in order: your favourite first. Avoid the ones you really don't want.</p>
+    <p>Tap them in order: your favorite first. Avoid the ones you really don't want.</p>
     ${rankingHtml(v.cubes, mine, (what, cube) => `${act(what)} data-cube="${cube}"`)}
     <div class="lv-saved" role="status"><strong>${some ? (length ? `You ranked ${length} of ${v.cubes.length}` : 'You ranked nothing yet') : mine.playing ? "You're in, and any cube is fine" : "You haven't voted yet"}</strong> <span>${status}</span></div>
     <div class="lv-agree">${some ? `<button type="button" class="btn btn-ghost" ${act('vote-any')}>Start over</button>` : `<button type="button" class="btn ${mine.playing ? 'btn-ghost' : 'btn-secondary'}" ${act('vote-any')} ${mine.playing ? 'disabled' : ''}>Any cube is fine</button>`}
@@ -467,7 +467,8 @@ const EVENT_TABS = [['me', 'You'], ['drafts', 'Drafts'], ['overall', 'Standings'
 function renderEvent() {
   const { now: on, next } = scheduleOf(page.drafts.map((d) => ({ ...d, data: d })));
   const vote = (page.votes ?? []).find((v) => v.state === 'open');
-  const state = vote ? `Cube vote: ${titleOfVote(vote)}` : on.length ? `On now: ${on.map(titleOf).join(', ')}` : next.length ? `Next: ${titleOf(next[0])}${next[0].startsAt ? ` (${startText(next[0].startsAt)})` : ''}` : over() ? 'Finished' : 'Nothing on right now';
+  const pod = me.player != null && myDrafts().find(isNewPod);
+  const state = pod ? `Next for you: ${titleOf(pod)}` : vote ? `Cube vote: ${titleOfVote(vote)}` : on.length ? `On now: ${on.map(titleOf).join(', ')}` : next.length ? `Next: ${titleOf(next[0])}${next[0].startsAt ? ` (${startText(next[0].startsAt)})` : ''}` : over() ? 'Finished' : 'Nothing on right now';
   const draft = tab === 'drafts' && page.drafts.find((d) => d.id === opened);
   const panel = tab === 'me' ? myEventHtml() : tab === 'overall' ? overallHtml(standings(), { me: me.player, left: page.drafts.filter((d) => !d.counts).map((d) => d.name || 'Draft') }) : draft ? draftHtml(draft) : scheduleHtml();
   draw(page.name, state, '', EVENT_TABS, tab, panel);

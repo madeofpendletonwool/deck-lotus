@@ -7,7 +7,8 @@
  *
  * The owner, co-organizers and judges all use this page: `store.can(<operation>)` says what to show.
  * /tournament/matches is this account's own match history (tournamentMatches.js), and /tournament/event/:id an
- * event (tournamentEvent.js), whose drafts are drawn here like any other tournament.
+ * event (tournamentEvent.js), whose drafts are drawn here like any other tournament, and whose cube votes
+ * are in cubeVote.js.
  */
 import { esc } from '../utils/escape.js';
 import * as store from '../services/tournamentStore.js';
@@ -31,6 +32,7 @@ import {
   eventBarHtml, eventHtml, eventOfDraft, mayStart, notHere, onEventClick, onEventSubmit, openTab, pickHtml, placeHtml, shareEvent, timeText,
 } from './tournamentEvent.js';
 import { openCube, openDraft } from './eventDialogs.js';
+import { onVoteClick, onVoteSubmit, voteById, voteHtml } from './cubeVote.js';
 import '../styles/tournament.css';
 
 const POLL_MS = 5000;
@@ -47,6 +49,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 let root = null;
 let screen = 'open'; // 'open' | 'list' | 'matches' | 'event'
+let voteId = null; // on an event's screen: the cube vote that is open instead
 let tab = 'round';
 let shownRound = null; // null: the current one
 const podRounds = new Map(); // the same for each pod of a team draft: its index -> a round
@@ -159,10 +162,10 @@ async function askInvitations() {
   else whenIdle(render);
 }
 
-/** What the address asks for: { matches, event, draft, single: a tournament that isn't in an event }. */
+/** What the address asks for: { matches, event, draft, vote, single: a tournament that isn't in an event }. */
 function wanted() {
-  const [, , what, id, draft] = window.location.pathname.split('/');
-  return { matches: what === 'matches', event: what === 'event' ? Number(id) : null, draft: Number(draft) || null, single: Number(what) || null };
+  const [, , what, id, draft, vote] = window.location.pathname.split('/');
+  return { matches: what === 'matches', event: what === 'event' ? Number(id) : null, draft: Number(draft) || null, vote: draft === 'vote' ? Number(vote) : null, single: Number(what) || null };
 }
 
 /** Unsaved work first, then whatever is still being played, then a blank one. */
@@ -174,7 +177,7 @@ async function openPage() {
     askedAt = Date.now();
     if (want.event) {
       store.invitations().then((next) => { asked = next; if (visible()) whenIdle(render); }).catch(() => {});
-      await openEvent(want.event, want.draft);
+      await openEvent(want.event, want.draft, false, want.vote);
       return;
     }
     [past, asked, myEvents] = await Promise.all([store.list(), store.invitations().catch(() => []), events.list().catch(() => [])]);
@@ -187,7 +190,7 @@ async function openPage() {
       return;
     }
     // Back on the page: the event that was open, on the same draft
-    if (screen === 'event' && events.current()) { await openEvent(events.current().id); return; }
+    if (screen === 'event' && events.current()) { await openEvent(events.current().id, null, false, voteId); return; }
     if (eventOfDraft()) { setUrl(urlOfDraft(), true); store.pull(); }
     else if (!store.current()) {
       const going = past.find((t) => t.phase === 'playing') ?? past.find((t) => t.phase !== 'done');
@@ -216,8 +219,8 @@ const setUrl = (path, instead = false) => {
 };
 const urlOfDraft = () => (eventOfDraft() ? `/tournament/event/${events.current().id}/${store.current().id}` : '/tournament');
 
-/** An event's page, or one of its drafts. */
-async function openEvent(id = events.current().id, draft = null, instead = false) {
+/** An event's page, or one of its drafts or cube votes. */
+async function openEvent(id = events.current().id, draft = null, instead = false, vote = null) {
   if (events.current()?.id !== id) await events.load(id);
   else pullEvent();
   const row = draft && events.current().drafts.find((d) => d.id === draft);
@@ -226,7 +229,8 @@ async function openEvent(id = events.current().id, draft = null, instead = false
   if (row) show('open', instead);
   else {
     screen = 'event';
-    setUrl(`/tournament/event/${id}`, instead);
+    voteId = voteById(vote) && vote;
+    setUrl(`/tournament/event/${id}${voteId ? `/vote/${voteId}` : ''}`, instead);
     render();
   }
 }
@@ -262,7 +266,7 @@ function render() {
   stale = false;
   if (screen === 'event') {
     if (!events.current()) return;
-    redraw(root, noticesHtml() + eventHtml());
+    redraw(root, noticesHtml() + (voteId ? voteHtml(voteId) : eventHtml()));
     tick();
     if (!ticker) ticker = setInterval(tick, 250);
     return;
@@ -603,9 +607,9 @@ async function addPlayers(players) {
 }
 
 function onSubmit(e) {
-  if (e.target.dataset.form === 'people') {
+  if (['people', 'vote-people'].includes(e.target.dataset.form)) {
     e.preventDefault();
-    onEventSubmit(e.target, render).catch((error) => showToast(error.status ? error.message : 'No connection. Try again in a moment', 'error'));
+    (e.target.dataset.form === 'people' ? onEventSubmit(e.target, render) : onVoteSubmit(e.target, voteId, render)).catch((error) => showToast(error.status ? error.message : 'No connection. Try again in a moment', 'error'));
     return;
   }
   if (e.target.dataset.form !== 'add') return;
@@ -682,11 +686,13 @@ async function onClick(e) {
   const newRound = (op) => { lefts.clear(); apply(op); shownRound = null; podRounds.clear(); render(); };
   try {
     if (await onEventClick(act, btn, { render, openDraft: (draft) => openEvent(events.current().id, draft), openEvent: () => openEvent(), showList, past: () => store.list() })) return;
+    if (await onVoteClick(act, btn, voteId, { render, openEvent: () => openEvent(), share: () => shareEvent(render), openVote: (vote) => { openEvent(events.current().id, null, false, vote); window.scrollTo(0, 0); } })) return;
     switch (act) {
       case 'retry': openPage(); break;
       case 'event': await openEvent(); break;
       case 'open-event': openTab('drafts'); await openEvent(id); break;
       case 'draft': await openEvent(events.current().id, id); break;
+      case 'vote': await openEvent(events.current().id, null, false, id); window.scrollTo(0, 0); break;
       case 'cube': await openCube({ done: render }); break;
       case 'add-person': addPlayers(readNames(btn.dataset.name, t)); break;
       case 'add-free': addPlayers(readNames(notHere(t).filter((p) => !p.busy).map((p) => p.name).join('\n'), t)); break;

@@ -7,7 +7,7 @@
  *
  * `page` is what the server sent, `live` the tournament being drawn and `self` this player's id in it. On a
  * tournament's page those are the same thing; on an event's, use() goes from draft to draft and the phone's name is
- * a person on the event's list.
+ * a person on the event's list. An event can also ask which cubes somebody wants to play (Cube votes, below).
  */
 import { esc } from './utils/escape.js';
 import {
@@ -23,6 +23,7 @@ import {
   RESULTS, SHORT_RESULTS, hasClock, inBracket, matchName, placesOf, roundName, sameScore, scoreOf, table, untimedOf, winnerOf,
 } from '../../shared/tournament.js';
 import { overallStandings, scheduleOf, stillPlaying } from '../../shared/event.js';
+import { rankingHtml, tapAvoid, tapRank } from './components/rankViews.js';
 import './styles/tournament.css';
 
 const POLL_MS = 4000;
@@ -55,9 +56,9 @@ let message = ''; // about this phone's name or result, until the next tap
 let messageAt = null; // the draft it is about, on an event's page
 let opened = null; // the draft that is looked at on an event's page
 
-/** Kept on the phone: { secret, player, claimed: the server knows, pending: a result not sent yet } */
+/** Kept on the phone: { secret, player, claimed: the server knows, pending: a result not sent yet, votes: { [vote id]: a ranking not sent yet } } */
 const KEY = `live:${token}`;
-let me = { secret: randomId(16), player: null, claimed: false, pending: null };
+let me = { secret: randomId(16), player: null, claimed: false, pending: null, votes: {} };
 let first = true; // nothing kept for this link yet
 try {
   first = !localStorage.getItem(KEY);
@@ -100,7 +101,7 @@ const myMatch = () => (isTeam(live) ? live.matches.find((m) => plays(m) && toPla
 /** The same for all of an event's drafts together, or for the one tournament. */
 function turns() {
   if (!page.event) { use(page); return myTurn(); }
-  return myDrafts().filter((d) => d.phase === 'playing').map((d) => { use(d); return `${d.id}/${myTurn()}`; }).join();
+  return myDrafts().filter((d) => d.phase === 'playing' || isNewPod(d)).map((d) => { use(d); return `${d.id}/${myTurn()}`; }).join();
 }
 /** What this phone is waiting for: it changes when there's somebody new to play. */
 const myTurn = () => {
@@ -163,13 +164,16 @@ function whole(data) {
 
 /** Take in what the server sent, and draw it if anything changed. */
 function hear(data) {
-  if (data.same) return;
+  if (data.same) {
+    if (page && data.mine) page.mine = data.mine;
+    return;
+  }
   const before = page && turns();
   page = whole(data);
-  if (me.player != null && !personName(me.player)) keep({ player: null, claimed: false, pending: null });
-  if (page.reporting && me.claimed && page.you !== me.player) {
+  if (me.player != null && !personName(me.player)) keep({ player: null, claimed: false, pending: null, votes: {} });
+  if (takesNames() && me.claimed && page.you !== me.player) {
     say(`The organizer freed the name ${personName(me.player)}. Pick yours.`);
-    keep({ player: null, claimed: false, pending: null });
+    keep({ player: null, claimed: false, pending: null, votes: {} });
   }
   const after = turns();
   if (before != null && before !== after && me.player != null) {
@@ -183,7 +187,7 @@ function hear(data) {
 /** This phone may have picked its name on another page of the same people: a draft's own link, or the event's. */
 async function recognize() {
   first = false;
-  if (!page.reporting || page.you != null || me.player != null) return;
+  if (!takesNames() || page.you != null || me.player != null) return;
   const others = [];
   try {
     for (const key of Object.keys(localStorage)) if (key.startsWith('live:') && key !== KEY) others.push(JSON.parse(localStorage.getItem(key)));
@@ -202,7 +206,9 @@ async function recognize() {
   me.secret = mine;
 }
 
-/** Tell the server which name this phone goes by, once players may report. */
+/** Does the server want to know which name this phone goes by? To report results, or to vote on cubes. */
+const takesNames = () => page.names ?? page.reporting;
+/** Tell it, once it does. */
 async function claim() {
   try {
     hear(await ask('/me' + known(), 'PUT', { player: me.player }));
@@ -231,12 +237,14 @@ async function sendResult() {
 async function poll() {
   clearTimeout(timer);
   if (asking || problem === 'gone') return;
-  const before = JSON.stringify([page?.v, problem, message, me]);
+  const seen = () => JSON.stringify([page?.v, page?.mine, problem, message, me]);
+  const before = seen();
   try {
     hear(await ask(known()));
     if (first) await recognize();
-    if (page.reporting && me.player != null && !me.claimed && me.taken !== me.player) await claim();
+    if (takesNames() && me.player != null && !me.claimed && me.taken !== me.player) await claim();
     if (me.pending) await sendResult();
+    if (!voteTimer) await sendVotes();
   } catch (error) {
     if (error.gone) {
       problem = 'gone';
@@ -246,11 +254,11 @@ async function poll() {
       if (fails > 1 || !page) problem = 'offline'; // one lost request on a phone is nothing
     }
   }
-  if (before !== JSON.stringify([page?.v, problem, message, me])) whenIdle(render);
+  if (before !== seen()) whenIdle(render);
   schedule();
 }
 
-const over = () => (page?.event ? page.drafts.length > 0 && page.drafts.every((d) => d.phase === 'done') : page?.phase === 'done');
+const over = () => (page?.event ? page.drafts.length > 0 && !(page.votes ?? []).some((v) => v.state !== 'published') && page.drafts.every((d) => d.phase === 'done') : page?.phase === 'done');
 function schedule() {
   clearTimeout(timer);
   if (problem === 'gone' || document.visibilityState !== 'visible') return;
@@ -267,6 +275,105 @@ function wake() {
   if (link) account(); // the organizer may have undone it
 }
 for (const [target, event] of [[document, 'visibilitychange'], [window, 'pageshow'], [window, 'online'], [window, 'focus']]) target.addEventListener(event, wake);
+
+// ---- Cube votes ------------------------------------------------------------------------------
+
+const VOTE_WAIT_MS = 1000; // after the last tap: ranking five cubes is one request, not five
+let voteTimer = null;
+let sendingVote = null; // the one that is on its way
+const NONE_RANKED = { ranks: [], avoids: [] };
+const NONE = { playing: null, ...NONE_RANKED };
+/** What this phone's player wants in a vote: as it is here, or as the server has it. `playing: null`: they haven't said. */
+const choiceIn = (vote) => me.votes[vote.id] ?? page.mine?.[vote.id] ?? NONE;
+
+/** Choose: { playing, ranks, avoids }. Kept on this phone until the server has it. */
+function choose(id, choice) {
+  keep({ votes: { ...me.votes, [id]: { op: randomId(9), playing: choice.playing, ranks: choice.ranks, avoids: choice.avoids } } });
+  clearTimeout(voteTimer);
+  voteTimer = setTimeout(() => { voteTimer = null; act(sendVotes); }, VOTE_WAIT_MS);
+}
+async function sendVotes() {
+  for (const [id, vote] of Object.entries(me.votes ?? {})) {
+    if (!me.claimed) return;
+    sendingVote = id;
+    render();
+    try {
+      hear(await ask(`/votes/${id}${known()}`, 'PUT', vote));
+      say('');
+    } catch (error) {
+      if (error.gone || !error.status || error.status >= 429) throw error;
+      say(error.message);
+    } finally {
+      sendingVote = null;
+    }
+    // Unless it was changed again meanwhile
+    if (me.votes[id]?.op === vote.op) {
+      const { [id]: sent, ...votes } = me.votes;
+      keep({ votes });
+    }
+  }
+}
+/** The phone goes back in a pocket right after the last tap: send it on the way out, and check when it's back. */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' || !me.claimed) return;
+  for (const [id, vote] of Object.entries(me.votes ?? {})) {
+    fetch(`/api/live/${token}/votes/${id}`, { method: 'PUT', keepalive: true, headers: { 'X-Phone-Secret': me.secret, 'Content-Type': 'application/json' }, body: JSON.stringify(vote) }).catch(() => {});
+  }
+});
+
+const titleOfVote = (v) => esc(v.name || 'the next draft');
+/** Is this draft a pod of a cube vote that hasn't started? */
+const isNewPod = (d) => d.phase === 'setup' && (page.votes ?? []).some((v) => v.pods?.includes(d.id));
+
+function votesHtml() {
+  return (page.votes ?? []).map((v) => {
+    if (v.state === 'open') return voteHtml(v);
+    const mine = choiceIn(v);
+    if (v.state === 'closed') {
+      const names = (list) => list.map((id) => v.cubes.find((c) => c.id === id)?.name).filter(Boolean).map(esc);
+      const [ranks, avoids] = [names(mine.ranks), names(mine.avoids)];
+      return `<section class="lv-me"><h2>Voting for ${titleOfVote(v)} has closed</h2>
+        ${mine.playing ? `<p>The organizer is making the pods. Yours shows up here.</p>${ranks.length || avoids.length ? `<p class="muted">You ranked ${ranks.length ? ranks.map((n, i) => `${i + 1}. ${n}`).join(', ') : 'nothing'}${avoids.length ? `, and avoid ${listNames(avoids)}` : ''}.</p>` : ''}` : "<p>You aren't signed up. Do you want to play? Tell the organizer.</p>"}</section>`;
+    }
+    return v.waiting && mine.playing && !myDrafts().some((d) => v.pods.includes(d.id)) ? `<section class="lv-me"><h2>You have no pod yet</h2><p>The pods for ${titleOfVote(v)} are out, and you aren't in one. Tell the organizer.</p></section>` : '';
+  }).join('');
+}
+
+function voteHtml(v) {
+  const mine = choiceIn(v);
+  const waiting = !!me.votes[v.id];
+  const act = (what) => `data-act="${what}" data-vote="${v.id}"`;
+  const title = `<h2>Which cubes do you want to play?</h2><p class="muted">${[v.name && esc(v.name), v.startsAt && startText(v.startsAt)].filter(Boolean).join(', ')}</p>`;
+  if (!me.claimed) {
+    return `<section class="lv-me">${title}${me.taken === me.player ? `<p>Another phone already picked ${esc(personName(me.player))}, so this one can't vote. If that's you, ask the organizer to free the name.</p>
+      <button type="button" class="btn btn-secondary" data-act="claim">Try again</button>` : '<p class="muted">One moment…</p>'}</section>`;
+  }
+  const status = waiting ? (fails ? '<span class="tn-warn">Not sent yet. It goes out as soon as there\'s a connection</span>' : sendingVote || voteTimer ? 'Saving…' : 'Not sent yet') : mine.playing == null ? '' : 'Saved';
+  if (mine.playing === false) {
+    return `<section class="lv-me">${title}<p><strong>You're not playing this one.</strong></p><button type="button" class="btn btn-secondary" ${act('vote-in')}>I want to play</button><p class="lv-saved" role="status">${status}</p></section>`;
+  }
+  const { length } = mine.ranks;
+  const some = length + mine.avoids.length > 0;
+  return `<section class="lv-me lv-vote">${title}
+    <p>Tap them in order: your favourite first. Avoid the ones you really don't want.</p>
+    ${rankingHtml(v.cubes, mine, (what, cube) => `${act(what)} data-cube="${cube}"`)}
+    <div class="lv-saved" role="status"><strong>${some ? (length ? `You ranked ${length} of ${v.cubes.length}` : 'You ranked nothing yet') : mine.playing ? "You're in, and any cube is fine" : "You haven't voted yet"}</strong> <span>${status}</span></div>
+    <div class="lv-agree">${some ? `<button type="button" class="btn btn-ghost" ${act('vote-any')}>Start over</button>` : `<button type="button" class="btn ${mine.playing ? 'btn-ghost' : 'btn-secondary'}" ${act('vote-any')} ${mine.playing ? 'disabled' : ''}>Any cube is fine</button>`}
+      <button type="button" class="btn btn-ghost" ${act('vote-out')}>I'm not playing</button></div>
+    <p class="muted">You can change this until the organizer closes the vote. Only they can see it.</p></section>`;
+}
+
+/** Your pod, before round 1: where to sit, and between whom. */
+function podHtml(d) {
+  use(d);
+  const seats = d.players;
+  const at = seats.findIndex((p) => p.id === self);
+  const beside = [seats[(at + seats.length - 1) % seats.length], seats[(at + 1) % seats.length]].map((p) => esc(p.name));
+  return `<section class="lv-me"><p class="lv-table">${titleOf(d)}, seat <strong>${at + 1}</strong></p><h2>${d.cube ? `You're drafting ${esc(d.cube)}` : 'Your pod is ready'}</h2>
+    <p>${seats.length > 2 ? `You sit between ${beside[0]} and ${beside[1]}, ${seats.length} players in all.` : `With ${beside[1]}.`}</p>
+    <button type="button" class="btn btn-secondary" data-act="seats" data-id="${d.id}">See the whole table</button>
+    <p class="muted">Your first opponent shows up here when round 1 starts.</p></section>`;
+}
 
 // ---- Someone who has an account here --------------------------------------------------------
 
@@ -327,12 +434,20 @@ function render() {
 
 /** The page's frame, the same for a tournament and for an event. */
 function draw(title, state, clock, tabs, on, panel) {
+  // The list of names fills in while someone types theirs
+  const typed = root.querySelector('#lv-name');
+  const typing = typed && document.activeElement === typed && [typed.selectionStart, typed.selectionEnd];
   redraw(root, `<header class="lv-head">
       <div><h1>${esc(title)}</h1><p>${state}</p></div>${clock}
     </header>
     ${problem === 'offline' ? `<p class="lv-offline" role="status">No connection. This is from ${new Date(lastHeard).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>` : ''}
     <div class="tn-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${on === id}" class="${on === id ? 'active' : ''}">${label}</button>`).join('')}</div>
     <div role="tabpanel">${panel}</div>`);
+  const field = typed && root.querySelector('#lv-name');
+  if (field) {
+    field.value = typed.value;
+    if (typing) { field.focus({ preventScroll: true }); field.setSelectionRange(...typing); }
+  }
   tick();
 }
 const stateOf = () => (live.phase === 'setup' ? 'Not started yet' : live.phase === 'done' ? 'Finished' : isTeam(live) ? teamState() : live.playoff ? roundName(live, live.round) : `Round ${live.round} of ${live.rounds}`);
@@ -351,7 +466,8 @@ function panelHtml(which) {
 const EVENT_TABS = [['me', 'You'], ['drafts', 'Drafts'], ['overall', 'Standings']];
 function renderEvent() {
   const { now: on, next } = scheduleOf(page.drafts.map((d) => ({ ...d, data: d })));
-  const state = on.length ? `On now: ${on.map(titleOf).join(', ')}` : next.length ? `Next: ${titleOf(next[0])}${next[0].startsAt ? ` (${startText(next[0].startsAt)})` : ''}` : over() ? 'Finished' : 'Nothing on right now';
+  const vote = (page.votes ?? []).find((v) => v.state === 'open');
+  const state = vote ? `Cube vote: ${titleOfVote(vote)}` : on.length ? `On now: ${on.map(titleOf).join(', ')}` : next.length ? `Next: ${titleOf(next[0])}${next[0].startsAt ? ` (${startText(next[0].startsAt)})` : ''}` : over() ? 'Finished' : 'Nothing on right now';
   const draft = tab === 'drafts' && page.drafts.find((d) => d.id === opened);
   const panel = tab === 'me' ? myEventHtml() : tab === 'overall' ? overallHtml(standings(), { me: me.player, left: page.drafts.filter((d) => !d.counts).map((d) => d.name || 'Draft') }) : draft ? draftHtml(draft) : scheduleHtml();
   draw(page.name, state, '', EVENT_TABS, tab, panel);
@@ -378,7 +494,9 @@ function myEventHtml() {
     return `<section class="le-draft">${draftHead()}${isTeam(live) ? teamMineHtml() : `<div class="lv-me">${mineHtml()}</div>${historyHtml()}`}</section>`;
   }).join('');
   const { next, later: rest, done } = scheduleOf(mine.map((d) => ({ ...d, data: d })));
-  const coming = [...next, ...rest];
+  const pods = [...next, ...rest].filter(isNewPod);
+  const asks = votesHtml() + pods.map(podHtml).join('');
+  const coming = [...next, ...rest].filter((d) => !pods.includes(d));
   const row = (d, text) => `<li><button type="button" data-act="open" data-id="${d.id}"><strong>${titleOf(d)}</strong><span>${text}</span></button></li>`;
   const soon = coming.map((d) => row(d, [d.startsAt ? startText(d.startsAt) : 'Not started yet', d.cube && esc(d.cube), `you're in seat ${d.players.findIndex((p) => d.who[p.id] === me.player) + 1}`].filter(Boolean).join(' · '))).join('');
   const over_ = done.map((d) => {
@@ -388,9 +506,9 @@ function myEventHtml() {
     return row(d, place ? `${ordinal(place.rank)} of ${d.players.length}, ${place.wins}-${place.losses}-${place.draws}` : at ? `${placeText(at)} of ${d.players.length}` : 'Finished');
   }).join('');
   const total = standings().find((r) => r.id === me.player && r.wins + r.losses + r.draws);
-  const idle = on.length ? '' : `<section class="lv-me"><h2>${coming.length ? "You're not playing right now" : done.length ? "You've played all your drafts" : "You're not in a draft yet"}</h2>
+  const idle = on.length || asks ? '' : `<section class="lv-me"><h2>${coming.length ? "You're not playing right now" : done.length ? "You've played all your drafts" : "You're not in a draft yet"}</h2>
     <p>${coming.length ? 'Your table shows up here when your next draft starts.' : done.length ? 'If you join another one, it shows up here by itself.' : 'The organizer puts you in one. It shows up here by itself.'}</p></section>`;
-  return `<div class="le-now">${said_()}${cards}${idle}
+  return `<div class="le-now">${said_()}${asks}${cards}${idle}
     ${soon ? `<section><h3 class="le-title">Coming up for you</h3><ul class="le-list">${soon}</ul></section>` : ''}
     ${total || over_ ? `<section><h3 class="le-title">${total ? `Overall: ${ordinal(total.rank)}, ${total.points} points, ${total.wins}-${total.losses}-${total.draws}` : 'Finished'}</h3>${over_ ? `<ul class="le-list">${over_}</ul>` : ''}</section>` : ''}</div>${linkHtml()}${notMe()}`;
 }
@@ -433,14 +551,16 @@ function meHtml() {
 }
 
 function pickerHtml() {
-  if (!everyone().length) return later('The organizer is still adding players. This page fills in by itself.');
+  const joins = (page.votes ?? []).some((v) => v.state === 'open' && v.self);
+  if (!everyone().length && !joins) return later('The organizer is still adding players. This page fills in by itself.');
   const names = [...everyone()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => {
     const taken = page.picked.includes(p.id);
     return `<button type="button" class="btn btn-secondary" data-act="pick" data-id="${p.id}"><span>${esc(p.name)}</span>${taken ? '<small>picked</small>' : ''}</button>`;
   }).join('');
   return `<section class="lv-pick"><h2>Which one is you?</h2>
-    ${message ? `<p class="tn-notice" role="status">${esc(message)}</p>` : `<p class="muted">Pick your name to see your table${page.event ? ' in every draft' : ' each round'}. This phone remembers it.</p>`}
-    <div class="lv-names">${names}</div></section>`;
+    ${message ? `<p class="tn-notice" role="status">${esc(message)}</p>` : `<p class="muted">Pick your name to ${(page.votes ?? []).some((v) => v.state === 'open') ? 'choose your cubes, and to ' : ''}see your table${page.event ? ' in every draft' : ' each round'}. This phone remembers it.</p>`}
+    <div class="lv-names">${names}</div>
+    ${joins ? `<form class="lv-join" data-form="join"><label for="lv-name">${names ? 'Not in this list?' : 'Your name'}</label><div class="tn-add"><input type="text" class="tn-input" id="lv-name" name="name" maxlength="40" placeholder="Your name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button type="submit" class="btn btn-secondary">Add me</button></div></form>` : ''}</section>`;
 }
 
 function mineHtml() {
@@ -644,6 +764,25 @@ function roundHtml() {
 
 // ---- Input ----------------------------------------------------------------------------------
 
+root.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = e.target.elements.name;
+  const name = input.value.trim();
+  if (!name) { input.focus(); return; }
+  act(async () => {
+    try {
+      hear(await ask(`/names${known()}`, 'POST', { name }));
+      keep({ player: page.you, claimed: true, taken: null, votes: {} });
+      say('');
+      window.scrollTo(0, 0);
+    } catch (error) {
+      if (error.gone || !error.status || error.status >= 429) { say('No connection. Try again in a moment'); throw error; }
+      say(error.message);
+      window.scrollTo(0, 0);
+    }
+  });
+});
+
 root.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-act]');
   if (!btn || !page) return;
@@ -656,12 +795,23 @@ root.addEventListener('click', (e) => {
       shownRound = null;
       window.scrollTo(0, 0);
       break;
+    case 'seats': tab = 'drafts'; opened = Number(btn.dataset.id); draftTab = 'seating'; window.scrollTo(0, 0); break;
+    case 'rank': case 'avoid': case 'vote-any': case 'vote-out': case 'vote-in': {
+      const vote = page.votes.find((v) => v.id === Number(btn.dataset.vote));
+      const what = btn.dataset.act;
+      const cube = Number(btn.dataset.cube);
+      say('');
+      const mine = choiceIn(vote);
+      choose(vote.id, { playing: what !== 'vote-out', ...(what === 'rank' ? tapRank(mine, cube) : what === 'avoid' ? tapAvoid(mine, cube) : what === 'vote-any' ? NONE_RANKED : { ranks: mine.ranks, avoids: mine.avoids }) });
+      break;
+    }
     case 'draft-tab': draftTab = btn.dataset.tab; shownRound = null; break;
     case 'round': shownRound = Number(btn.dataset.round); break;
     case 'pick':
       say('');
-      keep({ player: Number(btn.dataset.id), claimed: false, taken: null });
-      if (page.reporting) act(claim);
+      keep({ player: Number(btn.dataset.id), claimed: false, taken: null, votes: {} });
+      window.scrollTo(0, 0);
+      if (takesNames()) act(claim);
       break;
     case 'claim': act(claim); return;
     case 'link': account('PUT', { player: me.player }); return;
@@ -670,7 +820,7 @@ root.addEventListener('click', (e) => {
       const { claimed } = me;
       say('');
       changing = null;
-      keep({ player: null, claimed: false, pending: null, taken: null });
+      keep({ player: null, claimed: false, pending: null, taken: null, votes: {} });
       if (claimed) act(async () => hear(await ask(`/me${known()}`, 'DELETE')));
       break;
     }

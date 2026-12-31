@@ -14,6 +14,7 @@ import { nameOfDraft, openChoice, openDeleteEvent, openDraft, openMoveIn, openMo
 import { ROLE_NAMES, openActivity, openPeople } from './tournamentPeople.js';
 import { openShare } from './tournamentShare.js';
 import { overallHtml } from './tournamentViews.js';
+import { votesHtml } from './cubeVote.js';
 import { pods } from './teamViews.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -30,6 +31,7 @@ export const eventOfDraft = () => {
 
 const eventLink = {
   word: 'event', share: (...args) => events.share(...args), info: () => events.current(),
+  get scan() { return events.current().votes?.some((v) => v.state === 'open') ? 'Scan to choose your cubes' : undefined; },
   get note() { return events.current().drafts.length > 1 || store.current() ? '<p class="muted">One code for all its drafts.</p>' : ''; },
 };
 export const shareEvent = (onChange) => openShare({ onChange, of: eventLink });
@@ -84,11 +86,13 @@ function draftsHtml() {
   const part = (title, list) => (list.length ? `<section class="te-part"><h3>${title}</h3><ul class="te-drafts">${list.map(draftHtml).join('')}</ul></section>` : '');
   const owner = events.current().role === 'owner';
   const add = hosts() ? `<div class="tn-above te-add"><button type="button" class="btn ${now.length || next.length ? 'btn-secondary' : 'btn-primary'}" data-act="new-draft"><i class="ph ph-plus btn-icon"></i> New draft</button>
+    <button type="button" class="btn btn-ghost" data-act="new-vote">Cube vote</button>
     ${owner ? '<button type="button" class="btn btn-ghost" data-act="bring-in">Bring in a tournament</button>' : ''}</div>` : '';
   if (!events.current().drafts.length) {
+    if (events.current().votes?.length) return votesHtml() + add + votesHtml(true);
     return `${add}<p class="muted">${hosts() ? 'No drafts yet. Add one now, or put the players on the list first: then each draft picks from it.' : 'No drafts yet. The organizer adds them.'}</p>`;
   }
-  return part('On now', now) + part(next.some((d) => d.startsAt) ? 'Next' : 'Not started', next) + part('Later', later) + add + part('Finished', done);
+  return votesHtml() + part('On now', now) + part(next.some((d) => d.startsAt) ? 'Next' : 'Not started', next) + part('Later', later) + add + part('Finished', done) + votesHtml(true);
 }
 
 function peopleHtml() {

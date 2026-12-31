@@ -31,10 +31,10 @@ const pickedIn = (scope) => [...new Set(db.all(`SELECT player_id FROM tournament
 
 /** The same for a tournament and for an event. `key`: the column of what's written down about it. */
 function sharing({ table, key, access, scope, nameOf }) {
-  /** { token: null while the link is off, reporting, picked: [ids of players whose name a phone holds] } */
+  /** { token: null while the link is off, reporting, names: can phones pick one, picked: [ids of players whose name a phone holds] } */
   function getShare(userId, id) {
     const { row } = access(userId, id, HOST);
-    return { token: row.share_token, reporting: !!row.reporting, picked: pickedIn(scope(row)) };
+    return { token: row.share_token, reporting: !!row.reporting, names: takesNames(table === 'events' ? 'event' : 'tournament', row), picked: pickedIn(scope(row)) };
   }
 
   /** Any of { on, replace: true, reporting }. A replaced or turned off link stops working at once. */

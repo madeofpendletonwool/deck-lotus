@@ -292,7 +292,7 @@ test('moving a running tournament in and out loses nothing', async () => {
 test('the public page of an event', async () => {
   const t = await fixture();
   const page = (await call({}, 'GET', `/live/${t.token}`)).body;
-  assert.deepEqual(Object.keys(page).sort(), ['drafts', 'event', 'name', 'now', 'people', 'picked', 'reporting', 'v', 'you']);
+  assert.deepEqual(Object.keys(page).sort(), ['drafts', 'event', 'mine', 'name', 'names', 'now', 'people', 'picked', 'reporting', 'v', 'votes', 'you']);
   assert.deepEqual(Object.keys(page.drafts[0]).sort(), ['counts', 'cube', 'format', 'id', 'matches', 'name', 'phase', 'players', 'playoff', 'round', 'rounds', 'startsAt', 'teams', 'timer', 'timerMinutes', 'topCut', 'untimed', 'who']);
   for (const user of [ann, cody, judy, lina, dora]) assert.ok(!JSON.stringify(page).includes(user.username) && !JSON.stringify(page).includes(user.email));
   assert.deepEqual((await call({}, 'GET', `/live/${t.token}?v=${encodeURIComponent(page.v)}`)).body.same, true);

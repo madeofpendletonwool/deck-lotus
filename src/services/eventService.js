@@ -15,6 +15,8 @@ import { HOST, MINE, OWNER, accessTo, applyOps, attach, attachedTo, createTourna
 import { addPerson, bumpEvent, renamePerson, whoOf } from './eventEntries.js';
 import { eventCube, feedCube, letGo, setCube } from './cubeFeedService.js';
 import { keepHistory } from './tournamentHistoryService.js';
+import { shownVotes, votesVersion } from './cubeVoteService.js';
+import { forgetVotes, mergeVotes, restoreVotes, slotOfVote, votedApart, votesForBackup } from './cubeVotes.js';
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
@@ -62,14 +64,14 @@ export function listEvents(userId) {
 }
 
 /**
- * All of it: { id, v, name, role, players: the list, cubes, drafts }. Each draft is what GET /tournaments/:id
+ * All of it: { id, v, name, role, players: the list, cubes, drafts, votes: see cubeVoteService.js }. Each draft is what GET /tournaments/:id
  * says, with `who` its players are, when it starts and whether it counts. { same: true } when `v` still is
  * the version.
  */
 export function getEvent(userId, id, { v } = {}) {
   const { row } = eventAccess(userId, id);
   const revs = db.all(`SELECT id, rev, live_rev FROM tournaments WHERE event_id = ? ORDER BY id`, [row.id]).map((t) => `${t.id}.${t.rev}.${t.live_rev}`);
-  const now = [`${row.rev}.${row.live_rev}.${row.role}`, ...revs].join('~');
+  const now = [`${row.rev}.${row.live_rev}.${row.role}`, ...revs, ...votesVersion(row.id)].join('~');
   if (v === now) return { v, same: true, now: Date.now() };
   return {
     id: row.id, v: now, name: row.name, role: row.role, created_at: row.created_at, ...(row.role !== 'owner' && { owner: row.owner }),
@@ -78,6 +80,7 @@ export function getEvent(userId, id, { v } = {}) {
     cubes: db.all(`SELECT id, name, deck_id FROM tournament_cubes WHERE event_id = ? ORDER BY id`, [row.id])
       .map(({ deck_id: deck, ...c }) => ({ ...c, own: !!deck, ...(row.role === 'owner' && deck && { deck }) })),
     drafts: draftsOf(userId, row.id).map((t) => ({ ...full(t, t.role), counts: !!t.counts, startsAt: t.starts_at, who: whoOf(t.id) })),
+    votes: shownVotes(row.id, row.role),
   };
 }
 
@@ -213,6 +216,7 @@ export function removePlayer(userId, id, personId) {
   return getEvent(userId, id);
 }
 function forgetPerson(eventId, personId) {
+  forgetVotes(eventId, personId);
   db.run(`DELETE FROM tournament_seats WHERE event_id = ? AND player_id = ?`, [eventId, personId]);
   db.run(`DELETE FROM tournament_people WHERE event_id = ? AND role = 'player' AND player_id = ?`, [eventId, personId]);
   db.run(`DELETE FROM event_players WHERE id = ?`, [personId]);
@@ -228,7 +232,10 @@ export function mergePlayer(userId, id, personId, { into } = {}) {
   if (both) throw fail(409, `${person.name} and ${other.name} are both in ${both.name || 'the same draft'}, so they can't be one person`);
   const linked = (p) => db.get(`SELECT id, user_id FROM tournament_people WHERE event_id = ? AND role = 'player' AND player_id = ? AND state = 'on'`, [row.id, p.id]);
   if (linked(person) && linked(other)) throw fail(409, 'Both are linked to an account. Unlink one first');
+  const apart = votedApart(row.id, person.id, other.id);
+  if (apart) throw fail(409, `${person.name} and ${other.name} are in different pods of ${apart}. Take one of them out first`);
   db.transaction(() => {
+    mergeVotes(row.id, person.id, other.id);
     db.run(`UPDATE tournament_seats SET player_id = ? WHERE event_id = ? AND player_id = ?`, [other.id, row.id, person.id]);
     db.run(`UPDATE tournament_people SET player_id = ? WHERE event_id = ? AND role = 'player' AND player_id = ?`, [other.id, row.id, person.id]);
     for (const e of entries) {
@@ -246,19 +253,23 @@ export function mergePlayer(userId, id, personId, { into } = {}) {
 
 // ---- Drafts ---------------------------------------------------------------------------------
 
-const time = (v) => (Number.isFinite(v) && v > 0 && v < 1e14 ? Math.round(v) : null);
+export const time = (v) => (Number.isFinite(v) && v > 0 && v < 1e14 ? Math.round(v) : null);
 
-/** The time slot that starts at `startsAt`, which drafts at the same time share. */
+const NO_VOTE = `NOT EXISTS (SELECT 1 FROM event_votes WHERE slot_id = event_slots.id)`;
+/** The time slot that starts at `startsAt`, which drafts at the same time share. One with a cube vote is only for the drafts made by it. */
 function slotAt(eventId, startsAt) {
   if (startsAt == null) return null;
-  return db.get(`SELECT id FROM event_slots WHERE event_id = ? AND starts_at = ?`, [eventId, startsAt])?.id
+  return db.get(`SELECT id FROM event_slots WHERE event_id = ? AND starts_at = ? AND ${NO_VOTE}`, [eventId, startsAt])?.id
     ?? Number(db.run(`INSERT INTO event_slots (event_id, starts_at) VALUES (?, ?)`, [eventId, startsAt]).lastInsertRowid);
 }
-const dropEmptySlots = (eventId) => db.run(`DELETE FROM event_slots WHERE event_id = ? AND NOT EXISTS (SELECT 1 FROM tournaments WHERE slot_id = event_slots.id)`, [eventId]);
+const dropEmptySlots = (eventId) => db.run(`DELETE FROM event_slots WHERE event_id = ? AND ${NO_VOTE} AND NOT EXISTS (SELECT 1 FROM tournaments WHERE slot_id = event_slots.id)`, [eventId]);
 
 /** What belongs to a draft because it's in an event, or is played with a cube: any of { startsAt, counts, cube, feeds, day }. */
 function place(row, { startsAt, counts, cube, feeds, day }, { owner }) {
-  if (startsAt !== undefined) db.run(`UPDATE tournaments SET slot_id = ? WHERE id = ?`, [slotAt(row.event_id, time(startsAt)), row.id]);
+  if (startsAt !== undefined) {
+    const now = db.get(`SELECT s.id, s.starts_at FROM tournaments t LEFT JOIN event_slots s ON s.id = t.slot_id WHERE t.id = ?`, [row.id]);
+    if (!now.id || now.starts_at !== time(startsAt)) db.run(`UPDATE tournaments SET slot_id = ? WHERE id = ?`, [slotAt(row.event_id, time(startsAt)), row.id]);
+  }
   if (typeof counts === 'boolean') db.run(`UPDATE tournaments SET counts = ? WHERE id = ?`, [counts ? 1 : 0, row.id]);
   if (cube !== undefined) setCube(row.id, cube, { owner });
   if (typeof feeds === 'boolean') {
@@ -419,13 +430,14 @@ export function tournamentEventsForBackup(userIds, { whole = true } = {}) {
       ...row, ...attachedTo('event_id', row.id, whole),
       players: db.all(`SELECT id, name, gone FROM event_players WHERE event_id = ? ORDER BY id`, [row.id]),
       cubes: db.all(`SELECT name, deck_id FROM tournament_cubes WHERE event_id = ? ORDER BY id`, [row.id]),
+      votes: votesForBackup(row.id),
     }));
 }
 
 /**
  * Brings back events that are gone, by the rules of tournamentService.restoreTournaments, which goes next.
  * One that is still here keeps its list, and only gets whoever is needed for a draft that comes back.
- * Returns { restored, events: Map(id in the backup -> { id, person(id) -> { id, name }, slot(at), cube(name, deck) }) }.
+ * Returns { restored, events: Map(id in the backup -> { id, person(id) -> { id, name }, slot(at, the ref of a cube vote), cube(name, deck) }) }.
  */
 export function restoreTournamentEvents(rows, { userId = null, restoredUserIds = [], deckIdMap = new Map() } = {}, errors = []) {
   const events = new Map();
@@ -467,7 +479,8 @@ export function restoreTournamentEvents(rows, { userId = null, restoredUserIds =
           attach('event_id', id, row, { player: (p) => person(p)?.id ?? null, token, userId, restoredUserIds, deckIdMap });
           restored++;
         }
-        events.set(row.id, { id, person, cube, slot: (at) => slotAt(id, time(at)) });
+        restoreVotes({ id }, row.votes, { person, cube, deckIdMap, time, clean: cleanName });
+        events.set(row.id, { id, person, cube, slot: (at, vote) => (vote && slotOfVote(id, vote)) ?? slotAt(id, time(at)) });
       });
     } catch (e) {
       errors.push(`Event: ${e.message}`);

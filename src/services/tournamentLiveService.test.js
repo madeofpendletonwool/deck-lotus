@@ -56,7 +56,7 @@ const result = (opponent, score, rest = {}) => ({ id: `op-${Math.random().toStri
 test('the link is off until its owner turns it on, and nobody else can', async () => {
   const { id } = svc.createTournament(ann.user.id, { data: newTournament({ players: ['A', 'B'] }), ref: 'off' });
   const path = `/tournaments/${id}/share`;
-  assert.deepEqual(await call('GET', path, signedIn(ann)), { status: 200, token: null, reporting: false, picked: [] });
+  assert.deepEqual(await call('GET', path, signedIn(ann)), { status: 200, token: null, reporting: false, names: false, picked: [] });
   const key = generateApiKey(ann.user.id, 'k');
   for (const [who, status] of [[{}, 401], [signedIn(bob), 404], [{ headers: { 'X-API-Key': key } }, 403]]) {
     assert.equal((await call('GET', path, who)).status, status);

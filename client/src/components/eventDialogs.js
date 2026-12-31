@@ -18,7 +18,7 @@ export const nameOfDraft = (d) => d.data.name || 'Draft';
  * A form that stays as it is while it's open. `sync(elements, form)` follows what is chosen, `submit(elements, what)`
  * sends it (`what`: the button's data-do, or 'submit'); it closes unless that says 'stay' or fails.
  */
-function formDialog({ label, html, sync = null, submit }) {
+export function formDialog({ label, html, sync = null, submit }) {
   const overlay = document.createElement('div');
   overlay.className = 'modal';
   overlay.innerHTML = `<form class="modal-content modal-sm tn-share tn-dialog" role="dialog" aria-label="${esc(label)}">${html}</form>`;
@@ -54,14 +54,14 @@ function formDialog({ label, html, sync = null, submit }) {
   return form;
 }
 
-const field = (label, control, note = '') => `<label class="tn-field"><span>${label}</span>${control}${note ? `<small>${note}</small>` : ''}</label>`;
-const text = (name, value, rest = '') => `<input type="text" class="tn-input" name="${name}" value="${esc(value)}" autocomplete="off" ${rest}>`;
-const select = (name, options, chosen) => `<select class="tn-input" name="${name}">${options.map(([value, label]) => `<option value="${esc(value)}" ${String(value) === String(chosen) ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
-const show = (form, name, on) => { const el = form.querySelector(`[data-part="${name}"]`); if (el) el.hidden = !on; };
+export const field = (label, control, note = '') => `<label class="tn-field"><span>${label}</span>${control}${note ? `<small>${note}</small>` : ''}</label>`;
+export const text = (name, value, rest = '') => `<input type="text" class="tn-input" name="${name}" value="${esc(value)}" autocomplete="off" ${rest}>`;
+export const select = (name, options, chosen) => `<select class="tn-input" name="${name}">${options.map(([value, label]) => `<option value="${esc(value)}" ${String(value) === String(chosen) ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
+export const show = (form, name, on) => { const el = form.querySelector(`[data-part="${name}"]`); if (el) el.hidden = !on; };
 
 // ---- Cubes ----------------------------------------------------------------------------------
 
-const ownCubes = () => api.getDecks().then((r) => (r.decks ?? r).filter((d) => d.format === 'cube')).catch(() => []);
+export const ownCubes = () => api.getDecks().then((r) => (r.decks ?? r).filter((d) => d.format === 'cube')).catch(() => []);
 
 /** The cube fields: the event's cubes, this account's own (only the owner of what is played may use those), or any name. */
 function cubeFields({ cube, listed, own }) {
@@ -99,7 +99,7 @@ export async function openCube({ done }) {
 // ---- Drafts ---------------------------------------------------------------------------------
 
 /** 2026-06-05T19:30, as a datetime field has it. */
-const toField = (ms) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
+export const toField = (ms) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
 const FORMATS = [['swiss', 'Swiss rounds'], ['single', 'Single elimination'], ['team', 'Team draft (3 against 3)']];
 
 /** `draft`: the one to change. `like`: the one to make another of. Neither: a new one. `done(id)` gets the draft's id. */

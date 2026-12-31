@@ -23,12 +23,12 @@ async function qrSvg(text) {
 }
 
 /** The code as large as the screen allows, for a projector, a TV or a phone held up. */
-function showRoom(name, url, qr) {
+function showRoom(name, url, qr, why) {
   const el = document.createElement('div');
   el.className = 'tn-room';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Scan to join');
-  el.innerHTML = `<h1>${esc(name)}</h1>${qr}<p>Scan for pairings, standings and the clock</p><p class="tn-room-url">${esc(url.replace(/^https?:\/\//, ''))}</p>
+  el.innerHTML = `<h1>${esc(name)}</h1>${qr}<p>${why}</p><p class="tn-room-url">${esc(url.replace(/^https?:\/\//, ''))}</p>
     <button type="button" class="btn btn-secondary">Close</button>`;
   const close = () => {
     el.remove();
@@ -51,7 +51,8 @@ function showRoom(name, url, qr) {
 export const tournamentLink = { word: 'tournament', share: (...args) => store.share(...args), info: () => store.current().data, note: '' };
 
 /**
- * `of` says whose link: { word, share(method, body, path), info() -> { name, players }, note: a line of HTML }.
+ * `of` says whose link: { word, share(method, body, path), info() -> { name, players }, note: a line of HTML,
+ * scan: what the room scans the code for }.
  * `onChange` runs when sharing was turned on or off, or its settings changed.
  */
 export async function openShare({ onChange, of = tournamentLink }) {
@@ -79,7 +80,7 @@ export async function openShare({ onChange, of = tournamentLink }) {
         </div>
         <label class="tn-share-switch"><span>Players report their own results<small>They pick their name on their phone. You can correct any result, and you're told when two players disagree.</small></span>
           <span class="toggle-switch"><input type="checkbox" data-do="reporting" ${state.reporting ? 'checked' : ''}><span class="toggle-slider"></span></span></label>
-        ${state.reporting ? `<div class="tn-picked"><h3>Names picked <span class="muted">${picked.length} of ${players.length}</span></h3>
+        ${state.names ? `<div class="tn-picked"><h3>Names picked <span class="muted">${picked.length} of ${players.length}</span></h3>
           ${picked.length ? `<p class="muted">Someone took the wrong name? Free it so the right person can pick it.</p>
           <ul>${picked.map((p) => `<li><span>${esc(p.name)}</span><button type="button" class="btn btn-ghost btn-sm" data-do="free" data-id="${p.id}">Free</button></li>`).join('')}</ul>` : '<p class="muted">Nobody yet.</p>'}</div>` : ''}
         <div class="tn-share-foot">
@@ -124,7 +125,7 @@ export async function openShare({ onChange, of = tournamentLink }) {
       switch (what.dataset.do) {
         case 'close': close(); break;
         case 'on': await set('PUT', { on: true }); break;
-        case 'room': showRoom(of.info().name || of.word[0].toUpperCase() + of.word.slice(1), urlOf(state.token), qr); break;
+        case 'room': showRoom(of.info().name || of.word[0].toUpperCase() + of.word.slice(1), urlOf(state.token), qr, of.scan ?? 'Scan for pairings, standings and the clock'); break;
         case 'copy': showToast(...(await copyText(urlOf(state.token)) ? ['Link copied'] : ["Couldn't copy. Select the address instead", 'error'])); break;
         case 'reporting': await set('PUT', { reporting: what.checked }); break;
         case 'free': await set('DELETE', undefined, `/names/${what.dataset.id}`); break;

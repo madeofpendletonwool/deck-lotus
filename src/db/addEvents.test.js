@@ -12,7 +12,10 @@ process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
 const log = console.log;
 console.log = () => {};
 const { runMigrations, getDb, closeDb } = await import('./index.js');
-const { up, down } = await import('./migrations/055-add-events.js');
+const [events055, votes056] = [await import('./migrations/055-add-events.js'), await import('./migrations/056-add-cube-votes.js')];
+// What came after builds on it, so that goes first
+const down = (db) => { votes056.down(db); events055.down(db); };
+const up = (db) => { events055.up(db); votes056.up(db); };
 await runMigrations();
 const { registerUser } = await import('../services/authService.js');
 const svc = await import('../services/tournamentService.js');

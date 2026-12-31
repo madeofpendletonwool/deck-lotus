@@ -41,6 +41,21 @@ export function eventCube(event, { name, deckId = null }) {
   return Number(db.run(`INSERT INTO tournament_cubes (user_id, event_id, name, deck_id) VALUES (?, ?, ?, ?)`, [event.user_id, event.id, name, deckId]).lastInsertRowid);
 }
 
+/** What a cube is that somebody chose, as { name, deckId }: { deckId } of the owner's own, which only the owner may bring, or { name }. */
+function newCube(ownerId, cube, owner) {
+  if (cube.deckId != null && !owner) throw fail(403, 'Only the owner can use one of their own cubes');
+  const chosen = cube.deckId != null ? ownCube(ownerId, cube.deckId) : { name: cleanName(cube.name, 80), deckId: null };
+  if (!chosen.name) throw fail(400, 'A cube needs a name');
+  return chosen;
+}
+/** The id on the event's list of a cube somebody chose for it: { id } of one that is there, or anything newCube takes. */
+export function chooseCube(event, cube, { owner }) {
+  if (cube.id == null) return eventCube(event, newCube(event.user_id, cube, owner));
+  const known = db.get(`SELECT id FROM tournament_cubes WHERE id = ? AND event_id = ?`, [Number(cube.id) || 0, event.id]);
+  if (!known) throw fail(404, 'That cube is no longer on the list');
+  return known.id;
+}
+
 /**
  * `cube`: null, { id } from the event's list, { deckId } for one of the owner's own, which only the
  * owner may bring (`owner`), or { name } of any other. The feed goes along with it.
@@ -53,9 +68,7 @@ export function setCube(tournamentId, cube, { owner }) {
     if (!known) throw fail(404, 'That cube is no longer on the list');
     ({ id } = known);
   } else if (cube) {
-    if (cube.deckId != null && !owner) throw fail(403, 'Only the owner can use one of their own cubes');
-    const chosen = cube.deckId != null ? ownCube(row.user_id, cube.deckId) : { name: cleanName(cube.name, 80), deckId: null };
-    if (!chosen.name) throw fail(400, 'A cube needs a name');
+    const chosen = newCube(row.user_id, cube, owner);
     if (row.event_id) id = eventCube({ id: row.event_id, user_id: row.user_id }, chosen);
     else id = Number(db.run(`INSERT INTO tournament_cubes (user_id, name, deck_id) VALUES (?, ?, ?)`, [row.user_id, chosen.name, chosen.deckId]).lastInsertRowid);
   }

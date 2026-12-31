@@ -64,7 +64,7 @@ Full access adds the write tools: `create_deck`, `edit_deck`, `apply_mana_packag
 - **Confirmation.** Deleting, or replacing the collection, through `call_api` always needs `confirm: true`, whatever the preview setting.
 - **Read-only tokens** can look things up only, enforced by the API as well as by the tool list.
 - **What is never exposed.** Admin, account, sign-in and API key routes, and the MCP token settings themselves. Paths are checked so that `..`, encoded dots and backslashes can't be used to reach them.
-- **Two secrets.** The sidecar proves where it's calling from with an internal secret shared with the API (generated into the data volume on first start), and says who it acts for with the user's token. A token on its own opens nothing on the public API.
+- **Two secrets.** The sidecar proves where it's calling from with an internal secret shared with the API (generated on first start into a small volume the two share), and says who it acts for with the user's token. A token on its own opens nothing on the public API.
 - **Backups** leave MCP tokens out, like API keys. After a restore, save a new token.
 
 ## Configuration
@@ -97,7 +97,7 @@ mcp tools/call edit_deck user=alice 812ms (auth 6ms, api 3 calls 790ms, mcp 16ms
 - **401 / "token not accepted".** The token was replaced or removed. Copy the current one from Settings.
 - **403 "read-only".** The token is Read-only; switch it to Full access in Settings.
 - **503 or "not reachable".** The API is starting, or still importing card data on first boot. Try again in a few minutes.
-- **"Cannot read the internal secret".** The MCP container can't see the data volume. It needs `deck-lotus-data` mounted at `/data` read-only, as in `docker-compose.yml`.
+- **"Cannot read the internal secret".** The MCP container can't see the file the API wrote. Both need the `mcp-secret` volume, mounted as in `docker-compose.yml`.
 - **claude.ai can't connect.** The connector URL needs a public HTTPS address, not `localhost` or a LAN IP.
 
 ## For developers

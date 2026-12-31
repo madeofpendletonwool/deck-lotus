@@ -9,6 +9,7 @@
   <p>
     <a href="https://github.com/madeofpendletonwool/deck-lotus/actions/workflows/docker-publish.yml"><img alt="Docker build" src="https://img.shields.io/github/actions/workflow/status/madeofpendletonwool/deck-lotus/docker-publish.yml?label=docker&logo=docker&logoColor=white&style=flat-square"></a>
     <a href="https://github.com/madeofpendletonwool/deck-lotus/pkgs/container/deck-lotus"><img alt="ghcr.io" src="https://img.shields.io/badge/ghcr.io-deck--lotus-e8a838?style=flat-square&logo=github"></a>
+    <a href="https://github.com/madeofpendletonwool/deck-lotus/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/madeofpendletonwool/deck-lotus?style=flat-square&color=e8a838"></a>
     <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-yes-2ea44f?style=flat-square">
     <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square">
     <a href="https://www.buymeacoffee.com/collinscoffee"><img alt="Buy me a coffee" src="https://img.shields.io/badge/buy%20me%20a%20coffee-support-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
@@ -18,7 +19,9 @@
     <a href="#-quick-start"><strong>Quick start</strong></a> ·
     <a href="#-a-quick-tour">Tour</a> ·
     <a href="#-everything-it-does">All features</a> ·
+    <a href="#-android-app">Android</a> ·
     <a href="#-configuration">Configuration</a> ·
+    <a href="#updating">Updating</a> ·
     <a href="#-api">API</a> ·
     <a href="#-mcp-server">MCP</a>
   </p>
@@ -118,11 +121,24 @@ The shopping list combines every missing card from the decks you pick, grouped b
 
 <img src="docs/screenshots/shopping.png" alt="Shopping list grouped by set with prices and found checkboxes" width="100%">
 
+### Run the night, or the whole weekend
+
+Pairings, a round clock, standings and seating for any draft or prerelease. Share a QR code and players see their table, the clock and the standings on their own phones, without an account. An **event** holds several drafts with one player list, one QR code and overall standings, and players can vote on which cubes to play.
+
+<table>
+  <tr>
+    <td width="70%" valign="top"><img src="docs/screenshots/tournament-round.png" alt="Tournament round with four tables and one-tap score buttons"><br><br><img src="docs/screenshots/tournament-event.png" alt="An event with a cube vote and two drafts being played"></td>
+    <td width="30%" valign="top"><img src="docs/screenshots/tournament-phone.png" alt="A player's phone showing their table, opponent, result and place"></td>
+  </tr>
+</table>
+
 ### And the rest
 
 - 🔔 **Price watches**: set a target price and condition. Deck Lotus checks on a schedule and pushes an alert to your phone through [ntfy](https://ntfy.sh), with a price history chart for each watch.
 - 🖨️ **Print proxies**: a print-ready PDF of a deck, a pasted list, tokens, emblems or a whole set, with true double-sided printing that puts each back behind its front.
-- 🏆 **Tournaments**: run a Swiss night for any draft or prerelease, with pairings, a round clock, standings with tiebreakers, and a seating chart. Add players who arrive late, finish with a top 2, 4, 8 or 16 playoff, or play single elimination from the start. Team drafts too: teams of three, one or many pods at once, with a live team score, and substitutes when someone has to leave. Share it with a QR code and players see their table, the clock and the standings on their own phone, without an account. They can report their own results too, if you allow it. For a weekend or a convention, an event holds several drafts, one after another or at once: one list of players, one QR code, a schedule and overall standings. Several cubes to choose from? Players rank them on their phones, Deck Lotus puts everyone in pods to suit, and you look the pods over, change what you like and start them all with one tap. Play with one of your cubes and the results go into its win rates by themselves. Invite judges and co-organizers to run it with you, each from their own account, with an activity list of who entered what. Players with an account can link it to their name and keep every match, searchable, under My matches.
+- ❤️ **Life counter**: put a phone in the middle of the table. Every player's panel faces their seat, with commander damage, counters, dice and a clock, and a finished game goes into your deck's log.
+- 🤝 **Trades and loans**: see whether a trade is even, keep track of who has your cards, and find spare copies worth selling.
+- 📱 **Android app**: scan cards with the camera and take your decks and collection to the store. See [Android app](#-android-app).
 - 🔁 **Import and export**: Moxfield, MTG Arena, MTGO, plain text, CSV and CubeCobra.
 - 🔗 **Share links**: a read-only deck page anyone can open. Signed-in viewers see how much of it they already own and can save a copy.
 - 🎨 **Themes**: nine per-user color themes.
@@ -241,6 +257,7 @@ Every deck has a **Collection** view at `/decks/:id/collection` that checks it a
 - **Playtest** — sample packs, sealed pools and a full draft against bots that pick by power and settle into colors; save any draft or sealed pool as a Limited deck
 - **History** — every add, cut and maybeboard move, by day
 - **Settings** — target size, card pool (Vintage, Legacy, Modern, Pioneer, Premodern, Pauper, Peasant, Commander legal), singleton, players, packs and pack size
+- **Events** — records of real drafts with the cube: decks, photos and results, with win rates by color and by card, trophy decks and pick order
 - **CubeCobra** — import a CubeCobra CSV export (tags, color categories, notes and maybeboard come with it) and export one back
 
 ### Print Proxies
@@ -253,6 +270,31 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **Cutting aids** — gap (none, 0.2 mm, 3 mm or any), crop marks, bleed that spreads each card's border into the gap, black corners
 - **Extras** — skip basic lands, a decklist page, a playtest watermark with your own wording, Letter, A4, Legal, A3 or Tabloid with the orientation that fits the most cards, card size and margin adjustments
 - **Sheet preview** — see every sheet, front and back, before you print
+
+### Tournaments and Events
+- **Formats** — Swiss, Swiss with a top 2, 4, 8 or 16 playoff, single elimination, and 3v3 team drafts with a live team score and substitutes
+- **At the table** — pairings, a round clock, standings with tiebreakers, a seating chart, late arrivals and drops. Results, rounds and the clock keep working without a connection and are sent once it's back
+- **Share with a QR code** — players follow along on their own phones without an account: their table and opponent, the clock, standings. They can report their own results if you allow it, and you're told when two players disagree
+- **Events** — several drafts, one after another or at once, with one list of players, one QR code, a schedule and overall standings
+- **Cube votes** — players rank the cubes on their phones and mark any to avoid. Deck Lotus suggests pods to suit; you change what you like, publish them and start them all together
+- **Your cubes' data** — play with one of your cubes and the results go into its win rates by themselves
+- **Helpers** — invite judges and co-organizers with their own accounts, with a list of who changed what
+- **My matches** — players with an account can link it to their name and keep every match, searchable
+
+### Life Counter and Games
+- **Life counter** — two to eight players, each panel turned to its seat; commander damage, poison and other counters, dice, a clock, best of three, Two-Headed Giant, Planechase and Archenemy. Works offline once it has been opened
+- **Games log** — a game from the life counter is added to the deck you played, or log one by hand in a few taps
+- **Play stats** — every deck's record, which decks are gathering dust, and the people you play against
+
+### Deck Health and Ideas
+- **Deck Health** — scores for power level, mana base and overall health, every check behind them, and cards that fill what the deck is short of
+- **Mana Base Packages** — ready-made land bases for the deck at different budgets, applied in one go (the deck is saved as a version first)
+- **Commander Brackets** — an estimate from 1 to 5 with the reasons, or pick one yourself
+- **Combos** — the combos in a deck and the ones a card away, from Commander Spellbook
+- **Budget Upgrades** — suggestions within a budget, cards you own first, each with a card to replace
+- **Brew** — what you can build from cards you own: from a list, a commander or your own decks
+- **New Cards** — cards from new sets that fit your decks, and why
+- **Versions** — save, compare and restore a deck's versions, with a timeline of every change
 
 ### Mana Pool Integration
 - **Cart Optimizer** — find the cheapest combination of sellers for your deck or shopping list across four strategies:
@@ -267,7 +309,7 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 ### Price Monitoring & Alerts
 - **Price Watches** — set a target price and condition (NM/LP/MP/HP/DM) for any card
 - **Automated Checks** — prices polled on a configurable schedule (default: every 6 hours)
-- **Push Notifications** — instant alerts via [ntfy](https://ntfy.sh) when a card hits your target price
+- **Notifications** — to [ntfy](https://ntfy.sh), Discord or a webhook of your own. Each user sets up their channels in Settings and picks what they are told about
 - **Price History Charts** — beautiful Chart.js line graphs showing price over time with your target threshold overlaid
 - **Smart Alerting** — won't re-notify more than once per 24 hours for the same watch
 - **Watch Management** — pause, resume, expire, and delete watches from a single dashboard
@@ -280,7 +322,17 @@ The Print page (`/print`, or **Print** in a deck's header) builds a PDF in your 
 - **Filters** — price range, rarity, color, set search, and budget mode
 - **Session Tracking** — mark cards as "found" or "skip" during an LGS visit
 - **Export** — export the full shopping list as formatted text
+- **Split Cart** — the cheapest way to split the list over TCGplayer, Card Kingdom and Mana Pool, shipping included
 - **Want List** — tap the heart on any card, or Want on a sealed product, then track it from wanted to ordered to received; set a target price to get an alert, and received copies go into your collection
+
+### Collection Tools
+- **Import a collection** — CSV exports from ManaBox, Dragon Shield, Deckbox, Moxfield, TCGplayer, Collectr, Archidekt, Delver Lens or any CSV with clear column names, with a preview before anything is saved
+- **Value** — what your collection is worth over time, the biggest movers, and each deck's value
+- **Set completion** — progress for every set, what's missing and what it costs
+- **Copy details** — condition, language and purchase price for each copy, if you turn them on in Settings
+- **Storage locations** — binders, boxes and deck boxes, with pull lists that say where every card of a deck is and put-away lists for taking it apart
+- **Sealed products** — what yours are worth, what's inside, and opening one into your collection
+- **Trades and loans** — compare both sides of a trade, record who has your cards, and list what to sell
 
 ### Card Browsing & Inventory
 - **Advanced Card Browser** — filter by color, type, CMC range, set, subtype, and rarity
@@ -321,9 +373,9 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 
 ### Admin Tools
 - **User Management** — view, promote/demote, and delete users
-- **Backup & Restore** — export and restore all user data as JSON
+- **Backup & Restore** — export and restore all user data as JSON, or have backups made on a schedule
 - **Database Sync** — manually trigger MTGJSON card data and pricing refresh
-- **Auto-Sync** — card data updated daily at 3 AM automatically
+- **Auto-Sync** — card data and prices are updated every Sunday at 3 AM (the server's time zone, UTC in Docker)
 - **Safe Reimport** — `FORCE_REIMPORT` updates card data on the next start and preserves all user decks via UUIDs
 
 </details>
@@ -352,6 +404,7 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 | `NTFY_URL` | `https://ntfy.sh` | No | ntfy server URL for push notifications |
 | `NTFY_TOPIC` | — | No | ntfy topic for the admins' own alerts, when they have no notification channel. Everyone else sets up a channel in Settings. On the public server anyone who knows a topic can read it, so pick one nobody could guess. |
 | `PRICE_CHECK_SCHEDULE` | `0 */6 * * *` | No | Cron expression for price check frequency |
+| `PRICE_HISTORY_SCHEDULE` | `30 7 * * *` | No | Cron expression (UTC) for saving the day's prices to the price history |
 | `ADMIN_USERNAME` | — | No | Username for initial admin account |
 | `ADMIN_EMAIL` | — | No | Email for initial admin account |
 | `ADMIN_PASSWORD` | (made up) | No | Password for initial admin account. Left out, one is made up and printed in the log once. |
@@ -367,7 +420,7 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 | `MCP_PUBLIC_URL` | `http://<host>:3001/mcp` | No | (`deck-lotus-mcp` container) The URL assistants connect to, shown in Settings → MCP server. Set it when the MCP server is behind a reverse proxy. |
 | `MCP_PORT` | `3001` | No | (compose) Host port for the MCP server |
 | `IMAGE_PREFIX` | *(empty: build locally)* | No | (compose) Pull published images instead of building, e.g. `ghcr.io/<owner>/` (with the trailing `/`). Applies to `deck-lotus` and `deck-lotus-mcp`. |
-| `IMAGE_TAG` | `latest` | No | (compose) Image tag to run. `latest` is the newest release, `main` the newest build of the main branch, and every build is also tagged `sha-<commit>`. |
+| `IMAGE_TAG` | `latest` | No | (compose) Image tag to run: see [Updating](#updating). Every build is also tagged `sha-<commit>`. |
 | `MCP_INTERNAL_SECRET` | (generated) | No | Secret the API and the MCP container share. Generated on first start into a file both can read; set it on both only to manage it yourself. |
 | `MCP_SECRET_FILE` | beside the database | No | Where that file is. In compose it has a small volume of its own, so the MCP container can't read the database. |
 
@@ -379,11 +432,26 @@ On a home network Deck Lotus is fine as it comes. Before anyone can reach it fro
 2. **Set `TRUST_PROXY=1`** (the number of proxies in front) so limits on sign-in attempts count each visitor. Leave it unset without a proxy.
 3. **Turn sign-ups off** with `REGISTRATION_ENABLED=false` or in Settings, unless strangers may have accounts. An admin can still add people.
 4. **Keep `.env`, the data volume and backups private.** Backups hold password hashes and notification secrets.
-5. **Update when a release comes out.** `latest` is always a release.
+5. **[Update](#updating) when a release comes out.** `latest` is always a release.
 
 Leave `NOTIFY_ALLOW_PRIVATE_TARGETS` off if you don't trust everyone with an account: it lets users make the server send requests inside your network.
 
 **What leaves your server.** It downloads card data from MTGJSON and Scryfall. Browsers load card images from Scryfall and profile pictures from Gravatar, which gets a hash of the email address. Features you use send what they need: the cards in a deck to Mana Pool, EDHREC, Commander Spellbook or MPC Autofill, a deck's address to the site you import it from, and notifications to the channels people set up. Nothing is sent to the makers of Deck Lotus.
+
+### Updating
+
+What changed in each release is in the [changelog](CHANGELOG.md).
+
+1. **Make a backup.** Settings → Backup & Restore, or stop the container and copy the whole data folder or volume.
+2. **Get the new version:**
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+   Built from source? `git pull && docker compose up -d --build` instead.
+
+The database is updated by itself when the new version starts. An older version can't be relied on to work with an updated database, so to go back, use the backup too.
+
+Image tags: `latest` is the newest release, `1.0.0` one exact release, `1.0` and `1` its newest fixes and features, and `main` the newest development build.
 
 ### One-click play and automatic logs
 
@@ -459,6 +527,8 @@ With the token set you get:
 - Per-card buy links throughout the app
 
 ### Price alert notifications (ntfy)
+
+Each user can add ntfy, Discord or webhook channels in **Settings**, and nothing has to be set on the server. `NTFY_TOPIC` is for the admins' alerts when they have no channel of their own:
 
 1. Install the [ntfy app](https://ntfy.sh) on your phone, or use the web UI
 2. Pick a unique topic name (e.g. `deck-lotus-alerts-abc123`)
@@ -589,6 +659,17 @@ curl -H "X-API-Key: your-api-key" http://localhost:3000/api/cards/search?q=light
 
 <br>
 
+## 📱 Android app
+
+A native app for your own server: decks, collection, shopping list and prices, readable without a connection once loaded. Its scanner recognizes cards as you lay them under the camera, with no button to press, and adds them to your collection.
+
+1. On your phone (Android 8 or newer), download **[deck-lotus.apk](https://github.com/madeofpendletonwool/deck-lotus/releases/download/android-latest/deck-lotus.apk)** and open it. Android asks once whether to allow installs from your browser.
+2. Enter your server's address and sign in.
+
+It isn't on Google Play. New builds install over the old one; [Obtainium](https://obtainium.imranr.dev) can fetch them for you (turn on **Include prereleases**). The app has its own version number and is younger than the web app, which does more. For developers: [`android/README.md`](android/README.md).
+
+<br>
+
 ## 🤖 MCP server
 
 > **Full guide: [`mcp/README.md`](mcp/README.md)**: setup, tools, safety, configuration, troubleshooting, and how to use it without burning tokens.
@@ -612,6 +693,8 @@ claude mcp add --transport http deck-lotus http://localhost:3001/mcp --header "A
 
 <details>
 <summary><strong>REST API reference</strong></summary>
+
+The endpoints most integrations need, with examples to copy, are in the app under **Settings → API**. Every route is listed with a short description in [`mcp/src/routeManifest.js`](mcp/src/routeManifest.js), apart from the account and admin routes, which are below.
 
 All endpoints require authentication via `Authorization: Bearer <token>` or `X-API-Key: <key>` unless noted.
 
@@ -723,6 +806,21 @@ Content-Type: application/json
 }
 ```
 
+### Tournaments and events
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/tournaments` | Your tournaments and those you help with |
+| `POST` | `/api/tournaments` | Create a tournament |
+| `GET` | `/api/tournaments/:id` | One tournament with players and matches |
+| `POST` | `/api/tournaments/:id/ops` | Change one while others use it: results, rounds, drops, the clock |
+| `GET` | `/api/tournaments/matches` | Your own matches |
+| `GET` | `/api/events` | Your events and those you help with |
+| `POST` | `/api/events` | Create an event |
+| `GET` | `/api/events/:id` | One event with players, drafts and cube votes |
+| `POST` | `/api/events/:id/drafts` | Add a draft |
+| `POST` | `/api/events/:id/votes` | Let players rank the cubes |
+
 ### Admin
 
 All admin endpoints require admin privileges.
@@ -756,55 +854,24 @@ All admin endpoints require admin privileges.
 
 ```
 deck-lotus/
-├── src/
-│   ├── db/
-│   │   ├── migrations/            # 017 database migrations
-│   │   ├── connection.js
-│   │   └── index.js
-│   ├── middleware/
-│   │   ├── auth.js                # JWT + API key auth
-│   │   └── errorHandler.js
-│   ├── routes/
-│   │   ├── auth.js
-│   │   ├── cards.js
-│   │   ├── decks.js
-│   │   ├── sets.js
-│   │   ├── shopping.js
-│   │   ├── inventory.js
-│   │   ├── priceMonitoring.js
-│   │   ├── manapool.js            # Mana Pool proxy routes
-│   │   └── admin.js
-│   └── services/
-│       ├── authService.js
-│       ├── cardService.js
-│       ├── deckService.js
-│       ├── pricingService.js      # Local deck price calculation
-│       ├── manaPoolService.js     # Mana Pool API integration
-│       ├── tcgplayerService.js    # TCGPlayer fallback
-│       ├── priceMonitoringService.js
-│       ├── notificationService.js # ntfy integration
-│       └── syncService.js
-├── client/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── deckBuilder.js     # Deck builder + optimizer + validator
-│   │   │   ├── cards.js
-│   │   │   ├── shopping.js        # Shopping list + Mana Pool optimizer
-│   │   │   ├── inventory.js
-│   │   │   ├── priceMonitoring.js # Price watches + Chart.js history charts
-│   │   │   ├── settings.js
-│   │   │   └── auth.js
-│   │   ├── services/api.js        # API client
-│   │   ├── utils/
-│   │   └── main.js
-│   ├── index.html
-│   └── package.json
-├── scripts/
-│   └── import-mtgjson.js
+├── src/                 # the server
+│   ├── db/migrations/   # database changes, run in order at startup
+│   ├── middleware/      # sign-in, API keys, errors
+│   ├── routes/          # one file per part of the API
+│   └── services/        # what the routes do
+├── client/src/          # the web app
+│   ├── components/      # pages and dialogs
+│   ├── services/        # API clients and offline stores
+│   ├── styles/
+│   └── utils/
+├── shared/              # rules used by both: formats, tournaments, prices, themes
+├── mcp/                 # MCP server for AI assistants
+├── android/             # Android app and its card scanner
+├── phase-web/           # patched Phase client (optional)
+├── phase-sim/           # simulation runner (optional)
+├── scripts/             # card data import
 ├── Dockerfile
-├── docker-compose.yml
-├── .env.example
-└── package.json
+└── docker-compose.yml
 ```
 
 </details>
@@ -813,13 +880,13 @@ deck-lotus/
 
 Admins can export and restore all user data from Settings → Backup & Restore.
 
-Backups include users, decks, collections, price watches, notification channels, API keys and share links. A full backup holds password hashes and channel secrets, and your own export holds your channels' addresses and secrets, so keep the files private. Card data is left out; it comes from MTGJSON again.
+Backups include users, decks with their versions and games, cubes and their events (without photos), collections, price watches, want lists, tournaments and events, notification channels, API keys and share links. A full backup holds password hashes and channel secrets, and your own export holds your channels' addresses and secrets, so keep the files private. Card data is left out; it comes from MTGJSON again.
 
 Restores can **merge** (keeps existing data, adds backup data) or **overwrite** (replaces everything). Deck integrity is maintained via stable UUIDs.
 
 ### Docker build
 
-The Dockerfile uses a three-stage build to keep the final image small (~150 MB):
+The Dockerfile uses a three-stage build to keep the image small (about 85 MB to download):
 
 1. **Frontend builder** — runs `npm run build` in the client directory
 2. **Backend builder** — installs production dependencies only
@@ -839,10 +906,13 @@ FORCE_REIMPORT=true docker compose up -d
 
 Issues and pull requests are welcome.
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Open a pull request
+1. Fork the repository and create a branch
+2. Install the dependencies: `npm install` here, in `client/` and in `mcp/`
+3. Make your changes. For development, copy `.env.example` to `.env`, set `JWT_SECRET`, then run `npm run dev` (server) and `npm run client:dev` (web app)
+4. Run `npm test`
+5. Open a pull request
+
+Found a security problem? Please [report it privately](https://github.com/madeofpendletonwool/deck-lotus/security/advisories/new) and not in an issue.
 
 ## ☕ Support
 

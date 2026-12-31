@@ -1,5 +1,7 @@
 # MTGJSON Data Enhancement Guide
 
+> **Kept for history.** This is an early plan from 2025. Its status lists and instructions are out of date: rulings, legalities and more have been imported since. The current import is `scripts/import-mtgjson.js`.
+
 Complete implementation guide for adding MTGJSON features to Deck Lotus. This document is designed to be comprehensive enough for any developer to pick up and continue implementation.
 
 ---

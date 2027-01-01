@@ -102,6 +102,26 @@ function pickPrinting(deckId, cardId, isSideboard) {
 }
 
 /**
+ * Free a printing the maybeboard holds, so the mainboard can have it back: the two boards can't hold
+ * the same one. The maybeboard keeps its card in another printing, or gives it up when there is none.
+ */
+function freeFromMaybeboard(deckId, printingId) {
+  const row = db.get(
+    `SELECT dc.id, dc.quantity, p.card_id, c.name FROM deck_cards dc JOIN printings p ON dc.printing_id = p.id JOIN cards c ON p.card_id = c.id
+     WHERE dc.deck_id = ? AND dc.printing_id = ? AND dc.board_type = 'maybeboard'`,
+    [deckId, printingId]
+  );
+  if (!row) return;
+  const other = pickPrinting(deckId, row.card_id, 0);
+  if (other) {
+    db.run(`UPDATE deck_cards SET printing_id = ? WHERE id = ?`, [other, row.id]);
+    return;
+  }
+  db.run(`DELETE FROM deck_cards WHERE id = ?`, [row.id]);
+  db.run(`INSERT INTO deck_changes (deck_id, action, card_name, quantity, board_type) VALUES (?, 'remove', ?, ?, 'maybeboard')`, [deckId, row.name, row.quantity]);
+}
+
+/**
  * A version's rows by printing, for the cards whose every copy can be put back exactly:
  * Map board → Map card name → [{ printingId, quantity, owned, proxy, foil, tags, color_category, notes }].
  * Versions saved before migration 040 have none. A card is left out when any of its printings
@@ -165,7 +185,8 @@ function savedPrintings(versionId, targets) {
  * a restore can itself be undone. Versions that remember printings (migration 040) get their
  * rows back as they were: same printings, proxies, tags and notes, with owned copies taken back
  * from the collection where they're free. Older versions keep the deck's printings where a card
- * stays and give new cards the default printing. The maybeboard is left alone.
+ * stays and give new cards the default printing. The maybeboard keeps its cards,
+ * except one whose only printing the mainboard needs back.
  */
 export function restoreDeckVersion(deckId, userId, versionId) {
   ownedDeck(deckId, userId);
@@ -260,6 +281,7 @@ export function restoreDeckVersion(deckId, userId, versionId) {
         if (id) {
           db.run(`UPDATE deck_cards SET quantity = quantity + ? WHERE id = ?`, [n, id]);
         } else {
+          if (board === 'mainboard') freeFromMaybeboard(deckId, w.printingId);
           id = Number(db.run(
             `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_commander, board_type, tags, color_category, notes) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
             [deckId, w.printingId, w.quantity, isSideboard, board, w.tags, w.color_category, w.notes]

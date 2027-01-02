@@ -33,6 +33,43 @@ test('round one pairs across the table, inside each pod', () => {
   assert.deepEqual(odd.at(-1), [7, null]);
 });
 
+test('round1Bye option lets organizers randomize the round 1 bye with across-the-table pairing', () => {
+  const random = seeded(42);
+  const byes = new Set();
+  for (let i = 0; i < 12; i++) {
+    const pairs = nextPairs(make(7, { acrossTable: true, round1Bye: 'random' }), random);
+    const bye = pairs.find(([, b]) => b == null)?.[0];
+    assert.ok(bye >= 1 && bye <= 7);
+    byes.add(bye);
+    // Remaining 6 players still pair across the table in seat order
+    const seated = [1, 2, 3, 4, 5, 6, 7].filter((id) => id !== bye);
+    const expected = [[seated[0], seated[3]], [seated[1], seated[4]], [seated[2], seated[5]]];
+    assert.deepEqual(pairs.filter(([, b]) => b != null), expected);
+  }
+  assert.ok(byes.size > 1, 'random round1Bye should not always pick the last seat');
+});
+
+test('maxPodSize caps pod sizes and inPod keeps pairings inside each draft pod', () => {
+  assert.deepEqual(podsOf(names(10), 8).map((p) => p.length), [5, 5]);
+  assert.deepEqual(podsOf(names(11), 8).map((p) => p.length), [6, 5]);
+  assert.deepEqual(podsOf(names(15), 8).map((p) => p.length), [8, 7]);
+  assert.deepEqual(podsOf(names(10), 10).map((p) => p.length), [10]);
+
+  // 14 players with maxPodSize 8 -> two pods of 7 (ids 1..7 and 8..14)
+  const podOf = (id) => (id <= 7 ? 1 : 2);
+  const random = seeded(17);
+  let t = startRound(make(14, { acrossTable: true, maxPodSize: 8, inPod: true }), random);
+  assert.equal(t.matches.filter((m) => m.seat_b == null).length, 2, 'each odd pod gets its own bye in inPod mode');
+  for (const m of t.matches) {
+    if (m.seat_b != null) assert.equal(podOf(m.seat_a), podOf(m.seat_b));
+  }
+  t = playRound(t, random);
+  t = startRound(t, random);
+  for (const m of t.matches.filter((x) => x.round === 2 && x.seat_b != null)) {
+    assert.equal(podOf(m.seat_a), podOf(m.seat_b));
+  }
+});
+
 test('whole tournaments: everyone plays once a round, no rematches, one bye each at most', () => {
   for (const n of [2, 3, 5, 6, 8, 9, 13, 16, 33, 64]) {
     const random = seeded(n);

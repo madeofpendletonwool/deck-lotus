@@ -84,6 +84,9 @@ export function describeChange(before, after, op, actor) {
         timerMinutes: () => `${after.timerMinutes} minutes a round`, topCut: () => (after.topCut ? `top ${after.topCut} playoff` : 'no playoff'),
         rounds: () => (after.rounds ? `${after.rounds} rounds` : 'suggested number of rounds'), untimed: () => `${untimedOf(after) ? 'no clock' : 'clock'} in the ${isTeam(after) ? 'team draft' : 'bracket'}`,
         acrossTable: () => (after.acrossTable ? 'round 1 across the table' : 'round 1 at random'),
+        round1Bye: () => (after.round1Bye === 'random' ? 'random round 1 bye' : 'last seat round 1 bye'),
+        maxPodSize: () => (after.maxPodSize ? `max ${after.maxPodSize} per pod` : 'automatic pod size'),
+        inPod: () => (after.inPod ? 'in-pod pairings only' : 'cross-pod pairings'),
       };
       const parts = changed.filter((k) => say[k]).map((k) => say[k]());
       return parts.length ? `Changed the settings: ${parts.join(', ')}` : null;

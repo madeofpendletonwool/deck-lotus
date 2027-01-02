@@ -15,7 +15,7 @@ import * as store from '../services/tournamentStore.js';
 import * as events from '../services/eventStore.js';
 import { confirmDialog, showToast } from '../utils/ui.js';
 import {
-  MAX_ROUNDS, TOP_CUTS, hasClock, inBracket, pairsAcross, placesOf, progress, roundName, scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
+  MAX_ROUNDS, POD_SIZES, TOP_CUTS, hasClock, inBracket, pairsAcross, placesOf, podsOf, progress, roundName, scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
 } from '../../../shared/tournament.js';
 import { holderOf, isDefaultName, isTeam, teamProblem } from '../../../shared/teams.js';
 import {
@@ -49,6 +49,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 let root = null;
 let screen = 'open'; // 'open' | 'list' | 'matches' | 'event'
+let draftView = false; // in setup: show pod seating before starting round 1
 let voteId = null; // on an event's screen: the cube vote that is open instead
 let tab = 'round';
 let shownRound = null; // null: the current one
@@ -274,7 +275,10 @@ function render() {
   if (screen !== 'open') { redraw(root, listHtml()); return; }
   const t = data();
   if (!t) return;
-  redraw(root, noticesHtml() + eventBarHtml() + (t.phase === 'setup' ? (store.can('settings') ? setupHtml(t) : waitingHtml(t)) : playHtml(t)));
+  const setupView = store.can('settings')
+    ? (draftView && t.format === 'swiss' && t.players.length >= 2 ? draftSeatingHtml(t) : setupHtml(t))
+    : waitingHtml(t);
+  redraw(root, noticesHtml() + eventBarHtml() + (t.phase === 'setup' ? setupView : playHtml(t)));
   renderSaveState();
   tick();
   if (!ticker) ticker = setInterval(tick, 250);
@@ -373,6 +377,8 @@ function setupHtml(t) {
       <button type="button" class="tn-icon" data-act="remove" data-id="${p.id}" aria-label="Remove ${esc(p.name)}"><i class="ph ph-x"></i></button>
     </li>`).join('');
   const roundOptions = Array.from({ length: MAX_ROUNDS }, (_, i) => i + 1).map((r) => `<option value="${r}" ${t.rounds === r ? 'selected' : ''}>${r}</option>`).join('');
+  const podSizes = n >= 2 ? podsOf(t.players, t.maxPodSize).map((p) => p.length) : [];
+  const podNote = podSizes.length > 1 ? ` · ${podSizes.length} pods (${podSizes.join(' + ')})` : '';
   return `${header(esc(t.name || 'New tournament'))}
     <div class="tn-setup">
       <section>
@@ -397,11 +403,34 @@ function setupHtml(t) {
         <label><span>Minutes per round</span><input type="number" data-field="timerMinutes" min="1" max="600" value="${t.timerMinutes}" inputmode="numeric"></label>
         ${single || team ? `<label class="tn-check"><input type="checkbox" data-field="untimed" ${untimedOf(t) ? 'checked' : ''}><span>No time limit${team ? '<small>Each pod moves on by itself. With a clock, everybody has the same one, and it waits for the last pod.</small>' : ''}</span></label>` : `
         <label><span>Playoff after the rounds</span><select data-field="topCut">${TOP_CUTS.map((c) => `<option value="${c}" ${t.topCut === c ? 'selected' : ''}>${c ? `Top ${c}` : 'None'}</option>`).join('')}</select></label>
-        <label class="tn-check"><input type="checkbox" data-field="acrossTable" ${pairsAcross(t) ? 'checked' : ''}><span>Pair round 1 across the table<small>So nobody opens against who they passed to. Off: random.</small></span></label>`}
-        <button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 || problem ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button>
+        <label><span>Max pod size${podNote ? `<small class="muted">${podNote}</small>` : ''}</span><select data-field="maxPodSize"><option value="" ${t.maxPodSize == null ? 'selected' : ''}>Auto (up to 10)</option>${POD_SIZES.map((s) => `<option value="${s}" ${t.maxPodSize === s ? 'selected' : ''}>${s} players</option>`).join('')}</select></label>
+        <label class="tn-check"><input type="checkbox" data-field="inPod" ${t.inPod ? 'checked' : ''}><span>Pair within pods only<small>Keep every round inside each draft pod instead of pairing across pods.</small></span></label>
+        <label class="tn-check"><input type="checkbox" data-field="acrossTable" ${pairsAcross(t) ? 'checked' : ''}><span>Pair round 1 across the table<small>So nobody opens against who they passed to. Off: random.</small></span></label>
+        ${pairsAcross(t) ? `<label><span>Round 1 bye (odd pod)</span><select data-field="round1Bye"><option value="last" ${t.round1Bye !== 'random' ? 'selected' : ''}>Last seat</option><option value="random" ${t.round1Bye === 'random' ? 'selected' : ''}>Random player</option></select></label>` : ''}`}
+        ${single || team ? `<button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 || problem ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button>` : `
+        <button type="button" class="btn btn-primary tn-start" data-act="draft-seating" ${n < 2 ? 'disabled' : ''}><i class="ph ph-users-three btn-icon"></i> Show draft seating</button>
+        <button type="button" class="btn btn-secondary tn-start" data-act="start" ${n < 2 ? 'disabled' : ''}>Start round 1 directly</button>`}
         ${problem ? `<p class="tn-why" role="status">${esc(problem)}</p>` : ''}
       </section>
     </div>`;
+}
+
+/** Draft seating screen before round 1 starts: pods & seats ready to draft, with QR share and Start round 1. */
+function draftSeatingHtml(t) {
+  const pods = podsOf(t.players, t.maxPodSize);
+  const summary = pods.length > 1
+    ? `${pods.length} pods (${pods.map((p) => p.length).join(' + ')} players)`
+    : `${t.players.length} players in 1 pod`;
+  return `${header(esc(t.name || 'New tournament'))}
+    <div class="tn-above" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;margin-bottom:14px;">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <button type="button" class="btn btn-ghost btn-sm" data-act="back-setup"><i class="ph ph-arrow-left btn-icon"></i> Edit setup</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-act="shuffle"><i class="ph ph-shuffle btn-icon"></i> Shuffle seats</button>
+        <span class="muted">${summary}</span>
+      </div>
+      <button type="button" class="btn btn-primary" data-act="start"><i class="ph ph-play btn-icon"></i> Start round 1</button>
+    </div>
+    ${seatingHtml(t)}`;
 }
 
 /** Before round one, for a judge: who is there and what will be played. The settings are the organizer's. */
@@ -657,7 +686,14 @@ function onChange(e) {
     const minutes = Math.min(600, Math.max(1, Math.round(Number(value)) || 50));
     e.target.value = minutes;
     set({ timerMinutes: minutes });
-  } else if (field === 'acrossTable') set({ acrossTable: e.target.checked });
+  } else if (field === 'acrossTable') {
+    set({ acrossTable: e.target.checked });
+    render();
+  } else if (field === 'round1Bye') set({ round1Bye: value });
+  else if (field === 'maxPodSize') {
+    set({ maxPodSize: value ? Number(value) : null });
+    render();
+  } else if (field === 'inPod') set({ inPod: e.target.checked });
   else if (field === 'rounds') set({ rounds: value ? Number(value) : null });
   else if (field === 'untimed') set({ untimed: e.target.checked });
   else if (field === 'format') {
@@ -683,12 +719,14 @@ async function onClick(e) {
   const id = Number(btn.dataset.id);
   const { current } = t ? progress(t) : {};
   const clock = (action, ms) => { lefts.clear(); apply({ type: 'clock', round: current, action, ms }); };
-  const newRound = (op) => { lefts.clear(); apply(op); shownRound = null; podRounds.clear(); render(); };
+  const newRound = (op) => { draftView = false; lefts.clear(); apply(op); shownRound = null; podRounds.clear(); render(); };
   try {
     if (await onEventClick(act, btn, { render, openDraft: (draft) => openEvent(events.current().id, draft), openEvent: () => openEvent(), showList, past: () => store.list() })) return;
     if (await onVoteClick(act, btn, voteId, { render, openEvent: () => openEvent(), share: () => shareEvent(render), openVote: (vote) => { openEvent(events.current().id, null, false, vote); window.scrollTo(0, 0); } })) return;
     switch (act) {
       case 'retry': openPage(); break;
+      case 'draft-seating': draftView = true; render(); break;
+      case 'back-setup': draftView = false; render(); break;
       case 'event': await openEvent(); break;
       case 'open-event': openTab('drafts'); await openEvent(id); break;
       case 'draft': await openEvent(events.current().id, id); break;

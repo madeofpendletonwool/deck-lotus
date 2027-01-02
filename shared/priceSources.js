@@ -9,7 +9,7 @@ import { USD_PROVIDERS } from './priceHistory.js';
 
 export const DEFAULT_PRICE_SOURCE = 'market';
 
-/** The header the web client names its source in. Requests without it get the default, in dollars. */
+/** The header a request names its source in, and the response the one used. Requests without it get the default, in dollars. */
 export const PRICE_SOURCE_HEADER = 'X-Price-Source';
 
 export const PRICE_SOURCES = [

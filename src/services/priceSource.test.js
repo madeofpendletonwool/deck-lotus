@@ -52,7 +52,7 @@ const call = async (method, path, { source, body } = {}) => {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`, ...(source && { 'X-Price-Source': source }) },
     body: body && JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, source: res.headers.get('X-Price-Source'), body: await res.json() };
 };
 
 test('every source prices in one currency', () => {
@@ -108,4 +108,9 @@ test('a backup keeps it', () => {
   db.exec('UPDATE users SET price_source = NULL');
   restoreBackup(backup, false);
   assert.equal(auth.getUserById(userId).price_source, 'cardmarket');
+});
+
+test('the response names the source it used, so a misspelt one shows', async () => {
+  const used = async (source) => (await call('GET', '/decks', { source })).source;
+  assert.deepEqual([await used(), await used('cardmarket'), await used('cardmarkt')], ['market', 'cardmarket', 'market']);
 });

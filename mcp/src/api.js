@@ -48,7 +48,7 @@ function friendly(status, body) {
  * One API call. path may include a query string; query is merged in.
  * @returns parsed JSON (or text)
  */
-export async function apiRequest(token, method, path, { query, body, secret: overrideSecret } = {}) {
+export async function apiRequest(token, method, path, { query, body, secret: overrideSecret, priceSource } = {}) {
   const key = overrideSecret ?? internalSecret();
   if (!key) {
     throw new ApiError('The MCP server cannot read the internal secret yet. Is the Deck Lotus API running and sharing its data volume?', 503);
@@ -60,6 +60,7 @@ export async function apiRequest(token, method, path, { query, body, secret: ove
   }
   const headers = { Accept: 'application/json', 'X-MCP-Secret': key, 'User-Agent': 'deck-lotus-mcp' };
   if (token) headers['X-MCP-Token'] = token;
+  if (priceSource) headers['X-Price-Source'] = priceSource;
   const init = { method, headers, signal: AbortSignal.timeout(TIMEOUT_MS) };
   if (body !== undefined && !['GET', 'HEAD'].includes(method)) {
     headers['Content-Type'] = 'application/json';
@@ -107,9 +108,12 @@ export async function timedApiRequest(calls, token, method, path, opts) {
   }
 }
 
-/** A client bound to one token. calls (optional) collects the timing of every API call it makes. */
-export function apiFor(token, calls = null) {
-  const call = (method, path, opts) => timedApiRequest(calls, token, method, path, opts);
+/**
+ * A client bound to one token. calls (optional) collects the timing of every API call it makes;
+ * priceSource is the account's, so prices come in the currency the instructions name.
+ */
+export function apiFor(token, calls = null, priceSource = undefined) {
+  const call = (method, path, opts) => timedApiRequest(calls, token, method, path, { ...opts, priceSource });
   return {
     get: (path, query) => call('GET', path, { query }),
     post: (path, body, query) => call('POST', path, { body, query }),

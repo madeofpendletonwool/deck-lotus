@@ -232,6 +232,14 @@ test('reprint risk describes a reprint inside the history with real prices', () 
   });
   assert.equal(risk.observed.length, 1);
   assert.match(risk.history, /from \$10\.00 to \$6\.00 \(-40%\)/);
+
+  const euros = reprintRisk({
+    printings: [{ setName: 'Old', releaseDate: '2010-01-01' }, { setName: 'New Set', releaseDate: release }],
+    daily,
+    today,
+    currency: 'EUR',
+  });
+  assert.match(euros.history, /from €10\.00 to €6\.00 \(-40%\)/);
 });
 
 test('an upcoming printing is flagged', () => {

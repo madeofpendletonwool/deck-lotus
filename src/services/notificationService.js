@@ -1,3 +1,4 @@
+import { formatMoneyIn } from '../../shared/currency.js';
 // ntfy.sh push notification integration
 // Requires NTFY_TOPIC env var. NTFY_URL defaults to https://ntfy.sh
 
@@ -12,18 +13,19 @@ export function isConfigured() {
   return !!process.env.NTFY_TOPIC;
 }
 
-export async function sendPriceAlert({ cardName, foundPrice, threshold, condition }) {
+export async function sendPriceAlert({ cardName, foundPrice, threshold, condition, currency }) {
   const url = getNtfyUrl();
   if (!url) {
     console.warn('ntfy not configured (NTFY_TOPIC missing), skipping notification');
     return;
   }
 
+  const money = (n) => formatMoneyIn(currency || 'USD', n, 'en-US');
   const condLabel = { nm: 'NM', lp: 'LP', mp: 'MP', hp: 'HP', dm: 'DM', any: 'Any' }[condition] || condition.toUpperCase();
   const title = `Price Alert: ${String(cardName).normalize('NFKD').replace(/[^\x20-\x7E]/g, '')}`; // headers must be ASCII
   const message = threshold != null
-    ? `${cardName} (${condLabel}) is now $${foundPrice.toFixed(2)} — below your $${threshold.toFixed(2)} threshold!`
-    : `${cardName} (${condLabel}) hit a new low: $${foundPrice.toFixed(2)}!`;
+    ? `${cardName} (${condLabel}) is now ${money(foundPrice)} — below your ${money(threshold)} threshold!`
+    : `${cardName} (${condLabel}) hit a new low: ${money(foundPrice)}!`;
 
   const res = await fetch(url, {
     method: 'POST',
@@ -82,17 +84,17 @@ export async function sendLoanReminder({ cardName, quantity, borrower, dueAt, de
  * A percent-move or new-low watch fired, judged from price history.
  * rule: { type: 'pct'|'new_low', pct, windowDays }; result: { latest, reference, pct } in cents.
  */
-export async function sendPriceMoveAlert({ cardName, rule, result }) {
+export async function sendPriceMoveAlert({ cardName, rule, result, currency }) {
   const url = getNtfyUrl();
   if (!url) {
     console.warn('ntfy not configured (NTFY_TOPIC missing), skipping notification');
     return;
   }
-  const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+  const money = (cents) => formatMoneyIn(currency || 'USD', cents / 100, 'en-US');
   const days = rule.windowDays === 1 ? 'a day' : `${rule.windowDays} days`;
   const message = rule.type === 'new_low'
-    ? `${cardName} is at ${dollars(result.latest)}, its lowest in ${days} (was at least ${dollars(result.reference)}).`
-    : `${cardName} ${result.pct < 0 ? 'dropped' : 'rose'} ${Math.abs(Math.round(result.pct))}% within ${days}: ${dollars(result.reference)} to ${dollars(result.latest)}.`;
+    ? `${cardName} is at ${money(result.latest)}, its lowest in ${days} (was at least ${money(result.reference)}).`
+    : `${cardName} ${result.pct < 0 ? 'dropped' : 'rose'} ${Math.abs(Math.round(result.pct))}% within ${days}: ${money(result.reference)} to ${money(result.latest)}.`;
 
   const res = await fetch(url, {
     method: 'POST',

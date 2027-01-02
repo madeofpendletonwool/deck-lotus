@@ -1,14 +1,32 @@
 import cron from 'node-cron';
+import { currentPriceSource } from '../utils/priceSource.js';
+import { formatMoneyIn } from '../../shared/currency.js';
 import { getDb } from '../db/connection.js';
 import { getLowestPrice as manaPoolPrice, isConfigured as manaPoolConfigured } from './manaPoolService.js';
 import { getLowestPrice as tcgPlayerPrice, isConfigured as tcgConfigured } from './tcgplayerService.js';
 import { emit } from './eventBus.js';
+import { BUYABLE_SQL } from './priceHistoryService.js';
 import { isDatabaseLocked } from './syncService.js';
 
 async function getLowestPrice(cardName, condition, scryfallId = null) {
   if (manaPoolConfigured()) return manaPoolPrice(cardName, condition, scryfallId);
   if (tcgConfigured()) return tcgPlayerPrice(cardName, condition);
   throw new Error('No price source configured — set MANAPOOL_API_TOKEN or TCGPlayer credentials');
+}
+
+/**
+ * Cardmarket's price of the cheapest printing (or of the one watched), from the daily price data: it
+ * has no live store to ask, and its trend price covers every condition and language.
+ */
+function cardmarketPrice(watch) {
+  const read = (finishes) => getDb().prepare(`
+    SELECT MIN(pr.price) AS p FROM printings p
+    JOIN cards c ON c.id = p.card_id
+    JOIN prices pr ON pr.printing_uuid = p.uuid AND pr.provider = 'cardmarket'
+    LEFT JOIN sets s ON s.code = p.set_code
+    WHERE pr.price > 0 AND pr.price_type IN (${finishes}) AND ${watch.scryfall_id ? 'p.scryfall_id = ?' : `c.name = ? AND ${BUYABLE_SQL}`}
+  `).get(watch.scryfall_id || watch.card_name).p;
+  return read(`'normal'`) ?? read(`'foil', 'etched'`);
 }
 
 // ── Watch CRUD ────────────────────────────────────────────────────────────────
@@ -52,11 +70,11 @@ export function createWatch(userId, { cardName, maxPrice, condition = 'nm', note
 
   const db = getDb();
   const result = db.prepare(`
-    INSERT INTO price_watches (user_id, card_name, max_price, condition, notes, expires_at, card_id, scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days, sealed_uuid)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO price_watches (user_id, card_name, max_price, condition, notes, expires_at, card_id, scryfall_id, image_url, set_code, set_name, rule_type, pct_change, window_days, sealed_uuid, currency)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(userId, cardName.trim(), rule.ruleType === 'price' ? parsedMax : null, condition, notes || null, expiresAt || null,
     cardId || null, scryfallId || null, imageUrl || null, setCode || null, setName || null,
-    rule.ruleType, rule.pctChange, rule.windowDays, sealedUuid || null);
+    rule.ruleType, rule.pctChange, rule.windowDays, sealedUuid || null, currentPriceSource().currency);
 
   return db.prepare('SELECT * FROM price_watches WHERE id = ?').get(result.lastInsertRowid);
 }
@@ -127,15 +145,18 @@ async function checkWatch(watch) {
   try {
     let foundPrice;
     if (watch.sealed_uuid) {
-      // Sealed products are judged from the Card Kingdom snapshot in sealed_prices (refreshed on
-      // each MTGJSON sync), so no live store fetch and no API credentials needed.
-      const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal' AND provider = 'cardkingdom'`).get(watch.sealed_uuid);
+      // Sealed products are judged from the stored Card Kingdom or Cardmarket prices (refreshed on
+      // each MTGJSON sync, Cardmarket's daily), so no live store fetch and no API credentials needed.
+      const row = db.prepare(`SELECT MIN(price) AS p FROM sealed_prices WHERE sealed_uuid = ? AND price_type = 'normal' AND provider = ?`)
+        .get(watch.sealed_uuid, watch.currency === 'EUR' ? 'cardmarket' : 'cardkingdom');
       foundPrice = row?.p ?? null;
       if (foundPrice === null) {
-        // No Card Kingdom snapshot for this product yet (not imported, or a re-import dropped it) —
+        // No price for this product yet (not imported, or a re-import dropped it) —
         // skip this check. The watch stays active so it re-arms automatically once a price returns.
         return { id: watch.id, cardName: watch.card_name, foundPrice: null, notified: false };
       }
+    } else if (watch.currency === 'EUR') {
+      foundPrice = cardmarketPrice(watch);
     } else {
       const conditionArg = watch.condition === 'any' ? null : watch.condition;
       const result = await getLowestPrice(watch.card_name, conditionArg ?? 'nm', watch.scryfall_id || null);
@@ -187,10 +208,11 @@ async function checkWatch(watch) {
           mode: watch.max_price !== null ? 'threshold' : 'new_low',
           set_code: watch.set_code || null,
           scryfall_id: watch.scryfall_id || null,
+          currency: watch.currency || 'USD',
         });
 
         db.prepare(`UPDATE price_watches SET last_notified = datetime('now') WHERE id = ?`).run(watch.id);
-        console.log(`  ✓ Alert sent: ${watch.card_name} @ $${foundPrice}`);
+        console.log(`  ✓ Alert sent: ${watch.card_name} @ ${formatMoneyIn(watch.currency || 'USD', foundPrice)}`);
       }
     }
 
@@ -247,8 +269,8 @@ async function checkPrices(userId) {
   for (const watch of watches) {
     const r = await checkWatch(watch);
     results.push(r);
-    // Be polite to the store API — but sealed watches read the local snapshot, so skip the delay.
-    if (!watch.sealed_uuid) await new Promise((resolve) => setTimeout(resolve, 1500));
+    // Be polite to the store API — but sealed and Cardmarket watches read local prices, so skip the delay.
+    if (!watch.sealed_uuid && watch.currency !== 'EUR') await new Promise((resolve) => setTimeout(resolve, 1500));
   }
 
   // Expire watches whose deadline has passed

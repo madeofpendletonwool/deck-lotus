@@ -5,7 +5,7 @@
  * facets, sorting and grouping answer as you type even with tens of thousands of cards. Results
  * render in chunks as you scroll, so a big collection doesn't build ten thousand tiles at once.
  */
-import { currencySymbol, inDollars } from '../utils/priceSource.js';
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { formatMana, showToast, showError, confirmDialog, openDrawer, closeDrawer, copyText, popover } from '../utils/ui.js';
@@ -367,13 +367,12 @@ function renderBar() {
 function renderStats() {
   const container = document.getElementById('inventory-stats');
   const t = totals(allItems);
-  // Sealed is only priced in dollars, so it can't be added to a value in euros
-  const sealedInValue = sealedValue?.include_in_value && inDollars();
+  const sealedInValue = sealedValue?.include_in_value;
   const tile = (label, value, sub = '') => `<div class="inv-stat"><span class="inv-stat-label">${label}</span><span class="inv-stat-value">${value}</span>${sub ? `<span class="inv-stat-sub">${sub}</span>` : ''}</div>`;
   container.innerHTML = `
     ${tile('Cards', t.cards.toLocaleString(), `${plural(t.copies, 'copy', 'copies')}`)}
     ${tile('Value', money(t.value + (sealedInValue ? sealedValue.value : 0)), [
-      sealedInValue ? `incl. ${money(sealedValue.value)} sealed` : sealedValue?.include_in_value ? `plus $${sealedValue.value.toFixed(2)} sealed` : '',
+      sealedInValue ? `incl. ${money(sealedValue.value)} sealed` : '',
       copySettings()?.trackCondition && allItems.some((i) => i.value_estimated) ? 'played copies estimated' : '',
     ].filter(Boolean).join(' · '))}
     ${tile('In decks', t.inDecks.toLocaleString(), 'copies')}

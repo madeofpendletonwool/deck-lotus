@@ -27,6 +27,7 @@ import { fileURLToPath } from 'url';
 import { createEntrySplitter } from '../src/utils/jsonEntryStream.js';
 import { createHistoryRecorder, recordMtgjsonEntry, applyRetention, PRICE_TYPES } from '../src/db/priceHistory.js';
 import { dayFromDate, toCents, todayDay } from '../shared/priceHistory.js';
+import { fetchCardmarketPrices, importCardmarketSealed } from './import-sealed.js';
 import { getSettings } from '../src/services/settingsService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -131,6 +132,12 @@ async function main() {
   splitter.end();
   if (batch.length) flush(batch);
   const result = recorder.finish();
+
+  // Cardmarket's sealed prices are a file of their own; Card Kingdom's come with the card data sync
+  if (mode === 'today') {
+    const prices = await fetchCardmarketPrices();
+    if (prices) db.transaction(() => importCardmarketSealed(db, prices))();
+  }
 
   report({ type: 'step', id: 'tidy' });
   const retentionDays = Number.isInteger(settings.retentionDays) ? settings.retentionDays : 730;

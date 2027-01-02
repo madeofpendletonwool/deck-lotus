@@ -10,6 +10,7 @@
  * created with a target price we open a linked price_watch and remember its id. Ordering mutes
  * the alert (you already bought it); receiving removes it. The linkage lives in watch_id.
  */
+import { currentPriceSource } from '../utils/priceSource.js';
 import db from '../db/connection.js';
 import { printingPriceSql, defaultPrintingOrderSql } from './pricingService.js';
 import { addOwnedCopies } from './exchangeCommon.js';
@@ -40,7 +41,7 @@ function defaultPrintingsByCard(cardIds) {
 }
 
 const baseSelect = () => `
-  SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price,
+  SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price, w.target_currency,
          w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
          c.name, c.mana_cost, c.cmc, c.colors, c.color_identity, c.type_line, c.layout,
          c.power, c.toughness,
@@ -59,15 +60,15 @@ const baseSelect = () => `
 // Sealed wants: name + image + cheapest normal sealed price from the catalog; owned from owned_sealed.
 // Image mirrors sealedService's imageFor (a TCGplayer CDN url from the product id), so the Want tab
 // shows the same thumbnail as the Sealed page.
-const SEALED_SELECT = `
-  SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price,
+const sealedSelect = () => `
+  SELECT w.id, w.user_id, w.kind, w.card_id, w.sealed_uuid, w.printing_id, w.status, w.quantity, w.target_price, w.target_currency,
          w.source, w.notes, w.ordered_at, w.received_at, w.watch_id, w.created_at, w.updated_at,
          COALESCE(sp.name, '(sealed product removed)') AS name, sp.set_code, sp.category, sp.subtype, sp.release_date,
          CASE WHEN sp.tcgplayer_product_id IS NOT NULL
               THEN 'https://tcgplayer-cdn.tcgplayer.com/product/' || sp.tcgplayer_product_id || '_200w.jpg'
               ELSE NULL END AS image_url,
          (SELECT MIN(p.price) FROM sealed_prices p
-            WHERE p.sealed_uuid = w.sealed_uuid AND p.price_type = 'normal' AND p.provider = 'cardkingdom') AS price,
+            WHERE p.sealed_uuid = w.sealed_uuid AND p.price_type = 'normal' AND p.provider = '${currentPriceSource().currency === 'EUR' ? 'cardmarket' : 'cardkingdom'}') AS price,
          (SELECT COALESCE(SUM(os.quantity), 0) FROM owned_sealed os
             WHERE os.user_id = w.user_id AND os.sealed_uuid = w.sealed_uuid) AS owned
   FROM want_list w
@@ -78,7 +79,7 @@ function mapCardWant(r, defaults) {
   const d = r.linked_printing_id ? null : defaults.get(r.card_id);
   return {
     id: r.id, user_id: r.user_id, kind: 'card', card_id: r.card_id, sealed_uuid: null, printing_id: r.printing_id,
-    status: r.status, quantity: r.quantity, target_price: r.target_price, source: r.source, notes: r.notes,
+    status: r.status, quantity: r.quantity, target_price: r.target_price, target_currency: r.target_price == null ? null : r.target_currency || 'USD', source: r.source, notes: r.notes,
     ordered_at: r.ordered_at, received_at: r.received_at, watch_id: r.watch_id,
     created_at: r.created_at, updated_at: r.updated_at,
     name: r.name, mana_cost: r.mana_cost, cmc: r.cmc, colors: r.colors, color_identity: r.color_identity,
@@ -93,7 +94,7 @@ function mapCardWant(r, defaults) {
 function mapSealedWant(r) {
   return {
     id: r.id, user_id: r.user_id, kind: 'sealed', card_id: null, sealed_uuid: r.sealed_uuid, printing_id: null,
-    status: r.status, quantity: r.quantity, target_price: r.target_price, source: r.source, notes: r.notes,
+    status: r.status, quantity: r.quantity, target_price: r.target_price, target_currency: r.target_price == null ? null : r.target_currency || 'USD', source: r.source, notes: r.notes,
     ordered_at: r.ordered_at, received_at: r.received_at, watch_id: r.watch_id,
     created_at: r.created_at, updated_at: r.updated_at,
     name: r.name, category: r.category, subtype: r.subtype, set_code: r.set_code, release_date: r.release_date,
@@ -118,8 +119,8 @@ export function listWants(userId, { status } = {}) {
   const cards = cardRows.map((r) => mapCardWant(r, defaults));
 
   const sealedSql = status
-    ? `${SEALED_SELECT} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`
-    : `${SEALED_SELECT} WHERE w.user_id = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`;
+    ? `${sealedSelect()} WHERE w.user_id = ? AND w.status = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`
+    : `${sealedSelect()} WHERE w.user_id = ? AND w.kind = 'sealed' ORDER BY w.created_at DESC`;
   const sealed = db.all(sealedSql, status ? [userId, status] : [userId]).map(mapSealedWant);
 
   return [...cards, ...sealed].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
@@ -129,7 +130,7 @@ export function getWant(userId, id) {
   const meta = db.get(`SELECT kind FROM want_list WHERE id = ? AND user_id = ?`, [id, userId]);
   if (!meta) return null;
   if (meta.kind === 'sealed') {
-    const r = db.get(`${SEALED_SELECT} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
+    const r = db.get(`${sealedSelect()} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
     return r ? mapSealedWant(r) : null;
   }
   const r = db.get(`${baseSelect()} WHERE w.user_id = ? AND w.id = ?`, [userId, id]);
@@ -171,6 +172,7 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
   }
   const qty = quantity != null ? copiesOf(quantity) : null;
   const target = targetOf(targetPrice);
+  const currency = currentPriceSource().currency;
   source = textOf(source, 'source');
   notes = textOf(notes, 'notes');
 
@@ -181,19 +183,20 @@ export function addWant(userId, { cardId = null, sealedUuid = null, printingId =
     let id = existing?.id;
     if (id) {
       db.run(
-        `UPDATE want_list SET quantity = COALESCE(?, quantity), target_price = COALESCE(?, target_price),
+        `UPDATE want_list SET quantity = COALESCE(?, quantity), target_currency = CASE WHEN ? IS NULL THEN target_currency ELSE ? END,
+                target_price = COALESCE(?, target_price),
                 source = COALESCE(?, source), notes = COALESCE(?, notes), status = COALESCE(?, status),
                 ordered_at = CASE COALESCE(?, status) WHEN 'ordered' THEN COALESCE(ordered_at, datetime('now')) END,
                 updated_at = datetime('now') WHERE id = ?`,
-        [qty, target, source, notes, status, status, id],
+        [qty, target, currency, target, source, notes, status, status, id],
       );
     } else {
       const { n } = db.get(`SELECT COUNT(*) AS n FROM want_list WHERE user_id = ?`, [userId]);
       if (n >= MAX_WANTS) throw badRequest(`Your want list can hold at most ${MAX_WANTS} entries. Remove some first.`);
       id = Number(db.run(
-        `INSERT INTO want_list (user_id, kind, card_id, sealed_uuid, printing_id, quantity, target_price, source, notes, status, ordered_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE ? WHEN 'ordered' THEN datetime('now') END)`,
-        [userId, sealed ? 'sealed' : 'card', cardId, sealedUuid, sealed ? null : printingId, qty ?? 1, target, source, notes, status || 'wanted', status],
+        `INSERT INTO want_list (user_id, kind, card_id, sealed_uuid, printing_id, quantity, target_price, target_currency, source, notes, status, ordered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE ? WHEN 'ordered' THEN datetime('now') END)`,
+        [userId, sealed ? 'sealed' : 'card', cardId, sealedUuid, sealed ? null : printingId, qty ?? 1, target, target == null ? null : currency, source, notes, status || 'wanted', status],
       ).lastInsertRowid);
     }
     syncWatchForTarget(userId, getWant(userId, id));
@@ -212,6 +215,7 @@ export function updateWant(userId, id, updates) {
   if (updates.quantity != null) set('quantity', copiesOf(updates.quantity));
   if (updates.targetPrice !== undefined) {
     set('target_price', targetOf(updates.targetPrice));
+    set('target_currency', currentPriceSource().currency);
   }
   if (updates.source !== undefined) set('source', textOf(updates.source, 'source'));
   if (updates.notes !== undefined) set('notes', textOf(updates.notes, 'notes'));
@@ -331,7 +335,16 @@ function defaultPrintingId(cardId) {
 
 // Keep a want's linked price watch in step with its target price: create one when a target is
 // set, drop it when cleared, update the threshold when changed (re-arming only if still wanted).
+// An alert keeps the currency it was made in, so a target in another one gets a new alert.
 function syncWatchForTarget(userId, want) {
+  if (want.target_price != null && want.watch_id) {
+    const watch = db.get(`SELECT currency FROM price_watches WHERE id = ?`, [want.watch_id]);
+    if (watch && (watch.currency || 'USD') !== want.target_currency) {
+      deleteWatch(userId, want.watch_id);
+      linkWatch(want);
+      return;
+    }
+  }
   if (want.target_price != null && !want.watch_id) { linkWatch(want); return; }
   if (want.target_price == null && want.watch_id) {
     try { deleteWatch(userId, want.watch_id); } catch { /* ignore */ }

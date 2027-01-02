@@ -3,13 +3,14 @@
  * restores after a card data re-import. A restore never removes wants; one that's already on the
  * list takes the backup's details.
  */
+import { parseCurrency } from '../../shared/currency.js';
 import { getDb } from '../db/index.js';
 import { MAX_COPIES, MAX_WANTS } from '../utils/limits.js';
 
 export function wantsForBackup(userIds) {
   if (!userIds.length) return [];
   return getDb().prepare(`
-    SELECT w.user_id, w.kind, w.sealed_uuid, w.status, w.quantity, w.target_price, w.source, w.notes,
+    SELECT w.user_id, w.kind, w.sealed_uuid, w.status, w.quantity, w.target_price, w.target_currency, w.source, w.notes,
            w.ordered_at, w.watch_id, w.created_at, w.updated_at, c.name AS card_name, p.uuid AS printing_uuid
     FROM want_list w
     LEFT JOIN cards c ON c.id = w.card_id
@@ -28,10 +29,10 @@ export function restoreWants(data, { userId = null, restoredUserIds = [], watchI
   const printing = db.prepare(`SELECT id, card_id FROM printings WHERE uuid = ? LIMIT 1`);
   const findCard = db.prepare(`SELECT id, watch_id FROM want_list WHERE user_id = ? AND card_id = ? AND IFNULL(printing_id, 0) = ?`);
   const findSealed = db.prepare(`SELECT id, watch_id FROM want_list WHERE user_id = ? AND sealed_uuid = ?`);
-  const update = db.prepare(`UPDATE want_list SET status = ?, quantity = ?, target_price = ?, source = ?, notes = ?, ordered_at = ?, watch_id = ? WHERE id = ?`);
+  const update = db.prepare(`UPDATE want_list SET status = ?, quantity = ?, target_price = ?, target_currency = ?, source = ?, notes = ?, ordered_at = ?, watch_id = ? WHERE id = ?`);
   const insert = db.prepare(`
-    INSERT INTO want_list (user_id, kind, card_id, sealed_uuid, printing_id, status, quantity, target_price, source, notes, ordered_at, watch_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))
+    INSERT INTO want_list (user_id, kind, card_id, sealed_uuid, printing_id, status, quantity, target_price, target_currency, source, notes, ordered_at, watch_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))
   `);
   const dropWatch = db.prepare(`DELETE FROM price_watches WHERE id = ?`);
 
@@ -48,7 +49,7 @@ export function restoreWants(data, { userId = null, restoredUserIds = [], watchI
       if (!sealed && cardId == null) throw new Error('card not found in database');
       const target = Number(w.target_price) > 0 && Number.isFinite(Number(w.target_price)) ? Number(w.target_price) : null;
       const status = w.status === 'ordered' ? 'ordered' : 'wanted';
-      const details = [status, Math.min(MAX_COPIES, Math.max(1, parseInt(w.quantity, 10) || 1)), target, text(w.source), text(w.notes),
+      const details = [status, Math.min(MAX_COPIES, Math.max(1, parseInt(w.quantity, 10) || 1)), target, target == null ? null : parseCurrency(w.target_currency), text(w.source), text(w.notes),
         status === 'ordered' ? text(w.ordered_at) : null];
       const watchId = watchIdMap.get(w.watch_id) ?? null;
       const existing = sealed ? findSealed.get(uid, String(w.sealed_uuid).slice(0, 100)) : findCard.get(uid, cardId, p?.id ?? 0);

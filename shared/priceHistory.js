@@ -15,6 +15,7 @@
  *
  * Days are whole days since 1970-01-01 UTC. Prices are integer cents.
  */
+import { formatMoneyIn } from './currency.js';
 
 export const DAY_MS = 86_400_000;
 
@@ -178,11 +179,11 @@ const FINISH_FALLBACKS = {
 
 /**
  * The series that prices a copy: the preferred finish first, and within a finish the first
- * provider in USD_PROVIDERS order. `series` is a list of { provider, finish, ... } with names.
+ * provider in the order given (the price source's). `series` is a list of { provider, finish, ... } with names.
  */
-export function pickSeries(series, finish = 'normal') {
+export function pickSeries(series, finish = 'normal', providers = USD_PROVIDERS) {
   for (const f of FINISH_FALLBACKS[finish] || FINISH_FALLBACKS.normal) {
-    for (const provider of USD_PROVIDERS) {
+    for (const provider of providers) {
       const hit = series.find((s) => s.provider === provider && s.finish === f);
       if (hit) return hit;
     }
@@ -399,9 +400,9 @@ const monthYear = (date) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleD
  * `printings`: [{ setName, releaseDate 'YYYY-MM-DD' }] for the card's paper printings, one per set.
  * `daily`: the card's cheapest-copy price per day, ending today (may be empty).
  * Says only what the data shows: past reprints inside our price history are described with the
- * actual before/after prices, and anything outside it is left unclaimed.
+ * actual before/after prices in `currency`, and anything outside it is left unclaimed.
  */
-export function reprintRisk({ printings = [], isReserved = false, daily = [], today = todayDay() }) {
+export function reprintRisk({ printings = [], isReserved = false, daily = [], today = todayDay(), currency = 'USD' }) {
   const sets = new Map();
   for (const p of printings) {
     if (!p.releaseDate) continue;
@@ -453,9 +454,10 @@ export function reprintRisk({ printings = [], isReserved = false, daily = [], to
     label = latest ? `Not reprinted since ${monthYear(latest.releaseDate)}.` : 'No recent reprints.';
   }
 
+  const money = (cents) => formatMoneyIn(currency, cents / 100, 'en-US');
   let history;
   if (observed.length) {
-    history = observed.map((o) => `After ${o.setName} came out, the cheapest copy went from $${(o.before / 100).toFixed(2)} to $${(o.after / 100).toFixed(2)} (${o.pct >= 0 ? '+' : ''}${Math.round(o.pct)}%).`).join(' ');
+    history = observed.map((o) => `After ${o.setName} came out, the cheapest copy went from ${money(o.before)} to ${money(o.after)} (${o.pct >= 0 ? '+' : ''}${Math.round(o.pct)}%).`).join(' ');
   } else if (released.length > 1) {
     history = `Our price history covers ${knownDays(daily)} days, which doesn't include a reprint of this card, so we can't say how its price reacted.`;
   } else {

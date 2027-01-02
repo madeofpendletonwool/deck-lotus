@@ -2,9 +2,10 @@
  * Sealed product: the catalog from MTGJSON (see scripts/import-sealed.js for the sources), the
  * user's owned lots, opening products into the collection and decks, and expected value.
  *
- * Prices: sealed prices are Card Kingdom retail (sealed_prices), because MTGJSON has none. A lot
- * can carry a manual value, which wins. Card prices for decklists and EV use the app's usual
- * dollar providers (tcgplayer, then Card Kingdom, then Mana Pool).
+ * Prices: sealed prices are Card Kingdom retail in dollars or Cardmarket's trend in euros
+ * (sealed_prices), because MTGJSON has none. A lot can carry a manual value, which wins. Card prices
+ * for decklists and EV follow the user's price source. What was paid keeps its currency and is
+ * converted to compare it.
  *
  * Product images come from TCGplayer's public image CDN by product id
  * (https://tcgplayer-cdn.tcgplayer.com/product/<id>_200w.jpg, checked December 2026, no auth);
@@ -17,6 +18,9 @@ import {
 } from '../../shared/sealed.js';
 import { claimFreeCopiesForDeck, releaseExcessCopies } from './ownershipService.js';
 import { defaultPrintingOrderSql } from './pricingService.js';
+import { currentPriceSource } from '../utils/priceSource.js';
+import { legacyCurrency, toCurrentCurrency } from './exchangeRateService.js';
+import { LEGACY_CURRENCY, parseCurrency } from '../../shared/currency.js';
 import { addToStack } from '../db/stacks.js';
 
 const bad = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -58,19 +62,23 @@ const PRICE_ROWS_SQL = `SELECT provider, price_type, price FROM prices WHERE pri
 function cardPriceLookup() {
   const stmt = db.prepare(PRICE_ROWS_SQL);
   const cache = new Map();
+  const { providers } = currentPriceSource();
   return (uuid, finish = 'nonfoil') => {
     const key = `${uuid}|${finish}`;
-    if (!cache.has(key)) cache.set(key, pickCardPrice(stmt.all(uuid), finish));
+    if (!cache.has(key)) cache.set(key, pickCardPrice(stmt.all(uuid), finish, providers));
     return cache.get(key);
   };
 }
+
+/** Which stores' sealed prices to read: only Card Kingdom's are known in dollars, whatever the US store. */
+const sealedProviders = () => (currentPriceSource().currency === 'EUR' ? ['cardmarket'] : ['tcgplayer', 'cardkingdom', 'manapool']);
 
 function sealedPriceRows(uuid) {
   return db.all(`SELECT provider, price_type, price, updated_at FROM sealed_prices WHERE sealed_uuid = ?`, [uuid]);
 }
 
 function marketPrice(uuid) {
-  return pickSealedPrice(sealedPriceRows(uuid));
+  return pickSealedPrice(sealedPriceRows(uuid), sealedProviders());
 }
 
 function productRow(uuid) {
@@ -86,7 +94,7 @@ const EV_TTL_MS = 15 * 60 * 1000;
 const evCache = new Map();
 
 function boosterEv(set, code, minPrice = 0) {
-  const key = `${String(set).toUpperCase()}|${code}|${minPrice}`;
+  const key = `${String(set).toUpperCase()}|${code}|${minPrice}|${currentPriceSource().id}`;
   const hit = evCache.get(key);
   if (hit && Date.now() - hit.at < EV_TTL_MS) return hit.result;
   const row = db.get(`SELECT configs, sheets FROM sealed_boosters WHERE set_code = ? AND booster_name = ?`, [String(set).toUpperCase(), code]);
@@ -165,7 +173,7 @@ export function searchProducts(userId, { q = '', set = '', kind = '', sort = 're
   const rows = db.all(`
     SELECT sp.uuid, sp.set_code, sp.name, sp.category, sp.subtype, sp.release_date, sp.card_count, sp.tcgplayer_product_id,
       COALESCE(s.name, sp.set_code) AS set_name,
-      (SELECT price FROM sealed_prices WHERE sealed_uuid = sp.uuid AND price_type = 'normal' ORDER BY CASE provider WHEN 'tcgplayer' THEN 0 WHEN 'cardkingdom' THEN 1 ELSE 2 END LIMIT 1) AS price,
+      (SELECT price FROM sealed_prices WHERE sealed_uuid = sp.uuid AND price_type = 'normal' AND provider IN (${sealedProviders().map((p) => `'${p}'`).join(', ')}) ORDER BY CASE provider WHEN 'tcgplayer' THEN 0 WHEN 'cardkingdom' THEN 1 ELSE 2 END LIMIT 1) AS price,
       (SELECT COALESCE(SUM(quantity), 0) FROM owned_sealed WHERE user_id = ? AND sealed_uuid = sp.uuid) AS owned
     FROM sealed_products sp LEFT JOIN sets s ON s.code = sp.set_code
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -240,6 +248,8 @@ function resolveContents(contents, minPrice, depth = 0) {
 }
 
 function lotsFor(userId, uuid = null) {
+  const legacy = legacyCurrency(userId);
+  const toCurrent = toCurrentCurrency();
   return db.all(`
     SELECT os.*, sp.name, sp.set_code, sp.category, sp.subtype, sp.release_date, sp.tcgplayer_product_id, sp.contents IS NOT NULL AS has_contents,
       COALESCE(s.name, sp.set_code) AS set_name
@@ -250,13 +260,16 @@ function lotsFor(userId, uuid = null) {
     ORDER BY os.created_at, os.id
   `, uuid ? [userId, uuid] : [userId]).map((lot) => {
     const market = marketPrice(lot.sealed_uuid);
+    const currency = lot.currency || legacy;
     return {
       ...lot,
+      currency,
+      cost_each: toCurrent(lot.purchase_price, currency),
       name: lot.name || 'Product no longer in card data',
       kind: lot.category ? productKind(lot) : 'other',
       image_url: imageFor(lot),
       market_price: market,
-      unit_value: lot.manual_value ?? market,
+      unit_value: lot.manual_value == null ? market : toCurrent(lot.manual_value, currency),
     };
   });
 }
@@ -266,7 +279,8 @@ export function getProduct(userId, uuid, { minPrice = 0 } = {}) {
   const product = productRow(uuid);
   if (!product) throw bad('Product not found', 404);
   const contents = parse(product.contents, {});
-  const priceRows = sealedPriceRows(uuid);
+  const providers = sealedProviders();
+  const priceRows = sealedPriceRows(uuid).filter((r) => providers.includes(r.provider));
   const value = contentsValue(product, minPrice);
   const urls = parse(product.purchase_urls, {}) || {};
   const ck = db.get(`SELECT 1 FROM sealed_prices WHERE sealed_uuid = ? AND provider = 'cardkingdom'`, [uuid]);
@@ -286,13 +300,13 @@ export function getProduct(userId, uuid, { minPrice = 0 } = {}) {
       tcgplayer_url: urls.tcgplayer || null,
       cardkingdom: !!ck,
     },
-    price: pickSealedPrice(priceRows),
+    price: pickSealedPrice(priceRows, providers),
     buylist: priceRows.find((r) => r.price_type === 'buylist')?.price ?? null,
     price_updated_at: priceRows[0]?.updated_at ?? null,
     contents: resolveContents(contents, minPrice),
     opened_value: value,
     lots: lotsFor(userId, uuid),
-    openings: db.all(`SELECT id, opened_at, cost, market_value, expected_value, pulls_value, deck_id FROM sealed_openings WHERE user_id = ? AND sealed_uuid = ? ORDER BY opened_at DESC`, [userId, uuid]),
+    openings: db.all(`SELECT id, opened_at, cost, market_value, expected_value, pulls_value, currency, deck_id FROM sealed_openings WHERE user_id = ? AND sealed_uuid = ? ORDER BY opened_at DESC`, [userId, uuid]).map(openingAmounts(userId)),
   };
 }
 
@@ -322,14 +336,22 @@ function quantityOf(v) {
   return n;
 }
 
+/** The currency of a lot's amounts, or undefined when the request doesn't say. */
+function currencyOf(value) {
+  if (value == null || value === '') return undefined;
+  const code = parseCurrency(value);
+  if (!code) throw bad('currency must be a currency code, like EUR');
+  return code;
+}
+
 export function addOwned(userId, body = {}) {
   const uuid = String(body.uuid || '');
   if (!productRow(uuid)) throw bad('Product not found', 404);
   const info = db.run(`
-    INSERT INTO owned_sealed (user_id, sealed_uuid, quantity, purchase_price, acquired_at, condition_note, location_note, manual_value)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    INSERT INTO owned_sealed (user_id, sealed_uuid, quantity, purchase_price, acquired_at, condition_note, location_note, manual_value, currency)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   [userId, uuid, quantityOf(body.quantity ?? 1), money(body.purchasePrice) ?? null, isoDate(body.acquiredAt) ?? null,
-    text(body.condition) ?? null, text(body.location) ?? null, money(body.manualValue) ?? null]);
+    text(body.condition) ?? null, text(body.location) ?? null, money(body.manualValue) ?? null, currencyOf(body.currency) || currentPriceSource().currency]);
   return lotsFor(userId).find((l) => l.id === Number(info.lastInsertRowid));
 }
 
@@ -342,6 +364,7 @@ export function updateOwned(userId, lotId, body = {}) {
     condition_note: text(body.condition),
     location_note: text(body.location),
     manual_value: money(body.manualValue),
+    currency: currencyOf(body.currency),
   };
   const set = Object.entries(fields).filter(([, v]) => v !== undefined);
   if (set.length) {
@@ -520,8 +543,8 @@ export function openLot(userId, lotId, { choices = {}, pulls = '', mode = 'open'
         // Cost shared by market price, or evenly when the pieces have no prices
         const share = lot.purchase_price == null ? null
           : total > 0 ? (lot.purchase_price * prices[i]) / total / s.count : lot.purchase_price / items;
-        db.run(`INSERT INTO owned_sealed (user_id, sealed_uuid, quantity, purchase_price, acquired_at, location_note) VALUES (?, ?, ?, ?, ?, ?)`,
-          [userId, s.uuid, s.count, share == null ? null : Math.round(share * 100) / 100, lot.acquired_at, lot.location_note]);
+        db.run(`INSERT INTO owned_sealed (user_id, sealed_uuid, quantity, purchase_price, acquired_at, location_note, currency) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [userId, s.uuid, s.count, share == null ? null : Math.round(share * 100) / 100, lot.acquired_at, lot.location_note, lot.currency]);
       }
       takeOne(lot);
       return { mode: 'unpack', unpacked: plan.sealed.filter((s) => s.known) };
@@ -557,15 +580,36 @@ export function openLot(userId, lotId, { choices = {}, pulls = '', mode = 'open'
     }
     const pullsValue = plan.cards.reduce((s, c) => s + (c.price ?? 0) * c.count, 0);
     const opening = db.run(`
-      INSERT INTO sealed_openings (user_id, sealed_uuid, product_name, cost, market_value, expected_value, pulls, pulls_value, deck_id, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [userId, product.uuid, product.name, lot.purchase_price, marketPrice(product.uuid), expected.value,
+      INSERT INTO sealed_openings (user_id, sealed_uuid, product_name, cost, market_value, expected_value, pulls, pulls_value, deck_id, notes, currency)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [userId, product.uuid, product.name, toCurrentCurrency()(lot.purchase_price, lot.currency || legacyCurrency(userId)), marketPrice(product.uuid), expected.value,
       plan.needsPulls && !plan.pullCount && !plan.decks.length && !plan.opened.cards.length ? null : JSON.stringify(pullRows),
-      pullsValue, deckId, text(notes, 1000) ?? null]);
+      pullsValue, deckId, text(notes, 1000) ?? null, currentPriceSource().currency]);
     takeOne(lot);
     releaseExcessCopies(userId, [...touched]);
     return { mode: 'open', opening_id: Number(opening.lastInsertRowid), added, deck_id: deckId, value: pullsValue };
   });
+}
+
+/**
+ * An opening's amounts in the price source's currency, `converted` when they were recorded in another.
+ * Before currencies were recorded, the values were dollars and the cost whatever the user typed.
+ */
+function openingAmounts(userId) {
+  const legacy = legacyCurrency(userId);
+  const toCurrent = toCurrentCurrency();
+  const { currency } = currentPriceSource();
+  return ({ currency: recorded, ...o }) => {
+    const values = recorded || LEGACY_CURRENCY;
+    return {
+      ...o,
+      cost: toCurrent(o.cost, recorded || legacy),
+      market_value: toCurrent(o.market_value, values),
+      expected_value: toCurrent(o.expected_value, values),
+      pulls_value: toCurrent(o.pulls_value, values),
+      converted: values !== currency || (o.cost != null && (recorded || legacy) !== currency),
+    };
+  };
 }
 
 /** Opened products, with what the pulls are worth now as well as when opened. */
@@ -577,7 +621,7 @@ export function getOpenings(userId) {
     LEFT JOIN sealed_products sp ON sp.uuid = so.sealed_uuid
     LEFT JOIN decks d ON d.id = so.deck_id
     WHERE so.user_id = ? ORDER BY so.opened_at DESC, so.id DESC
-  `, [userId]).map((o) => {
+  `, [userId]).map(openingAmounts(userId)).map((o) => {
     const pulls = parse(o.pulls, null);
     const current = pulls ? pulls.reduce((s, [uuid, finish, count]) => s + (price(uuid, finish) ?? 0) * count, 0) : null;
     const best = pulls
@@ -587,7 +631,7 @@ export function getOpenings(userId) {
     return {
       id: o.id, sealed_uuid: o.sealed_uuid, product_name: o.product_name, opened_at: o.opened_at, set_code: o.set_code,
       kind: o.category ? productKind(o) : 'other', image_url: imageFor(o), cost: o.cost, market_value: o.market_value,
-      expected_value: o.expected_value, pulls_value: o.pulls_value, current_value: current, logged: !!pulls,
+      expected_value: o.expected_value, pulls_value: o.pulls_value, current_value: current, converted: o.converted, logged: !!pulls,
       card_count: pulls ? pulls.reduce((s, p) => s + p[2], 0) : 0, best, deck_id: o.deck_id, deck_name: o.deck_name, notes: o.notes,
     };
   });
@@ -650,14 +694,14 @@ export function restoreSealed(data, { restoredUserIds, userId = null, deckIdMap 
       const uid = target(lot);
       const qty = quantityOf(lot.quantity);
       const values = [qty, money(lot.purchase_price) ?? null, isoDate(lot.acquired_at) ?? null, text(lot.condition_note) ?? null,
-        text(lot.location_note) ?? null, money(lot.manual_value) ?? null];
+        text(lot.location_note) ?? null, money(lot.manual_value) ?? null, parseCurrency(lot.currency)];
       const existing = findLot.get(uid, String(lot.sealed_uuid), lot.created_at ?? null);
       if (existing) {
-        db.run(`UPDATE owned_sealed SET quantity = ?, purchase_price = ?, acquired_at = ?, condition_note = ?, location_note = ?, manual_value = ?, updated_at = COALESCE(?, CURRENT_TIMESTAMP) WHERE id = ?`,
+        db.run(`UPDATE owned_sealed SET quantity = ?, purchase_price = ?, acquired_at = ?, condition_note = ?, location_note = ?, manual_value = ?, currency = ?, updated_at = COALESCE(?, CURRENT_TIMESTAMP) WHERE id = ?`,
           [...values, lot.updated_at ?? null, existing.id]);
       } else {
-        db.run(`INSERT INTO owned_sealed (user_id, sealed_uuid, quantity, purchase_price, acquired_at, condition_note, location_note, manual_value, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`,
+        db.run(`INSERT INTO owned_sealed (user_id, sealed_uuid, quantity, purchase_price, acquired_at, condition_note, location_note, manual_value, currency, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))`,
         [uid, String(lot.sealed_uuid), ...values, lot.created_at ?? null, lot.updated_at ?? null]);
       }
       counts.owned_sealed++;
@@ -675,10 +719,10 @@ export function restoreSealed(data, { restoredUserIds, userId = null, deckIdMap 
       if (findOpening.get(uid, String(o.sealed_uuid), o.opened_at ?? null)) continue;
       const pulls = typeof o.pulls === 'string' ? parse(o.pulls, null) : o.pulls;
       const deckId = o.deck_id != null && deckIdMap.has(o.deck_id) ? deckIdMap.get(o.deck_id) : null;
-      db.run(`INSERT INTO sealed_openings (user_id, sealed_uuid, product_name, opened_at, cost, market_value, expected_value, pulls, pulls_value, deck_id, notes)
-        VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?, ?, ?, ?, ?)`,
+      db.run(`INSERT INTO sealed_openings (user_id, sealed_uuid, product_name, opened_at, cost, market_value, expected_value, pulls, pulls_value, deck_id, notes, currency)
+        VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?, ?, ?, ?, ?, ?)`,
       [uid, String(o.sealed_uuid), text(o.product_name) || 'Sealed product', o.opened_at ?? null, num(o.cost), num(o.market_value),
-        num(o.expected_value), Array.isArray(pulls) ? JSON.stringify(pulls) : null, num(o.pulls_value), deckId, text(o.notes, 1000) ?? null]);
+        num(o.expected_value), Array.isArray(pulls) ? JSON.stringify(pulls) : null, num(o.pulls_value), deckId, text(o.notes, 1000) ?? null, parseCurrency(o.currency)]);
       counts.sealed_openings++;
     } catch (e) {
       errors.push(`Sealed opening ${o.product_name}: ${e.message}`);

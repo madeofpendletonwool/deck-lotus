@@ -7,6 +7,7 @@
  * `planned` are reserved for workstreams that wire them up later; they can be subscribed to
  * already and simply never fire until then.
  */
+import { CURRENCY_SYMBOLS } from './currency.js';
 
 export const EVENT_TYPES = [
   {
@@ -95,7 +96,7 @@ export function normalizeEventTypes(input) {
   return [...new Set(list.filter((t) => BY_TYPE.has(t) && t !== 'test.ping'))];
 }
 
-const money = (n) => (Number.isFinite(Number(n)) ? `$${Number(n).toFixed(2)}` : '?');
+const moneyIn = (currency) => (n) => (Number.isFinite(Number(n)) ? `${CURRENCY_SYMBOLS[currency] || '$'}${Number(n).toFixed(2)}` : '?');
 const CONDITIONS = { nm: 'NM', lp: 'LP', mp: 'MP', hp: 'HP', dm: 'DM', any: 'any condition' };
 
 // Discord embed colours: gold for money, green for good news, blue for info
@@ -107,6 +108,7 @@ const COLORS = { price: 0xd4a72c, good: 0x3fa45b, info: 0x4a7bd0, warn: 0xd0503c
  */
 export function describeEvent(type, data = {}) {
   const d = data || {};
+  const money = moneyIn(d.currency);
   switch (type) {
     case 'price.watch_hit': {
       const cond = CONDITIONS[d.condition] || String(d.condition || '').toUpperCase();

@@ -6,9 +6,11 @@ import { showToast } from '../utils/ui.js';
 
 const legacyAmounts = () => api.request('/copies/legacy-currency');
 const saveLegacyCurrency = (currency) => api.request('/copies/legacy-currency', { method: 'PUT', body: JSON.stringify({ currency }) });
-const describe = ({ copies, sales }) => [
+const hasAmounts = (a) => a.copies || a.sales || a.sealed;
+const describe = ({ copies, sales, sealed }) => [
   copies ? `what you paid for ${copies.toLocaleString()} ${copies === 1 ? 'copy' : 'copies'}` : '',
   sales ? `what you sold ${sales.toLocaleString()} ${sales === 1 ? 'copy' : 'copies'} for` : '',
+  sealed ? `what ${sealed.toLocaleString()} sealed ${sealed === 1 ? 'product' : 'products'} cost` : '',
 ].filter(Boolean).join(' and ');
 
 /**
@@ -18,7 +20,7 @@ const describe = ({ copies, sales }) => [
 async function askLegacyCurrency(sourceId) {
   if (priceSource(sourceId).currency !== 'EUR') return true;
   const amounts = await legacyAmounts();
-  if (amounts.legacyCurrency || !(amounts.copies || amounts.sales)) return true;
+  if (amounts.legacyCurrency || !hasAmounts(amounts)) return true;
   const answer = await formDialog({
     title: 'Which currency are your earlier prices in?',
     submitText: 'Save and switch',
@@ -38,7 +40,7 @@ async function askLegacyCurrency(sourceId) {
 /** The choice from askLegacyCurrency, to look up or correct. Hidden without such amounts. */
 async function renderLegacyCurrency(el) {
   const amounts = await legacyAmounts().catch(() => null);
-  el.hidden = !amounts || !(amounts.copies || amounts.sales);
+  el.hidden = !amounts || !hasAmounts(amounts);
   if (el.hidden) return;
   const current = amounts.legacyCurrency || 'USD';
   el.innerHTML = `<label>Earlier amounts without a currency (${describe(amounts)}) are in

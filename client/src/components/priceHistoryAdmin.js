@@ -46,6 +46,11 @@ function render(status) {
   root.innerHTML = `
     <h4>Price history</h4>
     <p class="cp-small">Every price update is kept, so cards, decks and your collection get value charts and buy signals. Stored as price changes only, about 15 bytes each.</p>
+    ${status.offerEuroBackfill && !status.offerBackfill && !running ? `
+      <div class="ph-offer">
+        <span><strong>Add 90 days of Cardmarket history?</strong> Someone here uses Cardmarket prices, and this server hasn't recorded them for long. It's the same 150 MB download as before; the history you have stays.</span>
+        <button type="button" class="btn btn-primary btn-sm" data-ph="backfill"><i class="ph ph-clock-counter-clockwise"></i> Backfill 90 days</button>
+      </div>` : ''}
     ${status.offerBackfill && !running ? `
       <div class="ph-offer">
         <span><strong>Start with 90 days of history?</strong> MTGJSON publishes the last 90 days of prices (a 150 MB download, about a minute). Without it, charts fill in one day at a time.</span>
@@ -59,7 +64,7 @@ function render(status) {
     </div>
     ${running ? jobHtml(running) : lastRunHtml(status)}
     <div class="ph-actions">
-      ${!status.offerBackfill ? `<button type="button" class="btn btn-secondary btn-sm" data-ph="backfill" ${running ? 'disabled' : ''}><i class="ph ph-clock-counter-clockwise"></i> Backfill 90 days</button>` : ''}
+      ${!status.offerBackfill && !status.offerEuroBackfill ? `<button type="button" class="btn btn-secondary btn-sm" data-ph="backfill" ${running ? 'disabled' : ''}><i class="ph ph-clock-counter-clockwise"></i> Backfill 90 days</button>` : ''}
       <button type="button" class="btn btn-secondary btn-sm" data-ph="today" ${running ? 'disabled' : ''}><i class="ph ph-download-simple"></i> Capture today's prices</button>
     </div>
     <div class="ph-settings">

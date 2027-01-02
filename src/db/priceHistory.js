@@ -7,7 +7,7 @@
  * retention window an admin chose. Syncs, restores and re-imports never touch these tables.
  */
 import {
-  PROVIDER_CODES, FINISH_CODES, USD_PROVIDERS, mergeSeries, diffPoints, valueAt,
+  PROVIDER_CODES, FINISH_CODES, mergeSeries, diffPoints, valueAt,
 } from '../../shared/priceHistory.js';
 
 export const PRICE_TYPES = ['normal', 'foil', 'etched'];
@@ -29,7 +29,7 @@ export function trackedUuids(db) {
  * @param {import('better-sqlite3').Database} db
  * @param {{ source: string, scope?: 'all'|'tracked', providers?: string[] }} options
  */
-export function createHistoryRecorder(db, { source, scope = 'all', providers = USD_PROVIDERS } = {}) {
+export function createHistoryRecorder(db, { source, scope = 'all', providers = Object.keys(PROVIDER_CODES) } = {}) {
   const tracked = scope === 'tracked' ? trackedUuids(db) : null;
   const getSeries = db.prepare(`SELECT id, first_day, last_day, last_cents FROM price_series WHERE printing_uuid = ? AND provider = ? AND finish = ?`);
   const insertSeries = db.prepare(`INSERT INTO price_series (printing_uuid, provider, finish, first_day, last_day, last_cents) VALUES (?, ?, ?, ?, ?, ?)`);

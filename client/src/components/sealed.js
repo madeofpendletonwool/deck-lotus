@@ -5,10 +5,18 @@ import { esc } from '../utils/escape.js';
 import sealedApi from '../services/sealedApi.js';
 import { showToast, confirmDialog, debounce } from '../utils/ui.js';
 import { showCardDetail } from './cardDetail.js';
+import { currencySymbol, currentSource } from '../utils/priceSource.js';
+import { CURRENCY_SYMBOLS, formatMoneyIn } from '../../../shared/currency.js';
+import { costOf } from '../../../shared/copies.js';
 import { PRODUCT_KINDS, categoryLabel, subtypeLabel, lotGain } from '../../../shared/sealed.js';
 import * as wants from '../services/wantsStore.js';
 
-const money = (v) => (v == null ? '—' : `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const money = (v) => (v == null ? '—' : `${currencySymbol()}${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const priceName = () => (currentSource().currency === 'EUR' ? 'Cardmarket trend' : 'Card Kingdom retail');
+/** What a lot cost, marked when it was converted. */
+const lotCost = (l) => (costOf(l) == null ? `<span class="muted">${l.purchase_price == null ? '—' : formatMoneyIn(l.currency, l.purchase_price * l.quantity)}</span>`
+  : l.currency === currentSource().currency ? money(costOf(l) * l.quantity)
+    : `<span title="${formatMoneyIn(l.currency, l.purchase_price * l.quantity)}, converted at today's exchange rate">≈ ${money(costOf(l) * l.quantity)}</span>`);
 const signed = (v) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`);
 const pct = (v) => (v == null ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(0)}%`);
 const gainClass = (v) => (v == null ? '' : v >= 0 ? 'is-up' : 'is-down');
@@ -128,7 +136,7 @@ function renderStats() {
   const tile = (label, value, sub = '', cls = '') => `<div class="inv-stat ${cls}"><span class="inv-stat-label">${label}</span><span class="inv-stat-value">${value}</span>${sub ? `<span class="inv-stat-sub">${sub}</span>` : ''}</div>`;
   document.getElementById('sealed-stats').innerHTML = `
     ${tile('Items', t.items.toLocaleString(), `${state.owned.lots.length} ${state.owned.lots.length === 1 ? 'lot' : 'lots'}`)}
-    ${tile('Value', money(t.value), t.unpriced ? `${t.unpriced} without a price` : 'Card Kingdom retail')}
+    ${tile('Value', money(t.value), t.unpriced ? `${t.unpriced} without a price` : priceName())}
     ${tile('Cost', money(t.cost), t.uncosted ? `${t.uncosted} with no cost entered` : 'what you paid')}
     ${tile('Gain', signed(t.cost ? t.gain : null), t.cost ? pct(t.gainPct) : 'enter what you paid', `sealed-gain ${gainClass(t.cost ? t.gain : null)}`)}`;
 }
@@ -149,7 +157,7 @@ function sortLots(lots) {
     value: (l) => -(l.unit_value ?? -1) * l.quantity,
     gain: (l) => -(lotGain(l)?.gain ?? -Infinity),
     gain_pct: (l) => -(lotGain(l)?.pct ?? -Infinity),
-    cost: (l) => -(l.purchase_price ?? -1) * l.quantity,
+    cost: (l) => -(costOf(l) ?? -1) * l.quantity,
     acquired: (l) => -(Date.parse(l.acquired_at || l.created_at) || 0),
   }[state.ownedSort];
   const list = [...lots];
@@ -187,7 +195,7 @@ function lotRow(l) {
       <span class="sealed-meta">${esc(l.set_code || '')} · ${esc(categoryLabel(l.category))}${notes ? ` · ${notes}` : ''}</span></span>
     </button>
     <span class="num" data-label="Qty">${l.quantity}</span>
-    <span class="num" data-label="Cost">${l.purchase_price == null ? '<span class="muted">—</span>' : money(l.purchase_price * l.quantity)}</span>
+    <span class="num" data-label="Cost">${lotCost(l)}</span>
     <span class="num" data-label="Value">${l.unit_value == null ? '<span class="muted">no price</span>' : `${money(l.unit_value * l.quantity)}${l.manual_value != null ? ' <i class="ph ph-pencil-simple muted" title="Your own value"></i>' : ''}`}${l.quantity > 1 && l.unit_value != null ? `<small>${money(l.unit_value)} each</small>` : ''}</span>
     <span class="num ${gainClass(g?.gain)}" data-label="Gain">${g ? `${signed(g.gain)}<small>${pct(g.pct)}</small>` : '<span class="muted">—</span>'}</span>
     <span class="sealed-actions">
@@ -258,7 +266,7 @@ async function renderOpened(body) {
   const logged = list.filter((o) => o.logged);
   const sum = (k) => logged.reduce((s, o) => s + (o[k] ?? 0), 0);
   body.innerHTML = `
-    <p class="an-note">Expected value is an estimate from MTGJSON's booster sheets and today's card prices at the time you opened it. Precons are valued exactly from their decklists.</p>
+    <p class="an-note">Expected value is an estimate from MTGJSON's booster sheets and today's card prices at the time you opened it. Precons are valued exactly from their decklists.${list.some((o) => o.converted) ? ' Amounts recorded in another currency are converted at today\'s exchange rate.' : ''}</p>
     ${logged.length ? `<div class="sealed-open-sum">Across ${logged.length} logged ${logged.length === 1 ? 'opening' : 'openings'}: paid <strong>${money(sum('cost'))}</strong>, expected <strong>${money(sum('expected_value'))}</strong>, pulled <strong>${money(sum('pulls_value'))}</strong> (worth <strong>${money(sum('current_value'))}</strong> today)</div>` : ''}
     <div class="sealed-table">
       <div class="sealed-row sealed-head sealed-open-row"><span>Opened</span><span class="num">Cost</span><span class="num">Expected</span><span class="num">Pulled</span><span class="num">Now</span><span></span></div>
@@ -414,12 +422,13 @@ function lotDialog(product, lot = null) {
       <div class="sealed-form-grid">
         <label>Quantity<input name="quantity" type="number" min="1" max="10000" value="${lot?.quantity ?? 1}" required></label>
         <label>Price paid, each<input name="purchasePrice" type="number" min="0" step="0.01" value="${lot?.purchase_price ?? ''}" placeholder="unknown"></label>
+        <label>Currency<select name="currency">${[...new Set(['USD', 'EUR', lot?.currency || currentSource().currency])].map((c) => `<option value="${c}" ${c === (lot?.currency || currentSource().currency) ? 'selected' : ''}>${CURRENCY_SYMBOLS[c] || c}</option>`).join('')}</select></label>
         <label>Acquired<input name="acquiredAt" type="date" value="${esc(lot ? lot.acquired_at || '' : today())}"></label>
         <label>Your own value, each<input name="manualValue" type="number" min="0" step="0.01" value="${lot?.manual_value ?? ''}" placeholder="${product.price != null ? `market ${money(product.price)}` : 'no market price'}"></label>
         <label class="span-2">Condition<input name="condition" maxlength="200" value="${esc(lot?.condition_note || '')}" placeholder="e.g. shrink torn, sealed case"></label>
         <label class="span-2">Location<input name="location" maxlength="200" value="${esc(lot?.location_note || '')}" placeholder="e.g. closet shelf"></label>
       </div>
-      <p class="muted sealed-hint">${product.price != null ? `Market price ${money(product.price)} (Card Kingdom retail).` : 'No market price for this one, so set your own value to count it.'}</p>
+      <p class="muted sealed-hint">${product.price != null ? `Market price ${money(product.price)} (${priceName()}).` : 'No market price for this one, so set your own value to count it.'}</p>
       <div class="modal-footer">
         ${lot ? '<button type="button" class="btn btn-sm btn-ghost btn-danger-text" data-act="delete"><i class="ph ph-trash"></i> Remove</button>' : ''}
         <button type="button" class="btn btn-sm btn-ghost" data-close>Cancel</button>
@@ -434,6 +443,7 @@ function lotDialog(product, lot = null) {
     const body = {
       quantity: Number(f.quantity),
       purchasePrice: f.purchasePrice === '' ? null : Number(f.purchasePrice),
+      currency: f.currency,
       acquiredAt: f.acquiredAt || null,
       manualValue: f.manualValue === '' ? null : Number(f.manualValue),
       condition: f.condition,
@@ -666,7 +676,7 @@ function renderProduct(el, data) {
     </div>
     ${lots.length ? `<section class="sealed-section"><h3>You own</h3>${lots.map((l) => {
       const g = lotGain(l);
-      return `<div class="sealed-lot"><span>${l.quantity} × ${l.purchase_price != null ? `paid ${money(l.purchase_price)} each` : 'cost unknown'}${l.acquired_at ? `, ${esc(l.acquired_at)}` : ''}${l.condition_note ? ` · ${esc(l.condition_note)}` : ''}${l.location_note ? ` · in ${esc(l.location_note)}` : ''}</span>
+      return `<div class="sealed-lot"><span>${l.quantity} × ${l.purchase_price != null ? `paid ${formatMoneyIn(l.currency, l.purchase_price)} each` : 'cost unknown'}${l.acquired_at ? `, ${esc(l.acquired_at)}` : ''}${l.condition_note ? ` · ${esc(l.condition_note)}` : ''}${l.location_note ? ` · in ${esc(l.location_note)}` : ''}</span>
         <span class="${gainClass(g?.gain)}">${g ? `${signed(g.gain)} ${pct(g.pct)}` : ''}</span>
         <span class="sealed-actions"><button type="button" class="btn btn-sm btn-secondary" data-open="${l.id}"><i class="ph ph-scissors"></i> Open</button><button type="button" class="btn btn-sm btn-ghost" data-edit="${l.id}" aria-label="Edit"><i class="ph ph-pencil-simple"></i></button></span></div>`;
     }).join('')}</section>` : ''}
@@ -714,7 +724,7 @@ function boosterHtml(b) {
     <table class="sealed-sheets"><thead><tr><th>Slot</th><th class="num">Cards per pack</th><th class="num">Avg card</th><th class="num">EV</th></tr></thead><tbody>
       ${b.sheets.map((s) => `<tr><td>${esc(s.name)}${s.foil ? ' <i class="ph ph-sparkle" title="Foil"></i>' : ''} <span class="muted">${s.cards} cards</span></td><td class="num">${s.picks.toFixed(2)}</td><td class="num">${money(s.perPick)}</td><td class="num">${money(s.ev)}</td></tr>`).join('')}
     </tbody></table>
-    ${b.unpriced ? `<p class="muted sealed-hint">${b.unpriced} of ${b.unpriced + b.priced} sheet entries have no price and count as $0.</p>` : ''}
+    ${b.unpriced ? `<p class="muted sealed-hint">${b.unpriced} of ${b.unpriced + b.priced} sheet entries have no price and count as ${currencySymbol()}0.</p>` : ''}
     ${b.top.length ? `<h4 class="sealed-board">Biggest contributors</h4><div class="sealed-cards">${b.top.map((t) => `<button type="button" class="sealed-card-tile" ${t.card_id ? `data-card="${t.card_id}"` : 'disabled'} title="${esc(t.name || '')}: ${(t.copies * 100).toFixed(2)} per 100 packs">
       ${t.image_url ? `<img src="${esc(t.image_url.replace('/normal/', '/small/'))}" alt="${esc(t.name || '')}" loading="lazy">` : `<span class="sealed-card-noimg">${esc(t.name || '')}</span>`}
       <span class="sealed-card-cap">${t.foil ? '<i class="ph ph-sparkle"></i>' : ''}${money(t.price)} · 1 in ${Math.max(1, Math.round(1 / t.copies)).toLocaleString()}</span></button>`).join('')}</div>` : ''}

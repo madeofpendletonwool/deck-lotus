@@ -3,6 +3,7 @@
  * with owned cards in full color and missing ones dimmed, the cost to complete it, and "add
  * missing to shopping list".
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import exchangeApi from '../services/exchangeApi.js';
 import { showToast } from '../utils/ui.js';
 import { RARITIES, pickMissing } from '../../../shared/exchange.js';
@@ -235,7 +236,7 @@ async function addToShopping(set, slots) {
       <fieldset class="ex-field ex-field-wide"><legend>Rarities</legend>
         <div class="sc-rarity-picks">${present.map((r) => `<label class="ex-inline"><input type="checkbox" name="r_${r}" checked> ${r} <span class="muted">(${missing.filter((s) => s.rarity === r).length})</span></label>`).join('')}</div>
       </fieldset>
-      <label class="ex-field"><span>Only cards under $ each <em class="muted">optional</em></span><input type="number" name="maxPrice" min="0" step="0.5" placeholder="Any price"></label>
+      <label class="ex-field"><span>Only cards under ${currencySymbol()} each <em class="muted">optional</em></span><input type="number" name="maxPrice" min="0" step="0.5" placeholder="Any price"></label>
       <p class="sc-preview muted"></p>`,
     submitText: 'Add to shopping',
     onOpen(form) {

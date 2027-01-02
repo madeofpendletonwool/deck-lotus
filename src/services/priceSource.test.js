@@ -84,10 +84,12 @@ test('the collection, deck list, sets, sell list and card sorting follow it too'
   db.exec(`DELETE FROM prices WHERE printing_uuid = 'u2' AND provider = 'tcgplayer'`);
 });
 
-test('value history stays in dollars whoever triggers it', () => {
+test('value history is kept per source', () => {
   withPriceSource('cardmarket', () => writeSnapshots(userId, 1));
   assert.equal(db.prepare('SELECT value_cents FROM collection_value_snapshots WHERE day = 1').get().value_cents, 2300);
   assert.equal(db.prepare('SELECT value_cents FROM deck_value_snapshots WHERE day = 1').get().value_cents, 2300);
+  writeSnapshots(userId, 1, 'cardmarket');
+  assert.deepEqual(db.prepare('SELECT source, value_cents AS v FROM collection_value_snapshots WHERE day = 1 ORDER BY source').all().map((r) => [r.source, r.v]), [['cardmarket', 1400], ['market', 2300]]);
 });
 
 test('the setting is saved, and only a request that names a source leaves dollars', async () => {

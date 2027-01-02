@@ -1,5 +1,7 @@
 import { esc } from '../utils/escape.js';
 import { lineChart } from '../utils/charts.js';
+import { currencySymbol, inDollars } from '../utils/priceSource.js';
+import { CURRENCY_SYMBOLS } from '../../../shared/currency.js';
 import { formatMoney } from '../utils/chartMath.js';
 import api from '../services/api.js';
 import { manaPoolUrl } from '../utils/manaPool.js';
@@ -9,8 +11,10 @@ import '../styles/prices.css';
 
 const CONDITIONS = { any: 'Any', nm: 'NM', lp: 'LP', mp: 'MP', hp: 'HP', dm: 'DM' };
 
-function formatPrice(v) {
-  return v != null ? `$${parseFloat(v).toFixed(2)}` : '—';
+/** An alert keeps the currency it was made in; from before there was a choice, that's dollars. */
+const symbolOf = (watch) => CURRENCY_SYMBOLS[watch?.currency || 'USD'];
+function formatPrice(v, watch) {
+  return v != null ? `${symbolOf(watch)}${parseFloat(v).toFixed(2)}` : '—';
 }
 
 function formatDate(iso) {
@@ -50,7 +54,7 @@ function renderWatches(watches) {
       : w.rule_type === 'new_low'
         ? `Alert: <strong style="color: var(--text-primary);">lowest in ${Number(w.window_days)} days</strong>`
         : w.max_price != null
-          ? `Target: <strong style="color: var(--text-primary);">${formatPrice(w.max_price)}</strong>`
+          ? `Target: <strong style="color: var(--text-primary);">${formatPrice(w.max_price, w)}</strong>`
           : `Mode: <strong style="color: var(--text-primary);">New Low Alert</strong>`;
     const printingLabel = w.set_code ? `${esc(w.set_code.toUpperCase())}${w.set_name ? ` — ${esc(w.set_name)}` : ''}` : 'Any printing';
     const thumbnail = w.image_url
@@ -72,7 +76,7 @@ function renderWatches(watches) {
             <div style="font-size: 0.875rem; color: var(--text-secondary); display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.25rem;">
               <span>${targetLabel}</span>
               <span>Cond: <strong style="color: var(--text-primary);">${esc(CONDITIONS[w.condition] || w.condition)}</strong></span>
-              <span>Current: <strong style="color: ${priceColor};">${formatPrice(price)}</strong></span>
+              <span>Current: <strong style="color: ${priceColor};">${formatPrice(price, w)}</strong></span>
               ${w.expires_at ? `<span>Expires: <strong style="color:var(--text-primary);">${esc(w.expires_at.slice(0,10))}</strong></span>` : ''}
             </div>
             ${w.notes ? `<div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem; font-style: italic;">${esc(w.notes)}</div>` : ''}
@@ -117,6 +121,7 @@ function openWatchModal(watch = null) {
   document.getElementById('pm-watch-id').value = watch?.id ?? '';
   document.getElementById('pm-card-name').value = watch?.card_name ?? '';
   document.getElementById('pm-card-name').disabled = !!watch;
+  document.getElementById('pm-currency').textContent = watch ? symbolOf(watch) : currencySymbol();
   document.getElementById('pm-max-price').value = watch?.max_price != null ? watch.max_price : '';
   document.getElementById('pm-rule-type').value = watch?.rule_type || 'price';
   document.getElementById('pm-direction').value = watch?.pct_change > 0 ? 'rise' : 'drop';
@@ -223,7 +228,7 @@ async function showStatus() {
     const status = await api.getPriceMonitoringStatus();
     const banner = document.getElementById('pm-status-banner');
     const warnings = [];
-    if (!status.manapool && !status.tcgplayer) warnings.push('No price source configured — set MANAPOOL_API_TOKEN (preferred) or TCGPlayer credentials');
+    if (inDollars() && !status.manapool && !status.tcgplayer) warnings.push('No price source configured — set MANAPOOL_API_TOKEN (preferred) or TCGPlayer credentials');
     if (!status.ntfy) warnings.push('ntfy not configured (NTFY_TOPIC missing) — no push notifications will be sent');
 
     if (warnings.length) {
@@ -238,7 +243,9 @@ async function showStatus() {
 let priceHistoryChart = null;
 
 /** What each check found, one point a day (the lowest), and the target. */
-function renderHistoryChart(history, cardName, maxPrice) {
+function renderHistoryChart(history, cardName, watch) {
+  const maxPrice = watch?.max_price;
+  const symbol = symbolOf(watch);
   const wrap = document.getElementById('pm-history-chart-wrap');
   priceHistoryChart?.destroy();
   priceHistoryChart = null;
@@ -261,7 +268,9 @@ function renderHistoryChart(history, cardName, maxPrice) {
     ],
     range: 'All',
     height: 200,
-    summary: () => `${cardName}: ${formatMoney(points[points.length - 1][1])} at the last check${target == null ? '' : `, target ${formatMoney(target)}`}.`,
+    formatY: (v) => formatMoney(v, { compact: true, symbol }),
+    formatTooltip: (v) => formatMoney(v, { symbol }),
+    summary: () => `${cardName}: ${formatMoney(points[points.length - 1][1], { symbol })} at the last check${target == null ? '' : `, target ${formatMoney(target, { symbol })}`}.`,
   });
 }
 
@@ -479,7 +488,7 @@ export function setupPriceMonitoring() {
                 ${history.map(row => `
                   <tr style="border-bottom:1px solid var(--border-color);">
                     <td style="padding:0.5rem;">${formatDate(row.checked_at)}</td>
-                    <td style="text-align:right;padding:0.5rem;">${formatPrice(row.found_price)}</td>
+                    <td style="text-align:right;padding:0.5rem;">${formatPrice(row.found_price, thisWatch)}</td>
                     <td style="text-align:center;padding:0.5rem;">${row.notified ? '<i class="ph ph-check-circle" style="color:#16a34a;"></i>' : '<i class="ph ph-minus" style="color:var(--text-secondary);"></i>'}</td>
                   </tr>
                 `).join('')}
@@ -487,7 +496,7 @@ export function setupPriceMonitoring() {
             </table>
           `;
         }
-        renderHistoryChart(history, name, thisWatch?.max_price);
+        renderHistoryChart(history, name, thisWatch);
         document.getElementById('pm-history-modal').classList.remove('hidden');
       } catch (err) {
         showToast('Failed to load history', 'error');

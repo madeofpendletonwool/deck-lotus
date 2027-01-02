@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import { isValidTheme, resolveTheme } from '../../shared/themes.js';
+import { DEFAULT_PRICE_SOURCE, isValidPriceSource, priceSource } from '../../shared/priceSources.js';
 import crypto from 'crypto';
 import db from '../db/connection.js';
 import { generateTokens, verifyToken } from '../utils/jwt.js';
@@ -116,7 +117,7 @@ export async function registerUser(username, email, password) {
 export function findLogin(usernameOrEmail) {
   if (typeof usernameOrEmail !== 'string') return undefined;
   return db.get(
-    'SELECT id, username, email, password_hash, is_admin, session_version FROM users ' +
+    'SELECT id, username, email, password_hash, is_admin, session_version, price_source FROM users ' +
       // Capitals don't matter, unless two older accounts differ only by them
       'WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE ORDER BY username = ? DESC, email = ? DESC, id LIMIT 1',
     Array(4).fill(usernameOrEmail)
@@ -135,7 +136,7 @@ export async function loginUser(usernameOrEmail, password) {
   const tokens = tokensFor(user);
 
   return {
-    user: { id: user.id, username: user.username, email: user.email, is_admin: user.is_admin },
+    user: { id: user.id, username: user.username, email: user.email, is_admin: user.is_admin, price_source: priceSource(user.price_source).id },
     ...tokens,
   };
 }
@@ -221,11 +222,14 @@ export function revokeApiKey(userId, keyId) {
  */
 export function getUserById(userId) {
   const user = db.get(
-    'SELECT id, username, email, is_admin, theme, created_at FROM users WHERE id = ?',
+    'SELECT id, username, email, is_admin, theme, price_source, created_at FROM users WHERE id = ?',
     [userId]
   );
 
-  if (user) user.theme = resolveTheme(user.theme);
+  if (user) {
+    user.theme = resolveTheme(user.theme);
+    user.price_source = priceSource(user.price_source).id;
+  }
   return user;
 }
 
@@ -235,6 +239,13 @@ export function getUserById(userId) {
 export function setUserTheme(userId, theme) {
   if (!isValidTheme(theme)) return false;
   db.run('UPDATE users SET theme = ? WHERE id = ?', [theme, userId]);
+  return true;
+}
+
+/** Save where the user's prices come from. Returns false for an unknown source. */
+export function setUserPriceSource(userId, source) {
+  if (!isValidPriceSource(source)) return false;
+  db.run('UPDATE users SET price_source = ? WHERE id = ?', [source, userId]);
   return true;
 }
 

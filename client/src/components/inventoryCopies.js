@@ -4,6 +4,7 @@
  * copy fields on the add forms, and the collection CSV export. Nothing here renders unless the
  * index came back with copySettings, which only happens when a copy feature is on.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast } from '../utils/ui.js';
@@ -11,7 +12,7 @@ import { CONDITIONS, CONDITION_LABELS, LANGUAGES, languageName } from '../../../
 import { costTotals } from '../utils/inventory.js';
 import { toCollectionCsv } from '../utils/collectionCsv.js';
 
-const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n) => `${currencySymbol()}${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const req = (path, method = 'GET', body) => api.request(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 
 const locLabel = (locations, id) => (id == null ? null : locations.find((l) => l.id === id)?.label || null);
@@ -110,7 +111,7 @@ export function copyFieldsHtml(settings, locations, { compact = false } = {}) {
   }
   if (settings.trackLocations) f.push(`<label><span>Location</span><select data-copy="locationId">${locationOptions(locations, '')}</select></label>`);
   if (settings.trackPurchasePrice) {
-    f.push(`<label><span>Paid each</span><input type="text" inputmode="decimal" data-copy="purchasePrice" placeholder="$0.00"></label>`);
+    f.push(`<label><span>Paid each</span><input type="text" inputmode="decimal" data-copy="purchasePrice" placeholder="${currencySymbol()}0.00"></label>`);
     if (!compact) f.push(`<label><span>Acquired</span><input type="date" data-copy="acquiredAt"></label>`);
   }
   return f.length ? `<div class="copy-fields${compact ? ' is-compact' : ''}">${f.join('')}</div>` : '';
@@ -178,7 +179,7 @@ export async function openStacksEditor(cardId, name, onChange = () => {}) {
           ${s.trackCondition ? `<label><span>Condition</span><select data-field="condition">${options(CONDITIONS.map((c) => [c, `${c} · ${CONDITION_LABELS[c]}`]), st.condition)}</select></label>
             <label><span>Language</span><select data-field="language">${options(LANGUAGES, st.language)}</select></label>` : ''}
           ${s.trackLocations ? `<label><span>Location</span><select data-field="locationId">${locationOptions(locations, st.location_id)}</select></label>` : ''}
-          ${s.trackPurchasePrice ? `<label><span>Paid each</span><input type="text" inputmode="decimal" data-field="purchasePrice" value="${st.purchase_price != null ? st.purchase_price : ''}" placeholder="$0.00"></label>
+          ${s.trackPurchasePrice ? `<label><span>Paid each</span><input type="text" inputmode="decimal" data-field="purchasePrice" value="${st.purchase_price != null ? st.purchase_price : ''}" placeholder="${currencySymbol()}0.00"></label>
             <label><span>Acquired</span><input type="date" data-field="acquiredAt" value="${esc(st.acquired_at || '')}"></label>` : ''}
           <label class="stack-notes"><span>Notes</span><input type="text" data-field="notes" value="${esc(st.notes || '')}" maxlength="500"></label>
         </div>

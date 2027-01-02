@@ -5,6 +5,8 @@
  * backfill (about 40 seconds of parsing 1.3 GB of JSON) never stalls the server. The data model
  * is described in shared/priceHistory.js; the writer is src/db/priceHistory.js.
  */
+import { withPriceSource } from '../utils/priceSource.js';
+import { DEFAULT_PRICE_SOURCE } from '../../shared/priceSources.js';
 import { fork } from 'child_process';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -12,7 +14,7 @@ import { dirname, join } from 'path';
 import cron from 'node-cron';
 import { getDb } from '../db/connection.js';
 import { BOARD_SQL } from '../db/ownership.js';
-import { OWNED_PRICE_SQL, getDeckPrice } from './pricingService.js';
+import { ownedPriceSql, getDeckPrice } from './pricingService.js';
 import { getSettings, updateSettings } from './settingsService.js';
 import { isSyncRunning, onSyncFinished } from './syncService.js';
 import { sendPriceMoveAlert } from './notificationService.js';
@@ -467,13 +469,20 @@ export function getDeckTrend(userId, deckId) {
 // Snapshots
 // ---------------------------------------------------------------------------------------------
 
-/** What a user's collection and each of their decks is worth today, at current prices. */
+/**
+ * What a user's collection and each of their decks is worth today, at current prices. Always in
+ * dollars, like the rest of the history, whatever source the request that triggers it uses.
+ */
 export function writeSnapshots(userId, day = todayDay()) {
+  return withPriceSource(DEFAULT_PRICE_SOURCE, () => snapshotValues(userId, day));
+}
+
+function snapshotValues(userId, day) {
   const db = getDb();
   const value = db.prepare(`
     SELECT
-      COALESCE(SUM(op.quantity * COALESCE(${OWNED_PRICE_SQL}, 0)), 0) AS total,
-      COALESCE(SUM(CASE WHEN op.finish = 'nonfoil' THEN op.quantity * COALESCE(${OWNED_PRICE_SQL}, 0) ELSE 0 END), 0) AS nonfoil,
+      COALESCE(SUM(op.quantity * COALESCE(${ownedPriceSql()}, 0)), 0) AS total,
+      COALESCE(SUM(CASE WHEN op.finish = 'nonfoil' THEN op.quantity * COALESCE(${ownedPriceSql()}, 0) ELSE 0 END), 0) AS nonfoil,
       COALESCE(SUM(op.quantity), 0) AS copies
     FROM owned_printings op JOIN printings p ON p.id = op.printing_id
     WHERE op.user_id = ?

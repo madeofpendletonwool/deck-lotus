@@ -16,7 +16,7 @@ import {
   sealedTotals, parsePullList, productKind, PRODUCT_KINDS, categoryLabel, needsPulls,
 } from '../../shared/sealed.js';
 import { claimFreeCopiesForDeck, releaseExcessCopies } from './ownershipService.js';
-import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { defaultPrintingOrderSql } from './pricingService.js';
 import { addToStack } from '../db/stacks.js';
 
 const bad = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -381,7 +381,7 @@ function resolvePull(entry, preferredSets) {
     const inSet = printing || db.get(`SELECT p.id, p.uuid, p.card_id FROM printings p WHERE p.card_id = ? AND p.set_code = ? ORDER BY CAST(p.collector_number AS INTEGER), p.collector_number LIMIT 1`, [card.id, set]);
     if (inSet) return { ...inSet, name: card.name };
   }
-  const fallback = db.get(`SELECT p.id, p.uuid, p.card_id FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`, [card.id]);
+  const fallback = db.get(`SELECT p.id, p.uuid, p.card_id FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`, [card.id]);
   return fallback ? { ...fallback, name: card.name } : null;
 }
 

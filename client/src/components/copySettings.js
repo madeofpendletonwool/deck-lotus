@@ -4,6 +4,7 @@
  */
 import { loadCopyFeatures, saveCopyFeatures, copyFeatures } from '../utils/copyFeatures.js';
 import { CONDITIONS, CONDITION_LABELS } from '../../../shared/copies.js';
+import { currencySymbol } from '../utils/priceSource.js';
 import { showToast } from '../utils/ui.js';
 
 const FEATURES = [
@@ -58,6 +59,6 @@ function render(el) {
       <fieldset class="feature-options">
         <legend>Bulk boxes worth sorting</legend>
         <label class="feature-inline">Flag copies in boxes worth at least
-          $<input type="number" id="copy-bulk-threshold" min="0" step="0.5" value="${s.bulkThreshold}"> each</label>
+          ${currencySymbol()}<input type="number" id="copy-bulk-threshold" min="0" step="0.5" value="${s.bulkThreshold}"> each</label>
       </fieldset>` : ''}`;
 }

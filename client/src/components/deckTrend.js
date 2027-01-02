@@ -4,6 +4,7 @@
  */
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { sparkline } from '../utils/charts.js';
+import { currentSource } from '../utils/priceSource.js';
 import { formatMoney, formatPct } from '../utils/chartMath.js';
 import '../styles/prices.css';
 
@@ -30,9 +31,10 @@ export async function showDeckTrend(deckId) {
     }
     const change = trend.change30 || trend.change7;
     const span = trend.change30 ? '30 days' : '7 days';
+    const at = currentSource().id === 'market' ? '' : ' at US market prices, in dollars';
     const label = change
-      ? `This list's value over the last 90 days. ${formatPct(change.pct)} over ${span}, ${formatMoney(change.from)} to ${formatMoney(change.to)}.`
-      : "This list's value over the last 90 days.";
+      ? `This list's value over the last 90 days${at}. ${formatPct(change.pct)} over ${span}, ${formatMoney(change.from)} to ${formatMoney(change.to)}.`
+      : `This list's value over the last 90 days${at}.`;
     el.title = label;
     el.innerHTML = `${sparkline(trend.values, { width: 64, height: 20, label })}${change ? `<span class="${change.cents > 0 ? 'is-up' : change.cents < 0 ? 'is-down' : 'muted'}">${formatPct(change.pct)}</span>` : ''}`;
   } catch {

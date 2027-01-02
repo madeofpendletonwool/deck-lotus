@@ -4,6 +4,7 @@
  * by value, filtered by price, staple status and set, exported for TCGplayer or Card Kingdom, and
  * marked as sold (which takes the copies out and records the sale).
  */
+import { currencySymbol, inDollars } from '../utils/priceSource.js';
 import exchangeApi from '../services/exchangeApi.js';
 import { showToast } from '../utils/ui.js';
 import { KEEP_PRESETS, PROVIDER_LABELS } from '../../../shared/exchange.js';
@@ -52,7 +53,7 @@ export async function renderSellList(body, { reload = true } = {}) {
         <input type="number" min="0" max="99" class="input-narrow ex-keep-custom ${custom ? 'is-active' : ''}" value="${custom ? data.keep : ''}" placeholder="#" aria-label="Custom number to keep" title="Keep this many of every card">
       </div>
       <input type="search" class="ex-search" placeholder="Search cards" value="${esc(prefs.query)}" aria-label="Search the sell list">
-      <label class="ex-inline">Over $<input type="number" min="0" step="0.5" class="input-narrow" data-pref="minPrice" value="${prefs.minPrice || ''}" placeholder="0"></label>
+      <label class="ex-inline">Over ${currencySymbol()}<input type="number" min="0" step="0.5" class="input-narrow" data-pref="minPrice" value="${prefs.minPrice || ''}" placeholder="0"></label>
       <select data-pref="staple" aria-label="Format staples">
         <option value="all" ${prefs.staple === 'all' ? 'selected' : ''}>Staples and the rest</option>
         <option value="only" ${prefs.staple === 'only' ? 'selected' : ''}>Only staples</option>
@@ -130,7 +131,7 @@ function wire(body, cards) {
   body.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('click', () => {
     const f = SELL_FORMATS.find((x) => x.id === b.dataset.export);
     const items = spareItems(selected.size ? cards.filter((c) => selected.has(c.card_id)) : cards);
-    download(generateSellExport(f.id, items), `deck-lotus-sell-list-${f.id}-${new Date().toISOString().slice(0, 10)}.${f.ext}`, f.mime);
+    download(generateSellExport(f.id, items, { dollars: inDollars() }), `deck-lotus-sell-list-${f.id}-${new Date().toISOString().slice(0, 10)}.${f.ext}`, f.mime);
     showToast(`Exported ${plural(items.reduce((n, i) => n + i.quantity, 0), 'copy', 'copies')}${selected.size ? ' (the selected cards)' : ''}`, 'success');
   }));
   const list = body.querySelector('.ex-sell-list');
@@ -180,7 +181,7 @@ async function markSold(body, cards) {
         <div class="ex-sold-row">
           <span class="ex-sold-name">${esc(i.name)} <span class="muted">${esc(i.set_code)} #${esc(i.collector_number || '?')}</span>${finishBadge(i.finish)}</span>
           <label class="ex-inline">Copies <input type="number" class="input-narrow" name="q${n}" min="0" max="${i.quantity}" value="${i.quantity}"></label>
-          <label class="ex-inline">$ each <input type="number" class="input-narrow" name="p${n}" min="0" step="0.01" value="${i.price != null ? Number(i.price).toFixed(2) : ''}"></label>
+          <label class="ex-inline">${currencySymbol()} each <input type="number" class="input-narrow" name="p${n}" min="0" step="0.01" value="${i.price != null ? Number(i.price).toFixed(2) : ''}"></label>
         </div>`).join('')}</div>
       <label class="ex-field"><span>Sold through</span>
         <select name="channel">${['tcgplayer', 'cardkingdom', 'manapool', 'local', 'other'].map((c) => `<option value="${c}">${PROVIDER_LABELS[c] || (c === 'local' ? 'In person' : 'Other')}</option>`).join('')}</select>

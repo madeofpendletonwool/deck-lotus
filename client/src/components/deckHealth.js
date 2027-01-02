@@ -6,6 +6,7 @@
  * The scoring is shared/deckHealth.js, run on the server (GET /api/health/decks/:id) so scores can
  * be cached per deck and shown in the deck list.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import api from '../services/api.js';
 import { formatMana, showToast } from '../utils/ui.js';
 import { escapeHtml } from './combos.js';
@@ -15,7 +16,7 @@ import '../styles/health.css';
 const RATING_ICON = { strength: 'ph-check-circle', adequate: 'ph-check', caution: 'ph-warning', weakness: 'ph-warning-octagon' };
 const RATING_LABEL = { strength: 'Strength', adequate: 'Adequate', caution: 'Caution', weakness: 'Weakness' };
 const CARD_RATING_ICON = { strong: 'ph-star', earns: 'ph-check', review: 'ph-magnifying-glass', commander: 'ph-crown' };
-const money = (n) => (n == null ? '' : `$${Number(n).toFixed(2)}`);
+const money = (n) => (n == null ? '' : `${currencySymbol()}${Number(n).toFixed(2)}`);
 const pct = (v) => `${Math.round((Number(v) || 0) * 100)}%`;
 const band = (score) => (score == null ? 'none' : score >= 85 ? 'strength' : score >= 65 ? 'adequate' : score >= 35 ? 'caution' : 'weakness');
 

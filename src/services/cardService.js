@@ -1,7 +1,8 @@
+import { currentPriceSource } from '../utils/priceSource.js';
 import db from '../db/connection.js';
 import { releaseExcessCopies } from './ownershipService.js';
 import { setPrintingTotal } from '../db/stacks.js';
-import { NORMAL_PRICE_SQL, FOIL_PRICE_SQL, ETCHED_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { normalPriceSql, foilPriceSql, etchedPriceSql, defaultPrintingOrderSql } from './pricingService.js';
 import { isUuid } from '../utils/relatedCards.js';
 import { copiesOf } from '../utils/limits.js';
 
@@ -86,7 +87,7 @@ export function searchCards(query, limit = 20, typeFilter = null) {
     `SELECT p.id as printing_id, p.image_url, p.set_code, s.name as set_name, p.collector_number, p.rarity, p.uuid as sample_uuid
      FROM printings p LEFT JOIN sets s ON p.set_code = s.code
      WHERE p.card_id = ?
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+     ORDER BY ${defaultPrintingOrderSql()}
      LIMIT 1`
   );
 
@@ -126,7 +127,7 @@ export function variantCards(kind) {
   ).all();
   const printingQuery = statement(
     `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+     ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`
   );
   return rows.map((c) => {
     const sets = String(c.sets || '').split(',').filter(Boolean);
@@ -163,7 +164,7 @@ export function popularCommanders(limit = 18) {
     ).all();
     const printingQuery = statement(
       `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
-       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+       ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`
     );
     const seen = new Set();
     const cards = [];
@@ -191,7 +192,7 @@ export function commanderArt(names) {
   const out = {};
   const printingQuery = statement(
     `SELECT p.image_url FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+     ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`
   );
   const legendary = "(c.type_line LIKE 'Legendary%' OR c.oracle_text LIKE '%can be your commander%')";
   const tries = [
@@ -233,13 +234,13 @@ export function getCardById(cardId) {
     `SELECT p.*,
             s.name as set_name,
             s.release_date as set_release_date,
-            ${NORMAL_PRICE_SQL} as price_normal,
-            ${FOIL_PRICE_SQL} as price_foil,
-            ${ETCHED_PRICE_SQL} as price_etched
+            ${normalPriceSql()} as price_normal,
+            ${foilPriceSql()} as price_foil,
+            ${etchedPriceSql()} as price_etched
      FROM printings p
      LEFT JOIN sets s ON p.set_code = s.code
      WHERE p.card_id = ?
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}`,
+     ORDER BY ${defaultPrintingOrderSql()}`,
     [cardId]
   );
 
@@ -311,14 +312,14 @@ export function getCardByName(name) {
 export function getCardPrintings(cardId) {
   const printings = db.all(
     `SELECT p.*, c.name as card_name, s.name as set_name, s.release_date as set_release_date,
-            ${NORMAL_PRICE_SQL} as price_normal,
-            ${FOIL_PRICE_SQL} as price_foil,
-            ${ETCHED_PRICE_SQL} as price_etched
+            ${normalPriceSql()} as price_normal,
+            ${foilPriceSql()} as price_foil,
+            ${etchedPriceSql()} as price_etched
      FROM printings p
      JOIN cards c ON p.card_id = c.id
      LEFT JOIN sets s ON p.set_code = s.code
      WHERE p.card_id = ?
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}`,
+     ORDER BY ${defaultPrintingOrderSql()}`,
     [cardId]
   );
 
@@ -345,24 +346,26 @@ export function getPrintingByUuid(uuid) {
 
 const RANDOM_MODULUS = 104729; // prime, so multiplying by a seed shuffles without collisions
 const PRICE_CACHE_TTL_MS = 60 * 60 * 1000;
-let priceCache = { byCard: null, loadedAt: 0 };
+const priceCache = new Map(); // provider → { byCard, loadedAt }
 
 /**
- * Highest TCGplayer normal price per card. Aggregating every price takes around half a second,
+ * Highest normal price per card at the price source's first store. Aggregating every price takes around half a second,
  * so it is shared between requests. Prices only change on a sync, so an hour stale is fine.
  */
 function getMaxPriceByCard() {
-  if (priceCache.byCard && Date.now() - priceCache.loadedAt < PRICE_CACHE_TTL_MS) {
-    return priceCache.byCard;
-  }
+  const [provider] = currentPriceSource().providers;
+  const hit = priceCache.get(provider);
+  if (hit && Date.now() - hit.loadedAt < PRICE_CACHE_TTL_MS) return hit.byCard;
   const rows = db.all(
     `SELECT p.card_id, MAX(pr.price) as price
      FROM printings p
-     JOIN prices pr ON pr.printing_uuid = p.uuid AND pr.provider = 'tcgplayer' AND pr.price_type = 'normal'
-     GROUP BY p.card_id`
+     JOIN prices pr ON pr.printing_uuid = p.uuid AND pr.provider = ? AND pr.price_type = 'normal'
+     GROUP BY p.card_id`,
+    [provider]
   );
-  priceCache = { byCard: new Map(rows.map((r) => [r.card_id, r.price])), loadedAt: Date.now() };
-  return priceCache.byCard;
+  const byCard = new Map(rows.map((r) => [r.card_id, r.price]));
+  priceCache.set(provider, { byCard, loadedAt: Date.now() });
+  return byCard;
 }
 
 function buildBrowseFilter({ name, colors, type, rarities, sets, subtypes, cmcMin, cmcMax, onlyOwned, userId }) {
@@ -614,7 +617,7 @@ export function toggleCardOwnership(userId, cardId) {
   } else {
     // Add the default printing with quantity 1
     const defaultPrinting = db.get(
-      `SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`,
+      `SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`,
       [cardId]
     );
 
@@ -816,7 +819,7 @@ export function resolveCardNames(entries) {
   const exact = statement(`SELECT id, name, mana_cost, cmc, colors, color_identity, type_line, oracle_text, power, toughness, loyalty, layout, edhrec_rank FROM cards WHERE name = ?`);
   const front = statement(`SELECT id, name, mana_cost, cmc, colors, color_identity, type_line, oracle_text, power, toughness, loyalty, layout, edhrec_rank FROM cards WHERE name LIKE ? ESCAPE '\\' ORDER BY edhrec_rank IS NULL, edhrec_rank LIMIT 1`);
   const nocase = statement(`SELECT id, name, mana_cost, cmc, colors, color_identity, type_line, oracle_text, power, toughness, loyalty, layout, edhrec_rank FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1`);
-  const image = statement(`SELECT p.image_url, p.rarity FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`);
+  const image = statement(`SELECT p.image_url, p.rarity FROM printings p WHERE p.card_id = ? AND p.image_url IS NOT NULL ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`);
 
   const byId = new Map();
   const missing = [];

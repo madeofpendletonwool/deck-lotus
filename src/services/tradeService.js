@@ -6,10 +6,10 @@
  */
 import db from '../db/connection.js';
 import { BOARD_SQL } from '../db/ownership.js';
-import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { defaultPrintingOrderSql } from './pricingService.js';
 import { parseDeckList } from './importService.js';
 import { wantedCards } from './sellService.js';
-import { tradeTotals, giveWarnings, PROVIDER_LABELS } from '../../shared/exchange.js';
+import { tradeTotals, giveWarnings, PROVIDER_LABELS, USD_PROVIDERS } from '../../shared/exchange.js';
 import {
   badRequest, chunked, ph, parseFinish, parseQuantity, findPrinting, removeOwnedCopies, addOwnedCopies,
   pricesFor, marketPrice, handOutFree,
@@ -114,8 +114,8 @@ export function resolveLines(text, side = 'get') {
   const byName = db.prepare(`SELECT id FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1`);
   const byFace = db.prepare(`SELECT id FROM cards WHERE name LIKE ? || ' // %' COLLATE NOCASE LIMIT 1`);
   const exact = db.prepare(`SELECT id FROM printings WHERE card_id = ? AND set_code = ? AND collector_number = ? ORDER BY id LIMIT 1`);
-  const inSet = db.prepare(`SELECT p.id FROM printings p WHERE p.card_id = ? AND p.set_code = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`);
-  const fallback = db.prepare(`SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`);
+  const inSet = db.prepare(`SELECT p.id FROM printings p WHERE p.card_id = ? AND p.set_code = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`);
+  const fallback = db.prepare(`SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`);
   const items = [];
   const unresolved = [];
   for (const e of entries) {
@@ -273,8 +273,9 @@ export function completeTrade(userId, id) {
     for (const s of [...stored].sort((a, b) => (a.side === 'give' ? 0 : 1) - (b.side === 'give' ? 0 : 1))) {
       const printing = findPrinting({ printingUuid: s.printing_uuid });
       const p = prices.get(s.printing_uuid);
-      const provider = p?.[t.provider] ? { [t.provider]: p[t.provider] } : p;
-      setPrice.run(marketPrice(provider, s.finish), s.id);
+      // The trade's own store first, then the others that use its currency
+      const others = t.provider === 'cardmarket' ? [] : USD_PROVIDERS;
+      setPrice.run(marketPrice(p?.[t.provider] ? { [t.provider]: p[t.provider] } : p, s.finish, [t.provider, ...others]), s.id);
       if (s.side === 'give') {
         removeOwnedCopies(userId, printing, s.finish, s.quantity);
       } else {

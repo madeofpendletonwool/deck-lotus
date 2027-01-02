@@ -1,5 +1,5 @@
 import db from '../db/connection.js';
-import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { printingPriceSql, defaultPrintingOrderSql } from './pricingService.js';
 import { isBinderSet } from '../../shared/binders.js';
 import { exactFreeByCard } from './ownershipService.js';
 
@@ -43,7 +43,7 @@ export function getShoppingList(userId, deckIds = null) {
             s.name as set_name, s.release_date,
             c.id as card_id, c.name, c.mana_cost, c.cmc, c.colors, c.color_identity, c.type_line,
             c.oracle_text, c.layout, c.power, c.toughness,
-            ${PRINTING_PRICE_SQL} as price
+            ${printingPriceSql()} as price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
@@ -124,7 +124,7 @@ export function getShoppingList(userId, deckIds = null) {
   }
 
   // The cheapest printing's price, as a fallback and a hint, only for cards that may need buying.
-  const cheapest = db.prepare(`SELECT ${PRINTING_PRICE_SQL} as price FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`);
+  const cheapest = db.prepare(`SELECT ${printingPriceSql()} as price FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`);
   const cards = [];
   for (const [deckId, free] of exactDecks) {
     for (const [cardId, n] of free) if (byCard.get(cardId)?.decks.has(deckId)) byCard.get(cardId).exactShort -= n;
@@ -175,7 +175,7 @@ function attachBinderPrintings(cards) {
   const rows = allInChunks([...byId.keys()], (ph, ids) => [
     `SELECT p.card_id, p.id as printing_id, p.set_code, p.collector_number, p.image_url,
             s.name as set_name, s.release_date, s.type as set_type, s.is_online_only,
-            ${PRINTING_PRICE_SQL} as price
+            ${printingPriceSql()} as price
      FROM printings p
      JOIN sets s ON s.code = p.set_code
      WHERE p.card_id IN (${ph})

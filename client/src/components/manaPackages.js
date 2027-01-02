@@ -7,6 +7,7 @@
  * Built on the server (GET /api/health/decks/:id/mana-packages, shared/manaPackages.js). Options
  * and the user's own tier budgets are kept in localStorage.
  */
+import { currencySymbol, inDollars } from '../utils/priceSource.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { escapeHtml } from './combos.js';
@@ -15,7 +16,7 @@ import '../styles/manaPackages.css';
 const OPTIONS_KEY = 'deckLotus.manaPackages.options';
 const LIMITS_KEY = 'deckLotus.manaPackages.limits';
 const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
-const money = (n) => (n == null ? '—' : `$${Number(n) >= 100 ? Math.round(Number(n)).toLocaleString() : Number(n).toFixed(2)}`);
+const money = (n) => (n == null ? '—' : `${currencySymbol()}${Number(n) >= 100 ? Math.round(Number(n)).toLocaleString() : Number(n).toFixed(2)}`);
 const band = (score) => (score == null ? 'none' : score >= 85 ? 'strength' : score >= 65 ? 'adequate' : score >= 35 ? 'caution' : 'weakness');
 const RATING_LABEL = { strength: 'Strength', adequate: 'Adequate', caution: 'Caution', weakness: 'Weakness' };
 const RATING_RANK = { weakness: 0, caution: 1, adequate: 2, strength: 3 };
@@ -150,7 +151,7 @@ export class ManaPackages {
       return v === undefined ? (def ?? '') : v === null ? '' : v;
     };
     return `<form class="mp-limits" data-mp-form="limits">
-      <p class="an-note">Price ceilings in dollars. Leave a box empty for no limit. Lands you own count as $0 when “Prefer lands I own” is on.</p>
+      <p class="an-note">Price ceilings in ${inDollars() ? 'dollars' : 'euros'}. Leave a box empty for no limit. Lands you own count as ${currencySymbol()}0 when “Prefer lands I own” is on.</p>
       <div class="mp-limits-grid">
         <span></span><span class="muted">Per land</span><span class="muted">Total</span>
         ${tiers.filter((t) => t.id !== 'nolimit').map((t) => `

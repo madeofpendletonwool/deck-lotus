@@ -3,13 +3,14 @@
  * worth sorting" (copies in boxes worth more than your threshold, one click to move them to a
  * binder). Only reachable with storage locations turned on.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { LOCATION_KINDS } from '../../../shared/copies.js';
 import { loadCopyFeatures } from '../utils/copyFeatures.js';
 
-const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n) => `${currencySymbol()}${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const req = (path, method = 'GET', body) => api.request(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 const KIND_ICON = { binder: 'ph-book-open', box: 'ph-archive-box', deck_box: 'ph-cube', other: 'ph-map-pin' };
 const kindLabel = (k) => LOCATION_KINDS.find(([v]) => v === k)?.[1] || k;
@@ -84,7 +85,7 @@ function render() {
       <div class="loc-bulk-head">
         <div><h3>Bulk boxes worth sorting</h3>
           <p class="muted">Copies in <strong>box</strong> locations worth at least
-            $<input type="number" id="bulk-threshold" min="0" step="0.5" value="${bulk.threshold}" aria-label="Minimum value each"> each.</p></div>
+            ${currencySymbol()}<input type="number" id="bulk-threshold" min="0" step="0.5" value="${bulk.threshold}" aria-label="Minimum value each"> each.</p></div>
         ${bulk.lines.length ? `<div class="loc-bulk-move">
           <select id="bulk-binder" class="filter-select" aria-label="Binder">${binders.length ? binders.map((b) => `<option value="${b.id}">${esc(b.label)}</option>`).join('') : '<option value="">Add a binder first</option>'}</select>
           <button type="button" class="btn btn-primary btn-sm" data-act="bulk-move" ${binders.length ? '' : 'disabled'}><i class="ph ph-arrow-right"></i> Move ticked to binder</button>

@@ -2,6 +2,7 @@
  * The Trade page (/exchange/...): trades, loans, the sell list, and matches with other users.
  * Each tab lives in its own module; this file holds the tab bar, the loans list and matches.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import exchangeApi from '../services/exchangeApi.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
 import { loanStatus } from '../../../shared/exchange.js';
@@ -17,7 +18,7 @@ const TABS = [
   ['matches', 'Matches', 'ph-users-three'],
 ];
 
-export const money = (n) => (n == null ? '—' : `$${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+export const money = (n) => (n == null ? '—' : `${currencySymbol()}${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const small = (url) => (url ? url.replace('/normal/', '/small/') : '');
 export const thumb = (url, name = '') => (url ? `<img class="ex-thumb" src="${esc(small(url))}" alt="${esc(name)}" loading="lazy">` : '<span class="ex-thumb ex-thumb-empty"></span>');

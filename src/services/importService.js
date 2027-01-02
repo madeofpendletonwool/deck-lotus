@@ -1,5 +1,5 @@
 import db from '../db/connection.js';
-import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { defaultPrintingOrderSql } from './pricingService.js';
 import { isCubeFormat, DEFAULT_CUBE_SETTINGS } from '../../shared/formats.js';
 import { claimFreeCopies } from './ownershipService.js';
 import { addToStack } from '../db/stacks.js';
@@ -270,7 +270,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
        FROM cards c
        JOIN printings p ON c.id = p.card_id
        WHERE c.name = ? AND p.set_code = ?
-       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+       ORDER BY ${defaultPrintingOrderSql()}
        LIMIT 1`,
       [normalizedName, setCode]
     );
@@ -282,7 +282,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
        FROM cards c
        JOIN printings p ON c.id = p.card_id
        WHERE c.name LIKE ? AND p.set_code = ?
-       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+       ORDER BY ${defaultPrintingOrderSql()}
        LIMIT 1`,
       [normalizedName + ' //%', setCode]
     );
@@ -295,7 +295,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
      FROM cards c
      JOIN printings p ON c.id = p.card_id
      WHERE c.name = ?
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+     ORDER BY ${defaultPrintingOrderSql()}
      LIMIT 1`,
     [normalizedName]
   );
@@ -307,7 +307,7 @@ export function findCard(name, setCode = null, collectorNumber = null) {
      FROM cards c
      JOIN printings p ON c.id = p.card_id
      WHERE c.name LIKE ?
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+     ORDER BY ${defaultPrintingOrderSql()}
      LIMIT 1`,
     [normalizedName + ' //%']
   );
@@ -378,7 +378,7 @@ function insertCards(userId, deckId, cardList, ownershipMode, { joinCards = fals
     `SELECT p.id FROM printings p
      WHERE p.card_id = (SELECT card_id FROM printings WHERE id = ?)
        AND p.id NOT IN (SELECT printing_id FROM deck_cards WHERE deck_id = ? AND is_sideboard = ?)
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+     ORDER BY ${defaultPrintingOrderSql()}
      LIMIT 1`
   );
   const addCopies = db.prepare(`UPDATE deck_cards SET quantity = quantity + ?, foil_quantity = foil_quantity + ?, is_commander = MAX(is_commander, ?) WHERE id = ?`);

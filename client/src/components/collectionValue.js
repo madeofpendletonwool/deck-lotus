@@ -6,11 +6,12 @@
  * The month chart is a minimal local SVG bar chart. Workstream 1 (price history) owns the shared
  * chart utility; this should move onto it once both are merged.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { loadCopyFeatures } from '../utils/copyFeatures.js';
 
-const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n) => `${currencySymbol()}${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const signed = (n) => `${n >= 0 ? '+' : '−'}${money(Math.abs(n))}`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (key) => `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(2, 4)}`;

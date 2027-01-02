@@ -10,6 +10,7 @@
 import { esc } from '../utils/escape.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { lineChart, sparkline, barChart } from '../utils/charts.js';
+import { currentSource } from '../utils/priceSource.js';
 import { formatMoney, formatPct, formatDay } from '../utils/chartMath.js';
 import { changeOver } from '../../../shared/priceHistory.js';
 import { showCardDetail } from './cardDetail.js';
@@ -75,6 +76,9 @@ async function load() {
     } else {
       const [collection, decks] = await Promise.all([priceHistoryApi.collection(3650), priceHistoryApi.decks(365)]);
       if (seq === loadSeq) renderCollection(collection, decks);
+    }
+    if (seq === loadSeq && state.tab !== 'cost' && currentSource().id !== 'market') {
+      body().insertAdjacentHTML('afterbegin', `<p class="val-small muted">History is kept at US market prices, in dollars, so these values differ from the ${esc(currentSource().label)} prices on other pages.</p>`);
     }
   } catch (error) {
     if (seq === loadSeq) body().innerHTML = `<div class="grid-message"><i class="ph ph-warning"></i><h3>Couldn't load values</h3><p>${esc(error.message)}</p></div>`;

@@ -2,7 +2,7 @@ import db from '../db/connection.js';
 import crypto from 'crypto';
 import { validateDeck, FORMATS, isCubeFormat, DEFAULT_CUBE_SETTINGS, parsePointsList } from '../../shared/formats.js';
 import { getSettings } from './settingsService.js';
-import { PRINTING_PRICE_SQL, DECK_ROW_PRICE_SQL, CHEAPEST_PRINTING_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { printingPriceSql, deckRowPriceSql, cheapestPrintingSql, defaultPrintingOrderSql } from './pricingService.js';
 import { claimFreeCopies, claimFreeCopiesForDeck, deckReadiness, isExactDeck, rematchDeck } from './ownershipService.js';
 import { foilCopies } from '../../shared/finishes.js';
 import { HOLDS_COPIES_SQL } from '../db/ownership.js';
@@ -123,7 +123,7 @@ export function getUserDecks(userId) {
 function deckTotals(userId) {
   const rows = db.all(
     `SELECT dc.deck_id, dc.quantity,
-      COALESCE(${DECK_ROW_PRICE_SQL}, ${CHEAPEST_PRINTING_SQL}) as price
+      COALESCE(${deckRowPriceSql()}, ${cheapestPrintingSql()}) as price
      FROM deck_cards dc
      JOIN decks d ON d.id = dc.deck_id
      JOIN printings p ON dc.printing_id = p.id
@@ -390,7 +390,7 @@ export function addCardToDeck(deckId, userId, printingId, quantity = 1, isSidebo
       `SELECT p.id FROM printings p
        WHERE p.card_id = (SELECT card_id FROM printings WHERE id = ?)
          AND p.id NOT IN (SELECT printing_id FROM deck_cards WHERE deck_id = ? AND is_sideboard = ?)
-       ORDER BY ${DEFAULT_PRINTING_ORDER_SQL}
+       ORDER BY ${defaultPrintingOrderSql()}
        LIMIT 1`,
       [printingId, deckId, isSide]
     );
@@ -1039,7 +1039,7 @@ export function getDeckByShareToken(shareToken) {
       dc.foil_quantity,
       p.finishes,
       -- So the export's price filters work for anyone proxying a shared deck
-      COALESCE(${DECK_ROW_PRICE_SQL}, ${CHEAPEST_PRINTING_SQL}) as price
+      COALESCE(${deckRowPriceSql()}, ${cheapestPrintingSql()}) as price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id
      JOIN cards c ON p.card_id = c.id

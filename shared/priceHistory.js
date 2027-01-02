@@ -22,7 +22,7 @@ export const DAY_MS = 86_400_000;
 export const PROVIDER_CODES = { tcgplayer: 1, cardkingdom: 2, manapool: 3, cardmarket: 4 };
 export const PROVIDER_NAMES = { 1: 'tcgplayer', 2: 'cardkingdom', 3: 'manapool', 4: 'cardmarket' };
 export const PROVIDER_LABELS = { tcgplayer: 'TCGplayer', cardkingdom: 'Card Kingdom', manapool: 'Mana Pool', cardmarket: 'Cardmarket' };
-// Dollar providers in the order the app prefers them, matching PRINTING_PRICE_SQL on the server
+// Dollar providers in the order the app prefers them, matching the default price source on the server
 export const USD_PROVIDERS = ['tcgplayer', 'cardkingdom', 'manapool'];
 
 // MTGJSON price types. owned_printings calls the plain finish 'nonfoil'; prices call it 'normal'.
@@ -167,7 +167,7 @@ export function diffPoints(oldPoints, newPoints) {
 // Choosing a series
 // --------------------------------------------------------------------------------------------
 
-// Finish fallbacks match OWNED_PRICE_SQL: a foil copy with no foil price is valued at the printing's
+// Finish fallbacks match ownedPriceSql: a foil copy with no foil price is valued at the printing's
 // plain price, an etched one at etched, then foil, then plain.
 const FINISH_FALLBACKS = {
   normal: ['normal', 'foil', 'etched'],

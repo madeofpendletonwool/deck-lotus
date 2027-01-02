@@ -8,7 +8,7 @@
  */
 import db from '../db/connection.js';
 import { resolveCardNames } from './cardService.js';
-import { CHEAPEST_PRINTING_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { cheapestPrintingSql, defaultPrintingOrderSql } from './pricingService.js';
 import { claimFreeCopies } from './ownershipService.js';
 import { createDeckVersion, deckSnapshot, getDeckVersions } from './deckService.js';
 
@@ -34,7 +34,7 @@ export function sameList(version, snap) {
   return key(version.sideboard) === key(snap.sideboard) && key(version.commanders) === key(snap.commanders);
 }
 
-const cheapest = () => db.prepare(`SELECT ${CHEAPEST_PRINTING_SQL} AS price FROM printings p WHERE p.card_id = ? LIMIT 1`);
+const cheapest = () => db.prepare(`SELECT ${cheapestPrintingSql()} AS price FROM printings p WHERE p.card_id = ? LIMIT 1`);
 
 /** [[name, quantity]] for a board as card rows with card data, an image and a current price. */
 function listRows(entries, board, commanders, lookup) {
@@ -96,7 +96,7 @@ function pickPrinting(deckId, cardId, isSideboard) {
   return db.get(
     `SELECT p.id FROM printings p
      WHERE p.card_id = ? AND p.id NOT IN (SELECT printing_id FROM deck_cards WHERE deck_id = ? AND is_sideboard = ?)
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`,
+     ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`,
     [cardId, deckId, isSideboard]
   )?.id;
 }

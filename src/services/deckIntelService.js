@@ -7,8 +7,10 @@
  * Scoring upgrades happens in the browser (client/src/utils/upgrades.js), because it reuses the
  * rules-text role tagging the cube tools already have there.
  */
+import { DEFAULT_PRICE_SOURCE } from '../../shared/priceSources.js';
+import { currentPriceSource } from '../utils/priceSource.js';
 import db from '../db/connection.js';
-import { PRINTING_PRICE_SQL, DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { printingPriceSql, defaultPrintingOrderSql } from './pricingService.js';
 import { resolveRules, isCubeFormat, isBasicLand, colorIdentityOf } from '../../shared/formats.js';
 import { collectionReport, deckIdentity, claimsCopies, allowedIn, fitsIdentity } from '../../shared/collection.js';
 import { BOARD_SQL } from '../db/ownership.js';
@@ -66,7 +68,7 @@ function deckRows(deckId) {
     `SELECT dc.id AS deck_card_id, dc.quantity, dc.owned_quantity, dc.proxy_quantity, dc.is_sideboard, dc.is_commander,
             ${BOARD_SQL} AS board_type, dc.printing_id,
             p.card_id, p.image_url, c.name, c.type_line, c.mana_cost, c.cmc, c.color_identity, c.legalities,
-            c.oracle_text, c.layout, c.edhrec_rank, ${PRINTING_PRICE_SQL} AS price
+            c.oracle_text, c.layout, c.edhrec_rank, ${printingPriceSql()} AS price
      FROM deck_cards dc
      JOIN printings p ON dc.printing_id = p.id
      JOIN cards c ON p.card_id = c.id
@@ -103,8 +105,8 @@ export function printingsFor(userId, cardIds) {
      WHERE op.user_id = ? AND p.card_id = ? AND op.quantity > 0 ORDER BY op.quantity DESC LIMIT 1`
   );
   const cheapest = db.prepare(
-    `SELECT p.id AS printing_id, p.image_url, ${PRINTING_PRICE_SQL} AS price FROM printings p WHERE p.card_id = ?
-     ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`
+    `SELECT p.id AS printing_id, p.image_url, ${printingPriceSql()} AS price FROM printings p WHERE p.card_id = ?
+     ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`
   );
   const image = db.prepare(`SELECT image_url FROM printings WHERE card_id = ? AND image_url IS NOT NULL LIMIT 1`);
   for (const id of new Set(cardIds)) {
@@ -698,11 +700,15 @@ export function createFromList(userId, { name, format = '', entries, missing = '
 
 // ==== What can I build? ==========================================================================
 
-const BUILD_KEY = (userId) => `build:${userId}`;
-const buildJobs = new Map(); // userId → { done, total, error }
+// Costs are part of the ranking, so each price source has its own. The default keeps the plain key.
+const buildKey = (userId) => {
+  const { id } = currentPriceSource();
+  return id === DEFAULT_PRICE_SOURCE ? `build:${userId}` : `build:${userId}:${id}`;
+};
+const buildJobs = new Map(); // buildKey → { done, total, error }
 
 function readBuildCache(userId) {
-  const row = db.get(`SELECT json, fetched_at FROM intel_cache WHERE key = ?`, [BUILD_KEY(userId)]);
+  const row = db.get(`SELECT json, fetched_at FROM intel_cache WHERE key = ?`, [buildKey(userId)]);
   if (!row) return null;
   try {
     return { ...JSON.parse(row.json), computedAt: `${row.fetched_at.replace(' ', 'T')}Z` };
@@ -713,7 +719,7 @@ function readBuildCache(userId) {
 
 /** The last "what can I build" ranking and whether a refresh is running. */
 export function getBuildable(userId) {
-  const job = buildJobs.get(userId);
+  const job = buildJobs.get(buildKey(userId));
   return { result: readBuildCache(userId), job: job ? { ...job } : null };
 }
 
@@ -747,10 +753,11 @@ function rankOwnDecks(userId) {
  * could build from copies no deck is using. Runs in the background; poll getBuildable.
  */
 export function refreshBuildable(userId, { limit = 40 } = {}) {
-  if (buildJobs.has(userId)) return getBuildable(userId);
+  const key = buildKey(userId);
+  if (buildJobs.has(key)) return getBuildable(userId);
   const count = Math.max(5, Math.min(100, Number(limit) || 40));
   const job = { done: 0, total: count + 1, error: null };
-  buildJobs.set(userId, job);
+  buildJobs.set(key, job);
   (async () => {
     const decks = rankOwnDecks(userId);
     job.done = 1;
@@ -797,7 +804,7 @@ export function refreshBuildable(userId, { limit = 40 } = {}) {
     db.run(
       `INSERT INTO intel_cache (key, user_id, json, fetched_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)
        ON CONFLICT(key) DO UPDATE SET json = excluded.json, fetched_at = excluded.fetched_at`,
-      [BUILD_KEY(userId), userId, JSON.stringify(result)]
+      [buildKey(userId), userId, JSON.stringify(result)]
     );
   })()
     .catch((error) => {
@@ -806,7 +813,7 @@ export function refreshBuildable(userId, { limit = 40 } = {}) {
     })
     .finally(() => {
       // Keep a failed job around briefly so the page can show why
-      setTimeout(() => buildJobs.delete(userId), job.error ? 30000 : 0);
+      setTimeout(() => buildJobs.delete(key), job.error ? 30000 : 0);
     });
   return getBuildable(userId);
 }

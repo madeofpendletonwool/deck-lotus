@@ -5,6 +5,7 @@
  * preview by status (matched / ambiguous / unmatched / skipped), pick printings for ambiguous
  * rows, untick rows to leave out → merge or replace → result.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
@@ -259,7 +260,7 @@ function rowHtml(r) {
     return `<div class="imp-row-item imp-skipped"><span class="imp-line">${r.line}</span><span class="imp-name">${escapeHtml(r.name || '(no name)')}</span><span class="imp-note">${escapeHtml(r.reason)}</span></div>`;
   }
   const fromFile = [r.setCode || r.setName, r.collectorNumber && `#${r.collectorNumber}`].filter(Boolean).join(' ');
-  const details = [FINISH_LABEL[r.finish], r.condition?.toUpperCase(), r.language && r.language !== 'en' ? r.language.toUpperCase() : '', r.purchasePrice != null ? `$${r.purchasePrice.toFixed(2)}` : '', r.location]
+  const details = [FINISH_LABEL[r.finish], r.condition?.toUpperCase(), r.language && r.language !== 'en' ? r.language.toUpperCase() : '', r.purchasePrice != null ? `${currencySymbol()}${r.purchasePrice.toFixed(2)}` : '', r.location]
     .filter(Boolean).map((d) => `<span class="imp-chip">${escapeHtml(d)}</span>`).join('');
   const chosen = state.picks.get(r.line) ?? r.printingId;
   let target = '';

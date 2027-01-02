@@ -800,7 +800,7 @@
                     <div class="shop-toggles" id="shop-toggles"></div>
                     <label class="shop-cap" title="Leave out cards that cost more than this in every printing, like ones you'll proxy">
                         <span>Max price</span>
-                        <span class="shop-cap-input"><span aria-hidden="true">$</span><input type="number" id="shop-max-price" min="0" step="0.5" inputmode="decimal" placeholder="any" aria-label="Maximum price per card in dollars" /></span>
+                        <span class="shop-cap-input"><span aria-hidden="true" data-currency>$</span><input type="number" id="shop-max-price" min="0" step="0.5" inputmode="decimal" placeholder="any" aria-label="Maximum price per card" /></span>
                     </label>
                 </div>
                 <div class="shop-summary" id="shop-summary"></div>
@@ -1304,6 +1304,13 @@
                             role="radiogroup"
                             aria-label="Theme"
                         ></div>
+                    </section>
+
+                    <section id="prices-section" class="settings-section">
+                        <h3>Prices</h3>
+                        <p>Which prices you see for cards, decks, your collection and the shopping list. Cards the source has no price for show none.</p>
+                        <div id="price-source-picker" class="feature-toggles" role="radiogroup" aria-label="Price source"></div>
+                        <p>Price history, price watches, sealed product, the store split and the Mana Pool optimizer stay in dollars. Amounts you typed in, like what you paid for a card, aren't converted.</p>
                     </section>
 
                     <section id="features-section" class="settings-section">

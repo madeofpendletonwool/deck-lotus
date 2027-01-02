@@ -12,9 +12,10 @@
  * previews here. Scryfall's /sets endpoint showed the same preview counts. Nothing is scraped;
  * cards shown only on social media or in articles before either source has them don't appear.
  */
+import { currentPriceSource } from '../utils/priceSource.js';
 import db from '../db/connection.js';
 import { deckProfile, matchNewCards } from '../../shared/newCardFit.js';
-import { DEFAULT_PRINTING_ORDER_SQL } from './pricingService.js';
+import { defaultPrintingOrderSql, sourceProvidersSql } from './pricingService.js';
 import { addCardToDeck, DECK_BOARDS } from './deckService.js';
 import { sendNewCardsAlert, isConfigured as ntfyConfigured } from './notificationService.js';
 import { emit } from './eventBus.js';
@@ -149,7 +150,7 @@ function newCardsSince(cutoff, userId) {
             f.first_seen_at, f.set_code, f.baseline, s.name as set_name, s.release_date,
             (SELECT p.image_url FROM printings p WHERE p.card_id = c.id AND p.set_code = f.set_code AND p.image_url IS NOT NULL ORDER BY p.is_promo, p.id LIMIT 1) as image_url,
             (SELECT MIN(pr.price) FROM printings p JOIN prices pr ON pr.printing_uuid = p.uuid
-              WHERE p.card_id = c.id AND pr.provider IN ('tcgplayer', 'cardkingdom', 'manapool') AND pr.price_type = 'normal') as price
+              WHERE p.card_id = c.id AND pr.${sourceProvidersSql()} AND pr.price_type = 'normal') as price
      FROM card_first_seen f
      JOIN cards c ON c.name = f.name
      LEFT JOIN sets s ON s.code = f.set_code
@@ -201,7 +202,7 @@ export function getNewCards(userId, { days = DEFAULT_DAYS } = {}) {
             (SELECT COUNT(*) FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id WHERE d.user_id = ?) as cards`,
     [userId, userId]
   );
-  const key = JSON.stringify([cutoff, stamp]);
+  const key = JSON.stringify([cutoff, stamp, currentPriceSource().id]);
   const hit = cache.get(userId);
   if (hit && hit.key === key) return hit.value;
 
@@ -259,7 +260,7 @@ export function addToDeck(userId, deckId, cardName, board = 'maybeboard') {
   if (!DECK_BOARDS.includes(board)) throw Object.assign(new Error('Unknown board'), { statusCode: 400 });
   const card = db.get(`SELECT id FROM cards WHERE name = ?`, [String(cardName)]);
   if (!card) throw Object.assign(new Error('Card not found'), { statusCode: 404 });
-  const printing = db.get(`SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${DEFAULT_PRINTING_ORDER_SQL} LIMIT 1`, [card.id]);
+  const printing = db.get(`SELECT p.id FROM printings p WHERE p.card_id = ? ORDER BY ${defaultPrintingOrderSql()} LIMIT 1`, [card.id]);
   if (!printing) throw Object.assign(new Error('Card has no printings'), { statusCode: 404 });
   addCardToDeck(deckId, userId, printing.id, 1, board === 'sideboard', false, board);
   invalidate(userId);

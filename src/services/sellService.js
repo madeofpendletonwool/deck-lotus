@@ -7,7 +7,7 @@
  * computeSpares in shared/exchange.js.
  */
 import db from '../db/connection.js';
-import { OWNED_PRICE_SQL } from './pricingService.js';
+import { ownedPriceSql } from './pricingService.js';
 import { BOARD_SQL } from '../db/ownership.js';
 import { getShoppingList } from './shoppingService.js';
 import { computeSpares, parseKeep, matchWants } from '../../shared/exchange.js';
@@ -53,7 +53,7 @@ export function getSpares(userId, { cardIds = null, keep = null } = {}) {
   const ownedSql = (filter) => `
     SELECT p.card_id, p.id AS printing_id, p.uuid AS printing_uuid, p.set_code, p.collector_number, p.rarity,
            p.image_url, p.tcgplayer_product_id, s.name AS set_name, op.finish, op.quantity,
-           ${OWNED_PRICE_SQL} AS price
+           ${ownedPriceSql()} AS price
     FROM (SELECT printing_id, finish, SUM(quantity) AS quantity FROM owned_printings
           WHERE user_id = ? GROUP BY printing_id, finish HAVING SUM(quantity) > 0) op
     JOIN printings p ON p.id = op.printing_id

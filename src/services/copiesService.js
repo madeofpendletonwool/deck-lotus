@@ -8,7 +8,7 @@
 import db from '../db/connection.js';
 import { BOARD_SQL, holdingRows, releaseExcess } from '../db/ownership.js';
 import { moveFromStack } from '../db/stacks.js';
-import { OWNED_PRICE_SQL } from './pricingService.js';
+import { ownedPriceSql } from './pricingService.js';
 import {
   CONDITIONS, LANGUAGES, normalizeCopySettings, isLocationKind, parseCondition, parseLanguage, parseMoney, parseDate,
   copyValue, assignStacks, suggestHome, groupByLocation, costSummary, positions, spendingBy, monthOf, mergedPrice,
@@ -191,7 +191,7 @@ function allStacks(userId, settings, { cardIds = null } = {}) {
   const base = `SELECT op.id, op.printing_id, op.finish, op.quantity, op.condition, op.language, op.location_id,
             op.purchase_price, op.acquired_at, op.notes, op.created_at,
             p.card_id, p.set_code, p.collector_number, p.image_url, c.name, s.name AS set_name,
-            ${OWNED_PRICE_SQL} AS price
+            ${ownedPriceSql()} AS price
      FROM owned_printings op
      JOIN printings p ON op.printing_id = p.id
      JOIN cards c ON c.id = p.card_id

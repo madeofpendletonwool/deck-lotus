@@ -41,14 +41,16 @@ export const TCGPLAYER_HEADER = ['TCGplayer Id', 'Product Line', 'Set Name', 'Pr
 /**
  * @param {Array<{name, set_code, set_name, collector_number, rarity, finish, quantity, price, tcgplayer_product_id}>} items
  */
-export function tcgplayerCsv(items) {
+export function tcgplayerCsv(items, { dollars = true } = {}) {
+  // TCGplayer reads prices as dollars, so euros are left out rather than passed off as them
+  const usd = (n) => (dollars ? price(n) : '');
   const lines = [csvRow(TCGPLAYER_HEADER)];
   for (const i of items) {
     const foil = i.finish && i.finish !== 'nonfoil';
     lines.push(csvRow([
       i.tcgplayer_product_id ?? '', 'Magic', i.set_name || i.set_code, i.name, '', i.collector_number ?? '',
       RARITY[String(i.rarity || '').toLowerCase()] || '', foil ? 'Near Mint Foil' : 'Near Mint',
-      price(i.price), '', '', '', '', i.quantity, price(i.price), '',
+      usd(i.price), '', '', '', '', i.quantity, usd(i.price), '',
     ]));
   }
   return `${lines.join('\n')}\n`;
@@ -76,8 +78,8 @@ export function plainText(items) {
   }).join('\n') + (items.length ? '\n' : '');
 }
 
-export function generateSellExport(format, items) {
-  if (format === 'tcgplayer') return tcgplayerCsv(items);
+export function generateSellExport(format, items, options) {
+  if (format === 'tcgplayer') return tcgplayerCsv(items, options);
   if (format === 'cardkingdom') return cardKingdomCsv(items);
   return plainText(items);
 }

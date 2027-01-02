@@ -1,3 +1,5 @@
+import { currencySymbol } from './priceSource.js';
+
 export const PRINTING_SORTS = [
   { value: 'price-asc', label: 'Cheapest' },
   { value: 'price-desc', label: 'Most expensive' },
@@ -22,7 +24,7 @@ export function printingFinishNote(printing) {
 }
 
 export function formatPrice(price) {
-  return `$${price.toFixed(2)}`;
+  return `${currencySymbol()}${price.toFixed(2)}`;
 }
 
 const setName = (printing) => printing.set_name || printing.set_code || '';

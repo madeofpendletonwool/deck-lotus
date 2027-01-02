@@ -71,7 +71,7 @@ export function createBackup(userId = null) {
   // Your own export has no use for password and key hashes (restoring it ignores them), and it's a
   // file people pass around
   backup.data.users = db.prepare(`
-    SELECT id, username, email, ${userId ? '' : 'password_hash, '}is_admin, theme, created_at, updated_at
+    SELECT id, username, email, ${userId ? '' : 'password_hash, '}is_admin, theme, price_source, created_at, updated_at
     FROM users
     ${userFilter}
   `).all();
@@ -312,8 +312,8 @@ export function restoreBackup(backupData, options = {}) {
     // card, price watch and API key the user has that isn't in the backup. It would also
     // delete a different user whose username or email collides.
     const insertUser = db.prepare(`
-      INSERT INTO users (id, username, email, password_hash, is_admin, theme, created_at, updated_at, session_version)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, username, email, password_hash, is_admin, theme, price_source, created_at, updated_at, session_version)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         session_version = excluded.session_version,
         username = excluded.username,
@@ -321,6 +321,7 @@ export function restoreBackup(backupData, options = {}) {
         password_hash = excluded.password_hash,
         is_admin = excluded.is_admin,
         theme = excluded.theme,
+        price_source = excluded.price_source,
         created_at = excluded.created_at,
         updated_at = excluded.updated_at
     `);
@@ -346,6 +347,7 @@ export function restoreBackup(backupData, options = {}) {
           user.password_hash,
           user.is_admin || 0,
           user.theme ?? null,
+          user.price_source ?? null,
           user.created_at,
           user.updated_at,
           same ? was.session_version : crypto.randomInt(1, 2 ** 31)

@@ -5,6 +5,7 @@
  * The diff follows the cube "Changes & versions" layout: tiles up top, then adds and cuts grouped
  * by card type, then what the change does to the curve, colors, price and mana base.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc as escapeHtml } from '../utils/escape.js';
 import api from '../services/api.js';
 import { showToast, confirmDialog, formatMana, popover } from '../utils/ui.js';
@@ -19,7 +20,7 @@ const TYPE_LABELS = {
 const KIND_LABELS = { auto: 'Auto, from a game', restore: 'Before a restore', package: 'Before a mana base package' };
 const SESSIONS_SHOWN = 15;
 
-const money = (n) => `$${(Number(n) || 0).toFixed(2)}`;
+const money = (n) => `${currencySymbol()}${(Number(n) || 0).toFixed(2)}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const smallImage = (url) => (url ? url.replace('/normal/', '/small/') : '');
 const dateLabel = (d) => (d ? d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');

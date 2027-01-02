@@ -5,6 +5,7 @@
 import { esc } from '../utils/escape.js';
 import { priceHistoryApi } from '../services/priceHistoryApi.js';
 import { lineChart, sparkline } from '../utils/charts.js';
+import { inDollars } from '../utils/priceSource.js';
 import { formatMoney, formatPct, formatDay } from '../utils/chartMath.js';
 import { densify, priceStats, pickSeries, PROVIDER_LABELS, USD_PROVIDERS } from '../../../shared/priceHistory.js';
 import '../styles/prices.css';
@@ -45,6 +46,7 @@ function render(panel) {
   panel.innerHTML = `
     <div class="cp">
       ${!cover.days ? `<div class="cp-note"><i class="ph ph-info"></i> No price history has been recorded yet. An admin can backfill 90 days from Settings → Card data.</div>` : ''}
+      ${inDollars() ? '' : '<div class="cp-note"><i class="ph ph-info"></i> Price history covers the US stores, in dollars.</div>'}
       <div class="cp-tools">
         <div class="seg" role="group" aria-label="Finish">${finishes.map((f) => `<button type="button" class="seg-btn ${f === view.finish ? 'active' : ''}" data-cp-finish="${f}" aria-pressed="${f === view.finish}">${FINISH_LABELS[f]}</button>`).join('') || '<span class="muted cp-empty-seg">No prices</span>'}</div>
         <div class="cp-providers" role="group" aria-label="Stores">${providers.map((p) => `

@@ -1,4 +1,6 @@
 // API Client for Deck Lotus
+import { PRICE_SOURCE_HEADER } from '../../../shared/priceSources.js';
+import { currentSource } from '../utils/priceSource.js';
 
 const SEARCH_CACHE_SIZE = 200;
 
@@ -52,6 +54,7 @@ class ApiClient {
   async request(endpoint, options = {}, isRetry = false) {
     const headers = {
       'Content-Type': 'application/json',
+      [PRICE_SOURCE_HEADER]: currentSource().id,
       ...options.headers,
     };
 
@@ -137,6 +140,13 @@ class ApiClient {
     return this.request('/auth/me/theme', {
       method: 'PUT',
       body: JSON.stringify({ theme }),
+    });
+  }
+
+  async setPriceSource(priceSource) {
+    return this.request('/auth/me/price-source', {
+      method: 'PUT',
+      body: JSON.stringify({ priceSource }),
     });
   }
 

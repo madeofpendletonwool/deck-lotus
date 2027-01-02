@@ -6,6 +6,7 @@
  *
  * Also owns the nav badge (new fits since you last looked) and the watch's settings toggles.
  */
+import { currencySymbol } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { formatMana, showToast } from '../utils/ui.js';
@@ -21,7 +22,7 @@ let seenBefore = null; // when you last looked, so newer cards get a dot
 let settings = null;
 let badgeTimer = null;
 
-const money = (n) => `$${Number(n).toFixed(2)}`;
+const money = (n) => `${currencySymbol()}${Number(n).toFixed(2)}`;
 const small = (url) => (url ? url.replace('/normal/', '/small/') : '');
 
 function readPrefs() {

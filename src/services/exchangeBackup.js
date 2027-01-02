@@ -5,6 +5,7 @@
  * A restore never deletes anything here. A row that's already present (same user, printing,
  * finish and timestamp) is skipped, so restoring the same backup twice doesn't duplicate it.
  */
+import { parseCurrency } from '../../shared/currency.js';
 import { getDb } from '../db/index.js';
 
 const FINISHES = new Set(['nonfoil', 'foil', 'etched']);
@@ -76,8 +77,8 @@ export function restoreExchange(data, { userId = null, restoredUserIds = [], dec
   }
 
   const saleExists = db.prepare(`SELECT 1 FROM card_sales WHERE user_id = ? AND printing_uuid = ? AND finish = ? AND quantity = ? AND sold_at IS ?`);
-  const insertSale = db.prepare(`INSERT INTO card_sales (user_id, printing_uuid, card_name, finish, quantity, unit_price, market_price, channel, sold_at, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)`);
+  const insertSale = db.prepare(`INSERT INTO card_sales (user_id, printing_uuid, card_name, finish, quantity, unit_price, market_price, currency, channel, sold_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)`);
   for (const s of data.card_sales || []) {
     const uid = target(s);
     if (uid == null || !s.printing_uuid) continue;
@@ -85,7 +86,7 @@ export function restoreExchange(data, { userId = null, restoredUserIds = [], dec
       const finish = FINISHES.has(s.finish) ? s.finish : 'nonfoil';
       const qty = int(s.quantity, 1, 9999, 1);
       if (saleExists.get(uid, s.printing_uuid, finish, qty, s.sold_at ?? null)) continue;
-      insertSale.run(uid, String(s.printing_uuid), str(s.card_name, 200) || 'Card', finish, qty, num(s.unit_price), num(s.market_price),
+      insertSale.run(uid, String(s.printing_uuid), str(s.card_name, 200) || 'Card', finish, qty, num(s.unit_price), num(s.market_price), parseCurrency(s.currency),
         str(s.channel, 20), s.sold_at ?? null, str(s.notes, 500));
       counts.sales++;
     } catch (e) {

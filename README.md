@@ -370,6 +370,7 @@ Browsers fetch the link from inside Phase, so if Phase is on https, open Deck Lo
 - **MCP Server** — let AI assistants (Claude, ChatGPT, IDE agents) search cards, read and edit decks, and check lists against your collection, with an MCP token from Settings (see [MCP server](#-mcp-server))
 - **Gravatar Support** — profile pictures via Gravatar with colorful initials fallback
 - **Price Source** — each user picks where prices come from in Settings → Prices: the US market (TCGplayer, then Card Kingdom, then Mana Pool), one of those stores, or Cardmarket in euros. Price history, watches, sealed product and cart optimizing stay in dollars, and so do the Android app, API keys and MCP
+- **Purchase and sale currency** — what you paid or sold for keeps its currency. Gains compare it with today's value at the European Central Bank's daily rate, and say so; card prices are never converted. Amounts from before this was recorded count as dollars until you say otherwise (asked on the first switch to Cardmarket). Set `EXCHANGE_RATES_URL=off` to never fetch rates
 - **User Statistics** — deck count, card count, shared decks, and API keys at a glance
 
 ### Admin Tools

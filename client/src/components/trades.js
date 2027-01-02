@@ -4,7 +4,8 @@
  * (give side) your own copies. Trades are saved as proposed; completing one updates the inventory.
  */
 import { currentSource } from '../utils/priceSource.js';
-import { CURRENCY_SYMBOLS, priceSource } from '../../../shared/priceSources.js';
+import { priceSource } from '../../../shared/priceSources.js';
+import { formatMoneyIn } from '../../../shared/currency.js';
 import api from '../services/api.js';
 import exchangeApi from '../services/exchangeApi.js';
 import { showToast, confirmDialog } from '../utils/ui.js';
@@ -15,7 +16,7 @@ import { showCardDetail } from './cardDetail.js';
 
 const PROVIDERS = [...USD_PROVIDERS, 'cardmarket'];
 /** An amount in the currency of the store it's measured in, which each trade picks for itself. */
-const moneyAt = (provider, n) => `${CURRENCY_SYMBOLS[priceSource(provider).currency]}${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const moneyAt = (provider, n) => formatMoneyIn(priceSource(provider).currency, n);
 
 /** The trade being edited: { id, name, counterparty, provider, status, notes, items: [{ side, printingId, finish, quantity }] } */
 let draft = null;

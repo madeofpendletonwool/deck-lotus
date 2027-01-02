@@ -6,7 +6,8 @@
  * The month chart is a minimal local SVG bar chart. Workstream 1 (price history) owns the shared
  * chart utility; this should move onto it once both are merged.
  */
-import { currencySymbol } from '../utils/priceSource.js';
+import { formatMoneyIn } from '../../../shared/currency.js';
+import { currencySymbol, currentSource } from '../utils/priceSource.js';
 import { esc } from '../utils/escape.js';
 import api from '../services/api.js';
 import { loadCopyFeatures } from '../utils/copyFeatures.js';
@@ -53,6 +54,17 @@ export function barChartSvg(entries, { height = 160, format = money } = {}) {
   </svg>`;
 }
 
+function exchangeNote({ day, converted, missing }, legacy) {
+  const copies = (n) => `${n.toLocaleString()} ${n === 1 ? 'copy' : 'copies'}`;
+  const notes = [
+    converted ? `${copies(converted)} bought in another currency, converted at the European Central Bank's rate of ${esc(day)}.` : '',
+    missing ? `${copies(missing)} bought in another currency left out: there is no exchange rate for it yet.` : '',
+    legacy.copies && !legacy.legacyCurrency && currentSource().currency !== 'USD'
+      ? `${copies(legacy.copies)} have a price without a currency and count as dollars. Change that in <a href="/settings" data-nav>Settings → Prices</a>.` : '',
+  ].filter(Boolean);
+  return notes.length ? `<p class="muted val-note">${notes.join(' ')}</p>` : '';
+}
+
 function render(r) {
   const body = document.getElementById('value-body');
   if (!body) return; // the tab was left while the report loaded
@@ -60,7 +72,7 @@ function render(r) {
   const tile = (label, value, sub = '', cls = '') => `<div class="inv-stat ${cls}"><span class="inv-stat-label">${label}</span><span class="inv-stat-value">${value}</span>${sub ? `<span class="inv-stat-sub">${sub}</span>` : ''}</div>`;
   const position = (p) => `<li class="val-pos">
     <span class="val-pos-name">${esc(p.name)} <span class="muted">${esc(p.set_code.toUpperCase())}${p.finish !== 'nonfoil' ? ' foil' : ''}${p.quantity > 1 ? ` ×${p.quantity}` : ''}</span></span>
-    <span class="muted">${money(p.purchase_price)} → ${money(p.value_each)}</span>
+    <span class="muted">${formatMoneyIn(p.purchase_currency, p.purchase_price)} → ${money(p.value_each)}</span>
     <strong class="${p.gain >= 0 ? 'is-gain' : 'is-loss'}">${signed(p.gain)}${p.gainPct != null ? ` <span class="muted">${p.gainPct > 0 ? '+' : ''}${p.gainPct}%</span>` : ''}</strong></li>`;
   const table = (rows, keyLabel, key) => rows.length ? `<table class="loc-table val-table">
     <thead><tr><th>${keyLabel}</th><th class="num">Copies</th><th class="num">Spent</th></tr></thead>
@@ -74,6 +86,7 @@ function render(r) {
       ${tile('Unrealized', signed(s.gain), s.gainPct != null ? `${s.gainPct > 0 ? '+' : ''}${s.gainPct}%` : '', s.gain >= 0 ? 'is-gain' : 'is-loss')}
       ${tile('Whole collection', money(s.totalValue), s.unpricedCopies ? `${s.unpricedCopies.toLocaleString()} copies have no purchase price` : 'every copy priced')}
     </div>
+    ${exchangeNote(r.exchange, r.legacy)}
     ${r.settings.trackCondition ? '<p class="muted val-note">Played copies are valued with your condition multipliers, so values are estimates.</p>' : ''}
     ${!s.pricedCopies ? '<div class="grid-message"><i class="ph ph-receipt"></i><h3>No purchase prices yet</h3><p>Add what you paid when adding cards in Inventory (quick add, Bulk add, or a CSV with a price column), or later from a card\'s Edit copies.</p></div>' : `
     <div class="val-grid">

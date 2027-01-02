@@ -36,6 +36,9 @@
 .copy-fields { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.5rem 0; }
 .copy-fields label { display: grid; gap: 2px; font-size: 0.75rem; color: var(--text-secondary); }
 .copy-fields select, .copy-fields input { min-width: 0; width: 9.5rem; padding: 0.3rem 0.4rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; font-size: 0.8125rem; }
+.copy-fields .paid-input { display: flex; gap: 4px; }
+.copy-fields .paid-input input { width: 5.5rem; }
+.copy-fields .paid-input select { width: auto; }
 .copy-fields.is-compact { padding: 0.5rem; margin: 0; border-bottom: 1px solid var(--border); }
 .copy-fields.is-compact select, .copy-fields.is-compact input { width: 6.5rem; }
 .copy-fields .stack-notes input { width: 14rem; }

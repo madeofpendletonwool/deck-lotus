@@ -28,6 +28,9 @@ services:
       - NOTIFY_ALLOW_PRIVATE_TARGETS=${NOTIFY_ALLOW_PRIVATE_TARGETS:-}
       - EVENT_PHOTO_QUOTA_MB=${EVENT_PHOTO_QUOTA_MB:-}
 
+      # Exchange rates for purchase prices in another currency; 'off' never fetches them
+      - EXCHANGE_RATES_URL=${EXCHANGE_RATES_URL:-}
+
       # ── Admin user (created on first startup if no admin exists) ───────────
       # Leave ADMIN_PASSWORD empty and one is made up and printed in the log once.
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}

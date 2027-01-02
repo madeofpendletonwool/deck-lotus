@@ -4,6 +4,7 @@
  * by value, filtered by price, staple status and set, exported for TCGplayer or Card Kingdom, and
  * marked as sold (which takes the copies out and records the sale).
  */
+import { formatMoneyIn } from '../../../shared/currency.js';
 import { currencySymbol, inDollars } from '../utils/priceSource.js';
 import exchangeApi from '../services/exchangeApi.js';
 import { showToast } from '../utils/ui.js';
@@ -218,8 +219,8 @@ async function renderSales(el) {
         <tr data-sale="${s.id}">
           <td>${esc(s.name)} <span class="muted">${esc(s.set_code || '')}</span>${finishBadge(s.finish)}</td>
           <td class="num">${s.quantity}</td>
-          <td class="num">${money(s.unit_price)}</td>
-          <td class="num muted">${money(s.market_price)}</td>
+          <td class="num">${formatMoneyIn(s.currency, s.unit_price)}</td>
+          <td class="num muted">${formatMoneyIn(s.market_currency, s.market_price)}</td>
           <td>${esc(PROVIDER_LABELS[s.channel] || (s.channel === 'local' ? 'In person' : s.channel || ''))}</td>
           <td>${esc(String(s.sold_at).slice(0, 10))}</td>
           <td><button type="button" class="btn-icon" data-del-sale="${s.id}" title="Delete this record (the copies stay sold)" aria-label="Delete"><i class="ph ph-trash"></i></button></td>

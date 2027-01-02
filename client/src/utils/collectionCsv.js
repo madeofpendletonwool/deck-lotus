@@ -6,6 +6,7 @@
  * purchase price, acquired date). Import maps those columns when a file has them. Kept separate
  * from the deck importers on purpose.
  */
+import { parseCurrency } from '../../../shared/currency.js';
 import { parseCondition, parseLanguage, parseMoney, parseDate } from '../../../shared/copies.js';
 
 function field(value) {
@@ -19,7 +20,7 @@ export function toCollectionCsv(items, settings = {}, locations = []) {
   const cols = ['Count', 'Name', 'Set', 'Collector Number', 'Finish'];
   if (settings.trackCondition) cols.push('Condition', 'Language');
   if (settings.trackLocations) cols.push('Location');
-  if (settings.trackPurchasePrice) cols.push('Purchase Price', 'Acquired');
+  if (settings.trackPurchasePrice) cols.push('Purchase Price', 'Purchase Price Currency', 'Acquired');
   const rows = [cols];
   for (const item of items) {
     for (const p of item.printings) {
@@ -29,7 +30,7 @@ export function toCollectionCsv(items, settings = {}, locations = []) {
         const row = [st.quantity, ...base];
         if (settings.trackCondition) row.push(st.condition || 'NM', st.language || 'en');
         if (settings.trackLocations) row.push(st.location_id != null ? locName.get(st.location_id) || '' : '');
-        if (settings.trackPurchasePrice) row.push(st.purchase_price != null ? st.purchase_price.toFixed(2) : '', st.acquired_at || '');
+        if (settings.trackPurchasePrice) row.push(st.purchase_price != null ? st.purchase_price.toFixed(2) : '', st.purchase_currency || '', st.acquired_at || '');
         rows.push(row);
       }
     }
@@ -69,6 +70,7 @@ const HEADERS = {
   condition: ['condition', 'cond'],
   language: ['language', 'lang'],
   price: ['purchase price', 'purchase_price', 'price paid', 'paid', 'cost', 'acquired price', 'buy price'],
+  currency: ['purchase price currency', 'purchase_currency', 'currency'],
   acquired: ['acquired', 'acquired at', 'acquired_at', 'date acquired', 'purchase date', 'date added'],
   location: ['location', 'binder', 'storage'],
 };
@@ -90,7 +92,7 @@ function finishOf(value) {
 
 /**
  * Bulk add items from a collection CSV: { cardName, setCode, collectorNumber, quantity, finish,
- * condition, language, purchasePrice, acquiredAt, location }. Copy detail fields appear only when
+ * condition, language, purchasePrice, purchaseCurrency, acquiredAt, location }. Copy detail fields appear only when
  * the file has them and they make sense; `location` is a name for the caller to match.
  */
 export function parseCollectionCsv(text) {
@@ -115,6 +117,8 @@ export function parseCollectionCsv(text) {
     if (language) item.language = language;
     const price = parseMoney(get(r, 'price'));
     if (price != null) item.purchasePrice = price;
+    const currency = price != null && parseCurrency(get(r, 'currency'));
+    if (currency) item.purchaseCurrency = currency;
     const acquired = parseDate(get(r, 'acquired'));
     if (acquired) item.acquiredAt = acquired;
     const location = get(r, 'location');

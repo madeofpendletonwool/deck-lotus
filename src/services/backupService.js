@@ -106,7 +106,7 @@ export function createBackup(userId = null) {
   // Copy details (condition, language, location, purchase price) arrive with 031; one row per stack.
   backup.data.owned_printings = db.prepare(`
     SELECT op.user_id, op.quantity, op.finish, op.condition, op.language, op.location_id,
-           op.purchase_price, op.acquired_at, op.notes, op.created_at, op.updated_at,
+           op.purchase_price, op.purchase_currency, op.acquired_at, op.notes, op.created_at, op.updated_at,
            p.uuid as printing_uuid
     FROM owned_printings op
     JOIN printings p ON op.printing_id = p.id

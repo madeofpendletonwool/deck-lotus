@@ -12,6 +12,7 @@
  *   setNames    Map code -> set name
  *   orderPrintings(cardId) -> the card's printings, default printing first (optional)
  */
+import { parseCurrency } from '../../shared/currency.js';
 import { parseCondition, parseLanguage, DEFAULT_CONDITION, DEFAULT_LANGUAGE } from '../../shared/copies.js';
 
 export const MAX_CANDIDATES = 60;
@@ -125,6 +126,7 @@ export function stackDetailsOf(row) {
   return {
     condition,
     language,
+    purchaseCurrency: parseCurrency(row.currency),
     purchasePrice: row.purchasePrice != null && Number.isFinite(price) && price >= 0 ? Math.round(price * 100) / 100 : null,
     location: row.location ? String(row.location).trim().slice(0, 60) || null : null,
   };
@@ -133,13 +135,13 @@ export function stackDetailsOf(row) {
 /**
  * Sum rows that land on the same stack: same printing, finish, condition, language, location
  * and price paid. Returns [{ printingId, cardId, finish, quantity, condition, language,
- * purchasePrice, location }].
+ * purchasePrice, purchaseCurrency, location }].
  */
 export function groupForWrite(rows) {
   const groups = new Map();
   for (const r of rows) {
     const d = stackDetailsOf(r);
-    const key = `${r.printingId}|${r.finish}|${d.condition}|${d.language}|${(d.location || '').toLowerCase()}|${d.purchasePrice ?? ''}`;
+    const key = `${r.printingId}|${r.finish}|${d.condition}|${d.language}|${(d.location || '').toLowerCase()}|${d.purchasePrice ?? ''}|${d.purchaseCurrency ?? ''}`;
     const g = groups.get(key);
     if (g) g.quantity += r.quantity;
     else groups.set(key, { printingId: r.printingId, cardId: r.cardId, finish: r.finish, quantity: r.quantity, ...d });

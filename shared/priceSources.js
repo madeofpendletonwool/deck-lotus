@@ -20,8 +20,6 @@ export const PRICE_SOURCES = [
   { id: 'cardmarket', label: 'Cardmarket', currency: 'EUR', providers: ['cardmarket'], description: 'Europe-wide prices in euros.' },
 ];
 
-export const CURRENCY_SYMBOLS = { USD: '$', EUR: '€' };
-
 const BY_ID = new Map(PRICE_SOURCES.map((s) => [s.id, s]));
 
 export function isValidPriceSource(id) {

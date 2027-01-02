@@ -30,7 +30,13 @@ import javax.net.ssl.SSLContext
 data class LoginResponse(val accessToken: String, val refreshToken: String, val user: ApiUser)
 
 @Serializable
-data class ApiUser(val id: Int, val username: String, val email: String? = null)
+data class ApiUser(
+    val id: Int, val username: String, val email: String? = null,
+    @SerialName("price_source") val priceSource: String? = null,
+)
+
+@Serializable
+private data class MeResponse(val user: ApiUser)
 
 @Serializable
 data class Tokens(val accessToken: String, val refreshToken: String)
@@ -423,7 +429,7 @@ class Api(private val auth: AuthStore) {
             val withAuth = if (token != null && req.header("Authorization") == null && req.tag(NoAuth::class.java) == null) {
                 req.newBuilder().header("Authorization", "Bearer $token").build()
             } else req
-            chain.proceed(withAuth.newBuilder().header("User-Agent", USER_AGENT).build())
+            chain.proceed(withAuth.newBuilder().header("User-Agent", USER_AGENT).header("X-Price-Source", PriceSource.current.id).build())
         }
         .authenticator(TokenRefresher())
         .build()
@@ -530,8 +536,11 @@ class Api(private val auth: AuthStore) {
                 .post(json.encodeToString(LoginRequest(username.trim(), password)).toRequestBody(jsonType))
                 .build(),
         )
-        return Account(base, res.user.username, res.accessToken, res.refreshToken, allowSelfSigned).also(auth::save)
+        return Account(base, res.user.username, res.accessToken, res.refreshToken, allowSelfSigned, PriceSource.of(res.user.priceSource).id).also(auth::save)
     }
+
+    /** The price source set on the account, which may have changed on the website. */
+    suspend fun priceSource(): PriceSource = PriceSource.of(call<MeResponse>(get("/api/auth/me")).user.priceSource)
 
     /** Signs out here at once, and tells the server to stop accepting this session if it can be reached. */
     fun logout() {

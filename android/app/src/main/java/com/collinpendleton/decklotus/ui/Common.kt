@@ -95,18 +95,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.collinpendleton.decklotus.data.PriceSource
 import com.collinpendleton.decklotus.data.deckFormat
+import com.collinpendleton.decklotus.data.formatMoney
 import com.collinpendleton.decklotus.data.savedLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.util.Locale
 
-val money: NumberFormat = NumberFormat.getCurrencyInstance(Locale.US)
-private val wholeMoney: NumberFormat = NumberFormat.getCurrencyInstance(Locale.US).apply { maximumFractionDigits = 0 }
+/** Formats prices in the currency of the account's price source ([PriceSource.current]). */
+object money {
+    fun format(v: Double): String = formatMoney(v, PriceSource.current.currency)
+}
 
-/** Cents for small amounts, whole dollars once they stop mattering. */
-fun shortMoney(v: Double): String = if (v >= 100) wholeMoney.format(v) else money.format(v)
+/** Cents for small amounts, whole units once they stop mattering. */
+fun shortMoney(v: Double): String = formatMoney(v, PriceSource.current.currency, whole = v >= 100)
 
 const val CARD_ASPECT = 0.716f
 

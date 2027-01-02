@@ -177,17 +177,17 @@ export const OPS = {
       return withPlayer(t, player, { name });
     },
   },
-  /** Any of { name, timerMinutes, topCut, untimed }, and before play { format, rounds, acrossTable }. */
+  /** Any of { name, timerMinutes, topCut, untimed }, and before play { format, rounds, acrossTable, round1Bye, maxPodSize, inPod }. */
   settings: {
     roles: HOST,
     apply(t, op) {
-      if ('rounds' in op || 'acrossTable' in op || 'format' in op) inSetup(t);
+      if ('rounds' in op || 'acrossTable' in op || 'round1Bye' in op || 'maxPodSize' in op || 'inPod' in op || 'format' in op) inSetup(t);
       if ((op.format ?? t.format) === 'team') {
         if (op.topCut) throw new Error('A team draft has no playoff');
         if (op.rounds || op.acrossTable != null) throw new Error('A team draft always has the same three rounds');
       }
       const next = { ...t };
-      for (const field of ['name', 'timerMinutes', 'topCut', 'untimed', 'format', 'rounds', 'acrossTable']) if (field in op) next[field] = op[field];
+      for (const field of ['name', 'timerMinutes', 'topCut', 'untimed', 'format', 'rounds', 'acrossTable', 'round1Bye', 'maxPodSize', 'inPod']) if (field in op) next[field] = op[field];
       return next;
     },
   },

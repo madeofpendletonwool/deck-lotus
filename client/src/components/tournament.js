@@ -15,7 +15,7 @@ import * as store from '../services/tournamentStore.js';
 import * as events from '../services/eventStore.js';
 import { confirmDialog, showToast } from '../utils/ui.js';
 import {
-  MAX_ROUNDS, TOP_CUTS, hasClock, inBracket, pairsAcross, placesOf, progress, roundName, scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
+  MAX_ROUNDS, POD_SIZES, TOP_CUTS, hasClock, inBracket, pairsAcross, placesOf, podsOf, progress, roundName, scoreOf, shuffled, suggestedRounds, table, timeLeft, untimedOf, winnerOf,
 } from '../../../shared/tournament.js';
 import { holderOf, isDefaultName, isTeam, teamProblem } from '../../../shared/teams.js';
 import {
@@ -373,6 +373,8 @@ function setupHtml(t) {
       <button type="button" class="tn-icon" data-act="remove" data-id="${p.id}" aria-label="Remove ${esc(p.name)}"><i class="ph ph-x"></i></button>
     </li>`).join('');
   const roundOptions = Array.from({ length: MAX_ROUNDS }, (_, i) => i + 1).map((r) => `<option value="${r}" ${t.rounds === r ? 'selected' : ''}>${r}</option>`).join('');
+  const podSizes = n >= 2 ? podsOf(t.players, t.maxPodSize).map((p) => p.length) : [];
+  const podNote = podSizes.length > 1 ? ` · ${podSizes.length} pods (${podSizes.join(' + ')})` : '';
   return `${header(esc(t.name || 'New tournament'))}
     <div class="tn-setup">
       <section>
@@ -397,7 +399,10 @@ function setupHtml(t) {
         <label><span>Minutes per round</span><input type="number" data-field="timerMinutes" min="1" max="600" value="${t.timerMinutes}" inputmode="numeric"></label>
         ${single || team ? `<label class="tn-check"><input type="checkbox" data-field="untimed" ${untimedOf(t) ? 'checked' : ''}><span>No time limit${team ? '<small>Each pod moves on by itself. With a clock, everybody has the same one, and it waits for the last pod.</small>' : ''}</span></label>` : `
         <label><span>Playoff after the rounds</span><select data-field="topCut">${TOP_CUTS.map((c) => `<option value="${c}" ${t.topCut === c ? 'selected' : ''}>${c ? `Top ${c}` : 'None'}</option>`).join('')}</select></label>
-        <label class="tn-check"><input type="checkbox" data-field="acrossTable" ${pairsAcross(t) ? 'checked' : ''}><span>Pair round 1 across the table<small>So nobody opens against who they passed to. Off: random.</small></span></label>`}
+        <label><span>Max pod size${podNote ? `<small class="muted">${podNote}</small>` : ''}</span><select data-field="maxPodSize"><option value="" ${t.maxPodSize == null ? 'selected' : ''}>Auto (up to 10)</option>${POD_SIZES.map((s) => `<option value="${s}" ${t.maxPodSize === s ? 'selected' : ''}>${s} players</option>`).join('')}</select></label>
+        <label class="tn-check"><input type="checkbox" data-field="inPod" ${t.inPod ? 'checked' : ''}><span>Pair within pods only<small>Keep every round inside each draft pod instead of pairing across pods.</small></span></label>
+        <label class="tn-check"><input type="checkbox" data-field="acrossTable" ${pairsAcross(t) ? 'checked' : ''}><span>Pair round 1 across the table<small>So nobody opens against who they passed to. Off: random.</small></span></label>
+        ${pairsAcross(t) ? `<label><span>Round 1 bye (odd pod)</span><select data-field="round1Bye"><option value="last" ${t.round1Bye !== 'random' ? 'selected' : ''}>Last seat</option><option value="random" ${t.round1Bye === 'random' ? 'selected' : ''}>Random player</option></select></label>` : ''}`}
         <button type="button" class="btn btn-primary tn-start" data-act="start" ${n < 2 || problem ? 'disabled' : ''}>${single ? 'Start the bracket' : 'Start round 1'}</button>
         ${problem ? `<p class="tn-why" role="status">${esc(problem)}</p>` : ''}
       </section>
@@ -657,7 +662,14 @@ function onChange(e) {
     const minutes = Math.min(600, Math.max(1, Math.round(Number(value)) || 50));
     e.target.value = minutes;
     set({ timerMinutes: minutes });
-  } else if (field === 'acrossTable') set({ acrossTable: e.target.checked });
+  } else if (field === 'acrossTable') {
+    set({ acrossTable: e.target.checked });
+    render();
+  } else if (field === 'round1Bye') set({ round1Bye: value });
+  else if (field === 'maxPodSize') {
+    set({ maxPodSize: value ? Number(value) : null });
+    render();
+  } else if (field === 'inPod') set({ inPod: e.target.checked });
   else if (field === 'rounds') set({ rounds: value ? Number(value) : null });
   else if (field === 'untimed') set({ untimed: e.target.checked });
   else if (field === 'format') {

@@ -51,7 +51,7 @@ export function seatingHtml(t, { me = null } = {}) {
   let seat = 0;
   // Whoever came later wasn't at the draft
   const later = t.players.filter((p) => p.late);
-  const pods = podsOf(t.players.filter((p) => !p.late));
+  const pods = podsOf(t.players.filter((p) => !p.late), t.maxPodSize);
   const drawn = pods.map((pod, i) => {
     const seats = pod.map((p) => ({ name: p.name, no: ++seat, look: `${p.id === bye ? 'bye' : ''} ${p.id === me ? 'me' : ''}`, note: p.id === bye ? 'bye' : '' }));
     const pairs = first.map((m) => [m.seat_a, m.seat_b].map((id) => pod.findIndex((p) => p.id === id))).filter((pair) => !pair.includes(-1));

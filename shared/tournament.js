@@ -34,6 +34,8 @@ import { TEAM_ROUNDS, canPlay, cleanTeams, isTeam, teamMatches, teamProgress } f
 export const MAX_PLAYERS = 256;
 export const MAX_ROUNDS = 20;
 export const TOP_CUTS = [0, 2, 4, 8, 16];
+export const POD_SIZES = [6, 8, 10, 12];
+export const ROUND1_BYES = ['last', 'random'];
 /** The scores a best-of-three can end on, as [wins, opponent's wins, draws]; the usual five first. */
 export const RESULTS = [[2, 0, 0], [2, 1, 0], [1, 1, 1], [1, 2, 0], [0, 2, 0]];
 /** When time or a drop cuts a match short. */
@@ -144,6 +146,9 @@ export function cleanTournament(input) {
     teams,
     rounds: team ? null : int(src.rounds, 1, MAX_ROUNDS, null),
     acrossTable: team || src.acrossTable == null ? null : !!src.acrossTable,
+    round1Bye: format === 'swiss' && ROUND1_BYES.includes(src.round1Bye) ? src.round1Bye : 'last',
+    maxPodSize: format === 'swiss' && POD_SIZES.includes(Number(src.maxPodSize)) ? Number(src.maxPodSize) : null,
+    inPod: format === 'swiss' && !!src.inPod,
     timerMinutes: int(src.timerMinutes, 1, 600, 50),
     topCut: !team && TOP_CUTS.includes(Number(src.topCut)) ? Number(src.topCut) : 0,
     untimed: src.untimed == null ? null : !!src.untimed,
@@ -170,11 +175,14 @@ const bracketMatches = (t) => bracketOf(t).flat().filter((s) => s.match).map((s)
 export const pairsAcross = (t) => t.acrossTable ?? t.players.length % 2 === 0;
 
 /**
- * Seats split into draft pods, as [[player, ...], ...]. Up to ten share one table; more split into
- * pods as close to eight as they go, in seat order.
+ * Seats split into draft pods, as [[player, ...], ...]. By default up to ten share one table and
+ * more split into pods as close to eight as they go; when `maxPodSize` is set, no pod exceeds it.
  */
-export function podsOf(players) {
-  const count = players.length <= 10 ? 1 : Math.round(players.length / 8);
+export function podsOf(players, maxPodSize = null) {
+  const cap = POD_SIZES.includes(Number(maxPodSize)) ? Number(maxPodSize) : null;
+  const count = cap
+    ? Math.max(1, Math.ceil(players.length / cap))
+    : (players.length <= 10 ? 1 : Math.round(players.length / 8));
   const pods = [];
   let from = 0;
   for (let i = 0; i < count; i++) {
@@ -195,45 +203,35 @@ export function shuffled(list, random = Math.random) {
 }
 
 /** Round one across each pod: seat 1 plays seat 5 of 8, so nobody plays who they passed to. */
-function acrossPairs(players) {
+function acrossPairs(players, { maxPodSize = null, round1Bye = 'last', inPod = false, random = Math.random } = {}) {
   const pairs = [];
   const left = [];
-  for (const pod of podsOf(players)) {
-    const half = Math.floor(pod.length / 2);
-    for (let i = 0; i < half; i++) pairs.push([pod[i].id, pod[i + half].id]);
-    if (pod.length % 2) left.push(pod[pod.length - 1].id);
+  for (const pod of podsOf(players, maxPodSize)) {
+    let seated = pod;
+    if (pod.length % 2) {
+      const byeIdx = round1Bye === 'random' ? Math.floor(random() * pod.length) : pod.length - 1;
+      const byeId = pod[byeIdx].id;
+      seated = pod.filter((_, i) => i !== byeIdx);
+      if (inPod) pairs.push([byeId, null]);
+      else left.push(byeId);
+    }
+    const half = seated.length / 2;
+    for (let i = 0; i < half; i++) pairs.push([seated[i].id, seated[i + half].id]);
   }
   while (left.length > 1) pairs.push([left.shift(), left.shift()]);
   if (left.length) pairs.push([left[0], null]);
   return pairs;
 }
 
-/**
- * Pairings for the next round as [[id, id | null], ...]. After round one: players on the same
- * points meet, in random order, pairing down when a group is odd. Nobody meets twice unless there
- * is no other way, and then as few do as possible. A bye goes to someone on the fewest points who
- * hasn't had one.
- */
-export function nextPairs(t, random = Math.random) {
-  const active = t.players.filter((p) => !p.dropped);
-  if (active.length < 2) throw new Error('At least two players are needed to pair a round');
-  const { current } = roundStatus(t.matches);
-  if (current === 0 && pairsAcross(t)) return acrossPairs(active);
-
-  const points = new Map(table(t).map((r) => [r.id, r.points]));
-  // Someone who came late has sat out enough: the bye goes to another player if it can
-  const byes = new Map(active.map((p) => [p.id, missedRounds(t, p) ? 1 : 0]));
-  const met = new Set();
-  for (const m of t.matches) {
-    if (m.seat_b == null) byes.set(m.seat_a, (byes.get(m.seat_a) || 0) + 1);
-    else met.add(`${m.seat_a}:${m.seat_b}`).add(`${m.seat_b}:${m.seat_a}`);
-  }
-  const mixed = () => shuffled(active.map((p) => p.id), random).sort((a, b) => points.get(b) - points.get(a));
+function pairSwissGroup(group, { points, byes, met, random }) {
+  if (!group.length) return [];
+  if (group.length === 1) return [[group[0].id, null]];
+  const mixed = () => shuffled(group.map((p) => p.id), random).sort((a, b) => points.get(b) - points.get(a));
 
   let bye = null;
-  if (active.length % 2) {
-    const fewest = Math.min(...byes.values());
-    bye = mixed().reverse().find((id) => byes.get(id) === fewest);
+  if (group.length % 2) {
+    const fewest = Math.min(...group.map((p) => byes.get(p.id) || 0));
+    bye = mixed().reverse().find((id) => (byes.get(id) || 0) === fewest);
   }
 
   let budget;
@@ -260,6 +258,57 @@ export function nextPairs(t, random = Math.random) {
   }
   if (bye != null) pairs.push([bye, null]);
   return pairs;
+}
+
+/**
+ * Pairings for the next round as [[id, id | null], ...]. After round one: players on the same
+ * points meet, in random order, pairing down when a group is odd. Nobody meets twice unless there
+ * is no other way, and then as few do as possible. A bye goes to someone on the fewest points who
+ * hasn't had one.
+ */
+export function nextPairs(t, random = Math.random) {
+  const active = t.players.filter((p) => !p.dropped);
+  if (active.length < 2) throw new Error('At least two players are needed to pair a round');
+  const { current } = roundStatus(t.matches);
+  if (current === 0 && pairsAcross(t)) {
+    return acrossPairs(active, {
+      maxPodSize: t.maxPodSize,
+      round1Bye: t.round1Bye,
+      inPod: !!t.inPod,
+      random,
+    });
+  }
+
+  const points = new Map(table(t).map((r) => [r.id, r.points]));
+  // Someone who came late has sat out enough: the bye goes to another player if it can
+  const byes = new Map(active.map((p) => [p.id, missedRounds(t, p) ? 1 : 0]));
+  const met = new Set();
+  for (const m of t.matches) {
+    if (m.seat_b == null) byes.set(m.seat_a, (byes.get(m.seat_a) || 0) + 1);
+    else met.add(`${m.seat_a}:${m.seat_b}`).add(`${m.seat_b}:${m.seat_a}`);
+  }
+
+  if (t.inPod) {
+    // Keep pods fixed by original seated players; latecomers join the smallest pod
+    const seatedPods = podsOf(t.players.filter((p) => !p.late), t.maxPodSize);
+    if (seatedPods.length > 1) {
+      const podById = new Map();
+      seatedPods.forEach((pod, idx) => pod.forEach((p) => podById.set(p.id, idx)));
+      const groups = seatedPods.map(() => []);
+      for (const p of active) {
+        if (podById.has(p.id)) {
+          groups[podById.get(p.id)].push(p);
+        } else {
+          let smallest = 0;
+          for (let i = 1; i < groups.length; i++) if (groups[i].length < groups[smallest].length) smallest = i;
+          groups[smallest].push(p);
+        }
+      }
+      return groups.flatMap((group) => pairSwissGroup(group, { points, byes, met, random }));
+    }
+  }
+
+  return pairSwissGroup(active, { points, byes, met, random });
 }
 
 /** Rounds that went by before this player came. */

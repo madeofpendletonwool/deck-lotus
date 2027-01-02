@@ -79,6 +79,9 @@ async function copySettings(api) {
   return api.get('/api/copies/settings').catch(() => ({}));
 }
 
+/** What GET /api/inventory calls each choice of search_collection's availability. It ignores values it doesn't know. */
+const AVAILABILITY = { all: 'all', free: 'available', 'in-decks': 'in_decks' };
+
 const LOCATIONS_OFF = 'Storage locations are off for this account. Turn on "Track storage locations" in Deck Lotus under Settings → Features.';
 
 // ── Registration ─────────────────────────────────────────────────────────────
@@ -106,7 +109,7 @@ export function registerTools(server, { api, scope, preview = true, currency = '
   // ── Cards ──
   read('search_cards', {
     title: 'Search cards',
-    description: 'Search every Magic card in Deck Lotus by name and filters. Returns card ids for get_card and edit_deck.',
+    description: 'Search every Magic card in Deck Lotus by name and filters. Returns card ids for get_card and edit_deck. Names in other languages work too, without other filters.',
     inputSchema: {
       name: z.string().optional().describe('Part of the card name.'),
       type: z.string().optional().describe('Type line text, e.g. "Creature", "Legendary Creature — Elf".'),
@@ -126,8 +129,17 @@ export function registerTools(server, { api, scope, preview = true, currency = '
       name: a.name, type: a.type, colors: a.colors, subtypes: a.subtypes, sets: a.sets, rarities: a.rarities,
       cmcMin: a.cmc_min, cmcMax: a.cmc_max, onlyOwned: a.only_owned ? 'true' : undefined, sort: a.sort, page: a.page, limit: a.limit,
     });
-    const cards = (result.cards || []).map((c) => pick(c, ['id', 'name', 'mana_cost', 'type_line', 'oracle_text', 'power', 'toughness', 'color_identity', 'price', 'owned_quantity']));
-    return text({ total: result.total, page: a.page, cards });
+    let { cards: found = [], total } = result;
+    // Browsing only knows English names; the name search knows the others
+    const nameOnly = a.name?.trim().length >= 2 && !a.only_owned && a.cmc_min == null && a.cmc_max == null
+      && ![a.type, a.colors, a.subtypes, a.sets, a.rarities].some((f) => f?.length);
+    if (!total && nameOnly) {
+      const { cards: matches = [] } = await api.get('/api/cards/search', { q: a.name.trim(), limit: 100 });
+      total = matches.length;
+      found = matches.slice((a.page - 1) * a.limit, a.page * a.limit);
+    }
+    const cards = found.map((c) => pick(c, ['id', 'name', 'mana_cost', 'type_line', 'oracle_text', 'power', 'toughness', 'color_identity', 'price', 'owned_quantity']));
+    return text({ total, page: a.page, cards });
   });
 
   read('get_card', {
@@ -219,7 +231,7 @@ export function registerTools(server, { api, scope, preview = true, currency = '
       type: z.string().optional(),
       colors: z.array(z.string()).optional(),
       sets: z.array(z.string()).optional(),
-      finish: z.enum(['all', 'nonfoil', 'foil', 'etched']).default('all'),
+      finish: z.enum(['all', 'nonfoil', 'foil']).default('all').describe('foil: foil or etched.'),
       availability: z.enum(['all', 'free', 'in-decks']).default('all').describe('free: copies no deck uses.'),
       sort: z.string().default('name').describe('name, value, quantity, recent…'),
       page: z.number().int().min(1).default(1),
@@ -227,7 +239,7 @@ export function registerTools(server, { api, scope, preview = true, currency = '
     },
   }, async (a) => text(await api.get('/api/inventory', {
     name: a.name, type: a.type, colors: a.colors, sets: a.sets, finish: a.finish,
-    availability: a.availability, sort: a.sort, page: a.page, limit: a.limit,
+    availability: AVAILABILITY[a.availability], sort: a.sort, page: a.page, limit: a.limit,
   })));
 
   read('find_card', {
@@ -437,7 +449,13 @@ export function registerTools(server, { api, scope, preview = true, currency = '
     if (a.dry_run) {
       return text({ dry_run: true, deck: `${deck.name} (deck ${deck.id})`, changes: plan.map((p) => p.say), next: 'Call again with the same changes and dry_run: false to apply them.' });
     }
-    const version = await api.post(`/api/decks/${deck.id}/versions`, { name: `Before an MCP edit (${plan.length} change${plan.length === 1 ? '' : 's'})` }).catch(() => null);
+    // No version, no edit: it's the only way back
+    let version;
+    try {
+      ({ version } = await api.post(`/api/decks/${deck.id}/versions`, { name: `Before an MCP edit (${plan.length} change${plan.length === 1 ? '' : 's'})` }));
+    } catch (error) {
+      throw new Error(`Nothing was changed: the version to go back to could not be saved first. ${error.message}`);
+    }
     const done = [];
     for (const p of plan) {
       try {
@@ -445,11 +463,11 @@ export function registerTools(server, { api, scope, preview = true, currency = '
         done.push(p.say);
       } catch (error) {
         return failure(new Error(`Stopped after ${done.length} of ${plan.length} changes: "${p.say}" failed: ${error.message}. `
-          + `${version?.version ? `Restore version "${version.version.name}" in the deck's History to undo the rest.` : ''}`));
+          + `Restore version "${version.name}" in the deck's History to undo the rest.`));
       }
     }
     const { deck: after } = await api.get(`/api/decks/${deck.id}`);
-    return text(`Applied ${done.length} change(s) to ${after.name}${version?.version ? `; saved version "${version.version.name}" first (restore it to undo)` : ''}:\n- ${done.join('\n- ')}\n\n${deckText(after)}`);
+    return text(`Applied ${done.length} change(s) to ${after.name}; saved version "${version.name}" first (restore it to undo):\n- ${done.join('\n- ')}\n\n${deckText(after)}`);
   });
 
   write('apply_mana_package', {

@@ -57,7 +57,7 @@ export function seatingHtml(t, { me = null } = {}) {
     const pairs = first.map((m) => [m.seat_a, m.seat_b].map((id) => pod.findIndex((p) => p.id === id))).filter((pair) => !pair.includes(-1));
     return tableHtml(seats, pairs, pods.length > 1 ? `Pod ${i + 1}` : '');
   }).join('');
-  return `<div class="tn-pods">${drawn}</div><p class="an-note">Lines join round 1 opponents. Seat 1 is at the top, then clockwise.${later.length ? ` Came later, without a seat: ${later.map((p) => esc(p.name)).join(', ')}.` : ''}</p>`;
+  return `<div class="tn-pods">${drawn}</div><p class="an-note">${first.length ? 'Lines join round 1 opponents. ' : ''}Seat 1 is at the top, then clockwise.${later.length ? ` Came later, without a seat: ${later.map((p) => esc(p.name)).join(', ')}.` : ''}</p>`;
 }
 
 /** A table from above. seats: [{ name, no, look: a class, note }], pairs: [[index, index]] who meet in round 1. */
